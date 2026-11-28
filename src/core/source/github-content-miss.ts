@@ -3,6 +3,7 @@ import AnonymousError from "../AnonymousError";
 import { ExpiringMap } from "../expiring-map";
 import { octokit, waitForTokenGate, RateLimitDelayError } from "../GitHubUtils";
 import { GitHubBaseData } from "./GitHubBase";
+import { githubTokenContext } from "../github-token-context";
 
 type Miss = "file_not_found" | "repo_not_found" | "commit_not_found";
 const results = new ExpiringMap<Miss>(2048);
@@ -27,6 +28,10 @@ export async function classifyContentMiss(data: GitHubBaseData, token: string): 
   if (active) return active;
   if (pending.size >= 64) throw new AnonymousError("cache_busy", { httpStatus: 503 });
   const probe = (async (): Promise<Miss> => {
+    // A CDN read is commit-pinned and the path comes from that commit's stored
+    // tree, so a CDN 404 means the repository is no longer public. The GitHub
+    // API cannot be asked without the owner's access.
+    if (githubTokenContext(token)?.cdnOnly) return "repo_not_found";
     const oct = octokit(token);
     const options = { owner: data.organization, repo: data.repoName, request: { timeout: 15_000 } };
     try {
