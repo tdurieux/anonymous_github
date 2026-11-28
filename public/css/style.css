@@ -14370,6 +14370,12 @@ body.dark-mode .reviewer-preview .rp-preserved-tag { background: rgba(251, 191, 
 .errors-page .error-source-switch { display:flex; gap:24px; margin:0; padding:0; border:0; background:none; border-radius:0; }
 .errors-page .error-source-switch .seg-chip { border:0; border-bottom:2px solid transparent; border-radius:0; padding:10px 0; font-size:14px; font-weight:500; background:none; color:var(--ink-soft); }
 .errors-page .error-source-switch .seg-chip.active { border-bottom-color:var(--accent); color:var(--color); background:none; }
+/* Desktop: the source tabs sit on the toolbar's rule, like every other tab bar,
+   even when the health strip beside them runs to two lines. */
+@media (min-width:768px) {
+ .errors-page .error-source-toolbar { align-items:flex-end; }
+ .errors-page .error-source-switch { margin-bottom:-1px; }
+}
 .errors-page .log-investigation { margin:0; }
 .errors-page .log-investigation h2, .errors-page .redis-history-title { font-size:18px; margin:0; }
 .errors-page .volume-head { gap:12px; flex-wrap:wrap; margin-bottom:14px; }
