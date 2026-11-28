@@ -14117,6 +14117,15 @@ body.dark-mode .errors-page .sev-dot.sev-info { background: var(--ink-faint) !im
   .admin-page .admin-nav a { --tab-drop: 0px; }
   .settings-nav button { max-width: none !important; }
 }
+/* Tablets: the eight admin tabs no longer fit one row with icons below ~860px.
+   Drop the icons, as on phones, so every tab stays on one row; the row scrolls
+   rather than wrapping a tab under the others if it still runs out of room. */
+@media (min-width: 768px) and (max-width: 859px) {
+  .admin-page .admin-nav { flex-wrap: nowrap !important; overflow-x: auto !important; overflow-y: hidden !important; scrollbar-width: none; border-bottom: 0 !important; box-shadow: inset 0 -1px 0 var(--border-color); }
+  .admin-page .admin-nav::-webkit-scrollbar { display: none; }
+  .admin-page .admin-nav a { flex: none; --tab-drop: 0px; }
+  .admin-page .admin-nav a .ui-icon { display: none !important; }
+}
 /* Home features. Desktop: a vertical rail, 1px, with the selected step's 2px line on it.
    Phone: a horizontal tab bar with one continuous rule. */
 .paper-feature { border-left: 1px solid var(--border-color) !important; }
