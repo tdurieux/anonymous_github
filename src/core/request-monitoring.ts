@@ -64,6 +64,8 @@ const staticRoutes = new Set([
   "/api/options", "/api/message", "/api/user", "/api/user/quota", "/api/user/dashboard", "/api/repo",
   "/api/anonymize-preview", "/api/admin/overview", "/api/admin/performance", "/api/admin/errors",
   "/api/admin/errors/stats", "/api/admin/queues", "/api/admin/queues/metrics", "/github/app/webhook",
+  "/api/billing", "/api/billing/draft", "/api/billing/checkout", "/api/billing/portal", "/api/billing/refresh",
+  "/api/billing/webhook", "/api/conferences/plans", "/profile",
 ]);
 
 /** Fixed labels: never use repository IDs, file names or query strings as metric keys. */
@@ -86,6 +88,9 @@ export function requestRoute(url: string, service: Service, method = "GET"): str
     if (github) return `/api/repo/:owner/:repo/${github[1]}`;
     return "/api/repo/:repoId";
   }
+  if (/^\/api\/billing\/draft\/[^/]+$/.test(path)) return "/api/billing/draft/:id";
+  if (/^\/anonymize\/[^/]+$/.test(path)) return "/anonymize";
+  if (/^\/conference\/[^/]+$/.test(path)) return "/conference/:id";
   if (path.startsWith("/w/")) return "/w/:repoId/:path";
   if (/^\/(r|repository)\//.test(path)) return "/r/:repoId/:path";
   if (/^\/api\/(pr|gist)\//.test(path)) return `/api/${path.split("/")[2]}/:id/:path`;
