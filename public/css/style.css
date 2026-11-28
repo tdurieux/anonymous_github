@@ -14117,6 +14117,15 @@ body.dark-mode .errors-page .sev-dot.sev-info { background: var(--ink-faint) !im
   .admin-page .admin-nav a { --tab-drop: 0px; }
   .settings-nav button { max-width: none !important; }
 }
+/* Tablets: the eight admin tabs no longer fit one row with icons below ~860px.
+   Drop the icons, as on phones, so every tab stays on one row; the row scrolls
+   rather than wrapping a tab under the others if it still runs out of room. */
+@media (min-width: 768px) and (max-width: 859px) {
+  .admin-page .admin-nav { flex-wrap: nowrap !important; overflow-x: auto !important; overflow-y: hidden !important; scrollbar-width: none; border-bottom: 0 !important; box-shadow: inset 0 -1px 0 var(--border-color); }
+  .admin-page .admin-nav::-webkit-scrollbar { display: none; }
+  .admin-page .admin-nav a { flex: none; --tab-drop: 0px; }
+  .admin-page .admin-nav a .ui-icon { display: none !important; }
+}
 /* Home features. Desktop: a vertical rail, 1px, with the selected step's 2px line on it.
    Phone: a horizontal tab bar with one continuous rule. */
 .paper-feature { border-left: 1px solid var(--border-color) !important; }
@@ -14218,13 +14227,20 @@ body.dark-mode .reviewer-preview .rp-preserved-tag { background: rgba(251, 191, 
 .app-view:has(.reviewer-preview) { --viewer-paper-card: var(--paper-card); --viewer-canvas: var(--canvas-bg-color); --viewer-paper-alt: var(--paper-bg-alt); --viewer-border: var(--border-color); --viewer-color: var(--color); --viewer-muted: var(--ink-muted); }
 .reviewer-preview .reviewer-explorer { --paper-card: var(--viewer-paper-card); --canvas-bg-color: var(--viewer-canvas); --paper-bg-alt: var(--viewer-paper-alt); --border-color: var(--viewer-border); --color: var(--viewer-color); --ink-muted: var(--viewer-muted); color: var(--color); background: var(--canvas-bg-color); }
 /* The preview's narrow file pane drops the secondary file tools. Scoped to the
-   preview: the reviewer page keeps its own header at every width. */
-.reviewer-preview .explorer-content { container: explorer-file / inline-size; }
-/* clean-css ignore:start */
-@container explorer-file (max-width: 700px) {
-  .reviewer-preview .file-card-head .file-card-meta, .reviewer-preview .file-card-head .symbols { display: none !important; }
+   preview: the reviewer page keeps its own header at every width.
+   No @container here: the build's clean-css 4 drops @container blocks from
+   all.min.css, so the pane width is matched with the layout state instead.
+   The side-by-side pane stays under 700px below a 1700px viewport; the
+   expanded preview is wider. */
+@media (max-width: 1699px) {
+  .anonymize-page:not(.preview-expanded) .reviewer-preview .file-card-head .file-card-meta,
+  .anonymize-page:not(.preview-expanded) .reviewer-preview .file-card-head .symbols { display: none !important; }
 }
-/* clean-css ignore:end */
+/* The README's outline rail follows the viewport on the reviewer page; in the
+   side-by-side pane the document takes the full width (as on the reviewer page
+   below 1200px) instead of keeping an empty 210px rail beside a squeezed column. */
+.anonymize-page:not(.preview-expanded) .reviewer-preview .reading-layout { grid-template-columns: minmax(0, 1fr) !important; gap: 0 !important; }
+.anonymize-page:not(.preview-expanded) .reviewer-preview .readme-toc { display: none !important; }
 
 /* PR and gist previews retain their existing document surface. */
 .reviewer-preview .rp-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -14354,6 +14370,12 @@ body.dark-mode .reviewer-preview .rp-preserved-tag { background: rgba(251, 191, 
 .errors-page .error-source-switch { display:flex; gap:24px; margin:0; padding:0; border:0; background:none; border-radius:0; }
 .errors-page .error-source-switch .seg-chip { border:0; border-bottom:2px solid transparent; border-radius:0; padding:10px 0; font-size:14px; font-weight:500; background:none; color:var(--ink-soft); }
 .errors-page .error-source-switch .seg-chip.active { border-bottom-color:var(--accent); color:var(--color); background:none; }
+/* Desktop: the source tabs sit on the toolbar's rule, like every other tab bar,
+   even when the health strip beside them runs to two lines. */
+@media (min-width:768px) {
+ .errors-page .error-source-toolbar { align-items:flex-end; }
+ .errors-page .error-source-switch { margin-bottom:-1px; }
+}
 .errors-page .log-investigation { margin:0; }
 .errors-page .log-investigation h2, .errors-page .redis-history-title { font-size:18px; margin:0; }
 .errors-page .volume-head { gap:12px; flex-wrap:wrap; margin-bottom:14px; }
@@ -14796,3 +14818,6 @@ body.dark-mode .reviewer-preview .rp-preserved-tag { background: rgba(251, 191, 
   .repo-picker-head { flex-wrap: wrap; }
   .repo-picker-filter.form-control { width: 100%; max-width: 100%; }
 }
+/* Picker: rows draw their rule on top, so the row cut off by the scroll box never doubles the pager's top rule. */
+.repo-picker-list > .repo-picker-row { border-bottom: 0; border-top: 1px solid var(--border-soft, var(--border-color)); }
+.repo-picker-list > .repo-picker-row:first-child { border-top: 0; }
