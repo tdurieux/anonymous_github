@@ -56,6 +56,12 @@ describe("jsDelivr access without owner credentials", function () {
     await repo.refreshIfNeeded();
   });
 
+  it("reports a CDN 404 as an unavailable repository, not an expired token", async () => {
+    const { classifyContentMiss } = require("../src/core/source/github-content-miss");
+    const data = { repoId: "r", organization: "owner", repoName: "gone", commit, getToken: () => PUBLIC_CDN_TOKEN };
+    expect(await classifyContentMiss(data, PUBLIC_CDN_TOKEN)).to.equal("repo_not_found");
+  });
+
   it("encodes owner, repository and path segments", () => {
     expect(jsDelivrFileUrl("o", "r", commit, "x/%2e")).to.equal(`https://cdn.jsdelivr.net/gh/o/r@${commit}/x/%252e`);
     for (const path of ["../x", "a/./b", "a//b", ""]) expect(() => jsDelivrFileUrl("o", "r", commit, path)).to.throw("invalid_path");
