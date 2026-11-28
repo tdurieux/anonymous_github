@@ -1,3 +1,4 @@
+import { githubTokenContext } from "./github-token-context";
 import { recordUpstreamFailure, recordResponseFailure } from "./request-evidence";
 import got from "got";
 import config from "../config";
@@ -86,9 +87,9 @@ export async function streamAnonymizedZip(
   let response;
   try {
     const token = await opt.getToken();
-    if (!token) {
-      // The API already checked public access. Codeload serves public archives
-      // directly, avoiding the streamer's shared unauthenticated REST quota.
+    if (!token || githubTokenContext(token)?.cdnOnly) {
+      // Public archives come from codeload, which needs no token and spends no
+      // REST quota. jsDelivr has no archives; codeload never serves private ones.
       response = { url: `https://codeload.github.com/${encodeURIComponent(opt.organization)}/${encodeURIComponent(opt.repoName)}/zip/${encodeURIComponent(opt.commit || "HEAD")}` };
     } else {
       const source = new GitHubDownload({

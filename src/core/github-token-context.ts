@@ -1,12 +1,21 @@
 import { createHash } from "crypto";
 
-interface TokenContext { quotaKey: string; renew: (force?: boolean) => Promise<string>; publicRepository?: string; }
+// cdnOnly means public content is read from jsDelivr, never from the GitHub API.
+interface TokenContext { quotaKey: string; renew: (force?: boolean) => Promise<string>; publicRepository?: string; cdnOnly?: boolean; }
 const contexts = new Map<string, TokenContext>();
 export function registerGitHubToken(token: string, context: TokenContext) {
   if (contexts.size >= 2000 && !contexts.has(token)) contexts.delete(contexts.keys().next().value!);
   contexts.set(token, context);
 }
+/**
+ * Used when an owner has no usable GitHub access. It carries no secret and is
+ * recognized by every process, so the API can pass it to the streamer as is.
+ * jsDelivr only mirrors public repositories, so private content is never exposed.
+ */
+export const PUBLIC_CDN_TOKEN = "public-cdn";
+const publicCdnContext: TokenContext = { quotaKey: "public-cdn", cdnOnly: true, renew: async () => "" };
 export function githubTokenContext(token: string) {
+  if (token === PUBLIC_CDN_TOKEN) return publicCdnContext;
   const context = contexts.get(token);
   if (!context && token.startsWith("public-read:")) throw new Error("Public repository access context expired");
   return context;

@@ -39,6 +39,7 @@ import {
 } from "./source/GitHubRepository";
 import { getToken } from "./GitHubUtils";
 import config from "../config";
+import { PUBLIC_CDN_TOKEN } from "./github-token-context";
 import FileModel from "./model/files/files.model";
 import AnonymizedRepositoryModel from "./model/anonymizedRepositories/anonymizedRepositories.model";
 import { createLogger, serializeError } from "./logger";
@@ -737,6 +738,9 @@ export default class Repository {
       // Only GitHubBase can be update for the moment
       if (this.source instanceof GitHubBase) {
         const token = await this.getToken();
+        // Without owner access the stored tree is still served through the CDN;
+        // a reviewer visit must not fail on an update that needs the GitHub API.
+        if (!opt?.force && token === PUBLIC_CDN_TOKEN) return;
 
         const ghRepo = await getRepositoryFromGitHub({
           accessToken: token,
