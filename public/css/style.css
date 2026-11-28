@@ -14818,3 +14818,6 @@ body.dark-mode .reviewer-preview .rp-preserved-tag { background: rgba(251, 191, 
   .repo-picker-head { flex-wrap: wrap; }
   .repo-picker-filter.form-control { width: 100%; max-width: 100%; }
 }
+/* Picker: rows draw their rule on top, so the row cut off by the scroll box never doubles the pager's top rule. */
+.repo-picker-list > .repo-picker-row { border-bottom: 0; border-top: 1px solid var(--border-soft, var(--border-color)); }
+.repo-picker-list > .repo-picker-row:first-child { border-top: 0; }
