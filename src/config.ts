@@ -67,7 +67,6 @@ interface Config {
   REDIS_HOSTNAME: string;
   CLIENT_ID: string;
   CLIENT_SECRET: string;
-  GITHUB_TOKEN: string;
   DEFAULT_QUOTA: number;
   MAX_FILE_FOLDER: number;
   MAX_FILE_SIZE: number;
@@ -181,7 +180,6 @@ const config: Config = {
   SESSION_SECRET: "",
   CLIENT_ID: "CLIENT_ID",
   CLIENT_SECRET: "CLIENT_SECRET",
-  GITHUB_TOKEN: "",
   DEFAULT_QUOTA: 2 * 1024 * 1024 * 1024 * 8,
   MAX_FILE_FOLDER: 1000,
   MAX_FILE_SIZE: 100 * 1024 * 1024, // in b, 100MB

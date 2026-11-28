@@ -316,6 +316,11 @@ export async function checkToken(token: string) {
 
 const checkedRepositoryTokens = new WeakMap<Repository, string>();
 
+/** Content is fetched only with its owner's own GitHub access, never a shared operator token. */
+export function ownerGitHubAccessRequired() {
+  return new AnonymousError("token_expired", { httpStatus: 401 });
+}
+
 export async function getToken(repository: Repository) {
   try {
     return await measureStage("credential_resolution", () => resolveRepositoryToken(repository));
@@ -360,10 +365,11 @@ async function resolveRepositoryToken(repository: Repository) {
       checkedRepositoryTokens.set(repository, ownerAccessToken);
       return ownerAccessToken;
     }
-    void notifyOwnerAccessProblem(repository.owner.id, "token_expired", { kind: "repository", id: String(repository.model._id) });
-    return config.GITHUB_TOKEN;
+    throw ownerGitHubAccessRequired();
   }
-  return (await getCredentialToken(repository.owner.id, "github", {
+  const token = await getCredentialToken(repository.owner.id, "github", {
     collection: "anonymizedrepositories", id: repository.model._id,
-  })) || config.GITHUB_TOKEN;
+  });
+  if (!token) throw ownerGitHubAccessRequired();
+  return token;
 }

@@ -173,6 +173,24 @@ describeMongo("credential access (MongoDB)", function () {
     expect((await GistModel.collection.findOne({ _id: gist.model._id })).source.accessToken).to.equal(undefined);
     expect((await PullModel.collection.findOne({ _id: pull.model._id })).source.accessToken).to.equal(undefined);
   });
+  it("never borrows a shared operator token when the owner has no GitHub access", async () => {
+    const Gist = require("../src/core/Gist").default;
+    const PullRequest = require("../src/core/PullRequest").default;
+    const Repository = require("../src/core/Repository").default;
+    process.env.GITHUB_TOKEN = "operator-token";
+    try {
+      const resources = [
+        new Gist(await GistModel.create({ owner: owner._id, gistId: "no-access-gist", source: { gistId: "no-access" } })),
+        new PullRequest(await PullModel.create({ owner: owner._id, pullRequestId: "no-access-pr", source: { pullRequestId: "2" } })),
+        new Repository(await RepoModel.create({ owner: owner._id, repoId: "no-access-repo", source: { type: "GitHubStream" } })),
+      ];
+      for (const resource of resources) {
+        const error = await resource.getToken().then(() => null, e => e);
+        expect(error?.message).to.equal("token_expired");
+        expect(error.httpStatus).to.equal(401);
+      }
+    } finally { delete process.env.GITHUB_TOKEN; }
+  });
   it("refreshes a repository credential without copying it onto the repository", async () => {
     const Repository = require("../src/core/Repository").default;
     const repo = new Repository(await RepoModel.create({ owner: owner._id, repoId: "test-repo", source: { type: "GitHubStream" } }));

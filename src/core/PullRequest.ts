@@ -11,8 +11,7 @@ import ConferenceModel from "./model/conference/conferences.model";
 import AnonymousError from "./AnonymousError";
 import { IAnonymizedPullRequestDocument } from "./model/anonymizedPullRequests/anonymizedPullRequests.types";
 import AnonymizedPullRequestModel from "./model/anonymizedPullRequests/anonymizedPullRequests.model";
-import config from "../config";
-import { octokit } from "./GitHubUtils";
+import { octokit, ownerGitHubAccessRequired } from "./GitHubUtils";
 import { ContentAnonimizer } from "./anonymize-utils";
 import { createLogger } from "./logger";
 
@@ -30,7 +29,9 @@ export default class PullRequest {
 
   async getToken() {
     if (this._model.githubAccess?.kind === "github-app") return boundAppToken(this.owner.id, this._model.githubAccess, this._model.source.repositoryFullName);
-    return (await getCredentialToken(this.owner.id, "github", { collection: "anonymizedpullrequests", id: this._model._id })) || config.GITHUB_TOKEN;
+    const token = await getCredentialToken(this.owner.id, "github", { collection: "anonymizedpullrequests", id: this._model._id });
+    if (!token) throw ownerGitHubAccessRequired();
+    return token;
   }
 
   async download() {

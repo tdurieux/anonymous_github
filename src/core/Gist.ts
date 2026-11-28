@@ -14,7 +14,7 @@ import AnonymousError from "./AnonymousError";
 import { IAnonymizedGistDocument } from "./model/anonymizedGists/anonymizedGists.types";
 import AnonymizedGistModel from "./model/anonymizedGists/anonymizedGists.model";
 import config from "../config";
-import { octokit } from "./GitHubUtils";
+import { octokit, ownerGitHubAccessRequired } from "./GitHubUtils";
 import { ContentAnonimizer } from "./anonymize-utils";
 import { createLogger } from "./logger";
 
@@ -59,8 +59,9 @@ export default class Gist {
       registerGitHubToken(token, { quotaKey: `app-user:${ownerId}`, renew: () => appUserToken(ownerId) });
       return { token, connection: "github-app" };
     }
-    return { token: (await getCredentialToken(this.owner.id, "github", { collection: "anonymizedgists", id: this._model._id })) || config.GITHUB_TOKEN,
-      connection: "oauth" };
+    const token = await getCredentialToken(this.owner.id, "github", { collection: "anonymizedgists", id: this._model._id });
+    if (!token) throw ownerGitHubAccessRequired();
+    return { token, connection: "oauth" };
   }
 
   async getToken() {

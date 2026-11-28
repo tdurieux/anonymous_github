@@ -32,7 +32,7 @@ export async function refreshLegacyToken(ownerId: string, previous: string): Pro
         const body = await res.json().catch(() => null) as { token?: unknown } | null;
         if (typeof body?.token === "string" && body.token.length) {
           if (await replaceCredential(ownerId, previous, body.token)) return body.token;
-          return (await getCredentialToken(ownerId)) || config.GITHUB_TOKEN;
+          return getCredentialToken(ownerId);
         }
       } else {
         // Release the response connection even when only the status matters.
