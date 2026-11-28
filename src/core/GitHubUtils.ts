@@ -5,7 +5,7 @@ import { refreshLegacyToken } from "./legacy-token-refresh";
 import { notifyOwnerAccessProblem } from "./owner-notifications";
 import AnonymizedRepositoryModel from "./model/anonymizedRepositories/anonymizedRepositories.model";
 import { isConnected } from "../server/database";
-import { githubQuotaKey, githubTokenContext } from "./github-token-context";
+import { githubQuotaKey, githubTokenContext, PUBLIC_CDN_TOKEN } from "./github-token-context";
 import { boundAppToken } from "./github-app";
 import { Octokit } from "@octokit/rest";
 import { throttling } from "@octokit/plugin-throttling";
@@ -207,6 +207,8 @@ const invalidCredentials = new InvalidCredentialBackoff();
 
 export function octokit(token: string) {
   const context = githubTokenContext(token);
+  // The REST API needs the owner's own access; the CDN token only reads public files.
+  if (context?.cdnOnly) throw ownerGitHubAccessRequired();
   const oct = new ThrottledOctokit({
     // Managed App tokens are supplied by the renewal hook. Octokit's static
     // token strategy would otherwise overwrite the renewed Authorization header.
@@ -316,7 +318,7 @@ export async function checkToken(token: string) {
 
 const checkedRepositoryTokens = new WeakMap<Repository, string>();
 
-/** Content is fetched only with its owner's own GitHub access, never a shared operator token. */
+/** Owner access is required; a shared operator token is never used instead. */
 export function ownerGitHubAccessRequired() {
   return new AnonymousError("token_expired", { httpStatus: 401 });
 }
@@ -365,11 +367,12 @@ async function resolveRepositoryToken(repository: Repository) {
       checkedRepositoryTokens.set(repository, ownerAccessToken);
       return ownerAccessToken;
     }
-    throw ownerGitHubAccessRequired();
+    void notifyOwnerAccessProblem(repository.owner.id, "token_expired", { kind: "repository", id: String(repository.model._id) });
+    return PUBLIC_CDN_TOKEN;
   }
   const token = await getCredentialToken(repository.owner.id, "github", {
     collection: "anonymizedrepositories", id: repository.model._id,
   });
-  if (!token) throw ownerGitHubAccessRequired();
-  return token;
+  // Without owner access, public files are still served through jsDelivr.
+  return token || PUBLIC_CDN_TOKEN;
 }

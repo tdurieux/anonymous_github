@@ -182,13 +182,15 @@ describeMongo("credential access (MongoDB)", function () {
       const resources = [
         new Gist(await GistModel.create({ owner: owner._id, gistId: "no-access-gist", source: { gistId: "no-access" } })),
         new PullRequest(await PullModel.create({ owner: owner._id, pullRequestId: "no-access-pr", source: { pullRequestId: "2" } })),
-        new Repository(await RepoModel.create({ owner: owner._id, repoId: "no-access-repo", source: { type: "GitHubStream" } })),
+        new Repository(await RepoModel.create({ owner: owner._id, repoId: "no-access-repo", source: { type: "GitHubStream", repositoryName: "example/no-access" } })),
       ];
-      for (const resource of resources) {
+      for (const resource of resources.slice(0, 2)) {
         const error = await resource.getToken().then(() => null, e => e);
         expect(error?.message).to.equal("token_expired");
         expect(error.httpStatus).to.equal(401);
       }
+      // Repository files are still read from jsDelivr when public.
+      expect(await resources[2].getToken()).to.equal("public-cdn");
     } finally { delete process.env.GITHUB_TOKEN; }
   });
   it("refreshes a repository credential without copying it onto the repository", async () => {
