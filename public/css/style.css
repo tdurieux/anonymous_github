@@ -14218,13 +14218,20 @@ body.dark-mode .reviewer-preview .rp-preserved-tag { background: rgba(251, 191, 
 .app-view:has(.reviewer-preview) { --viewer-paper-card: var(--paper-card); --viewer-canvas: var(--canvas-bg-color); --viewer-paper-alt: var(--paper-bg-alt); --viewer-border: var(--border-color); --viewer-color: var(--color); --viewer-muted: var(--ink-muted); }
 .reviewer-preview .reviewer-explorer { --paper-card: var(--viewer-paper-card); --canvas-bg-color: var(--viewer-canvas); --paper-bg-alt: var(--viewer-paper-alt); --border-color: var(--viewer-border); --color: var(--viewer-color); --ink-muted: var(--viewer-muted); color: var(--color); background: var(--canvas-bg-color); }
 /* The preview's narrow file pane drops the secondary file tools. Scoped to the
-   preview: the reviewer page keeps its own header at every width. */
-.reviewer-preview .explorer-content { container: explorer-file / inline-size; }
-/* clean-css ignore:start */
-@container explorer-file (max-width: 700px) {
-  .reviewer-preview .file-card-head .file-card-meta, .reviewer-preview .file-card-head .symbols { display: none !important; }
+   preview: the reviewer page keeps its own header at every width.
+   No @container here: the build's clean-css 4 drops @container blocks from
+   all.min.css, so the pane width is matched with the layout state instead.
+   The side-by-side pane stays under 700px below a 1700px viewport; the
+   expanded preview is wider. */
+@media (max-width: 1699px) {
+  .anonymize-page:not(.preview-expanded) .reviewer-preview .file-card-head .file-card-meta,
+  .anonymize-page:not(.preview-expanded) .reviewer-preview .file-card-head .symbols { display: none !important; }
 }
-/* clean-css ignore:end */
+/* The README's outline rail follows the viewport on the reviewer page; in the
+   side-by-side pane the document takes the full width (as on the reviewer page
+   below 1200px) instead of keeping an empty 210px rail beside a squeezed column. */
+.anonymize-page:not(.preview-expanded) .reviewer-preview .reading-layout { grid-template-columns: minmax(0, 1fr) !important; gap: 0 !important; }
+.anonymize-page:not(.preview-expanded) .reviewer-preview .readme-toc { display: none !important; }
 
 /* PR and gist previews retain their existing document surface. */
 .reviewer-preview .rp-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
