@@ -1,4 +1,4 @@
-<div class="pr-page">
+<div class="pr-page review-page">
   <div class="container paper-page pr-page-inner">
     <div class="paper-crumbs">
       <a href="/dashboard">Reviewer</a> &nbsp;/&nbsp;
@@ -8,7 +8,7 @@
     <header class="pr-header">
       <div class="pr-title-row">
       <h1 class="paper-page-title pr-title">
-        <span v-if="details?.description" v-text="details?.description"></span>
+        <span v-if="details?.description"><template v-for="(seg, si) in redactParts(details.description)" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></span>
         <span class="text-muted" v-if="!details?.description">Untitled gist</span>
       </h1>
         <a class="btn btn-sm" aria-label="Edit" v-if="options?.isAdmin || options?.isOwner" :href="safeUrl(&quot;/gist-anonymize/&quot; + (gistId))"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-edit"></use></svg><span class="d-none d-md-inline"> Edit</span></a>
@@ -18,7 +18,7 @@
           {{ details?.isPublic ? 'Public' : 'Secret' }}
         </span>
         <span class="pr-meta-item" v-if="details?.ownerLogin">
-          <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-user"></use></svg> @<span v-text="details?.ownerLogin"></span>
+          <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-user"></use></svg> <span>@<template v-for="(seg, si) in redactParts(details.ownerLogin)" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></span>
         </span>
         <span class="pr-meta-item" v-if="details?.updatedDate">
           <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-clock"></use></svg> <span v-text="fmt?.date(details?.updatedDate)"></span>
@@ -42,33 +42,40 @@
 
     <div class="paper-tab-content">
       <div role="tabpanel" id="gist-files-panel" aria-labelledby="gist-files-tab" v-if="details?.files &amp;&amp; tabState?.active ==&#x27;files&#x27;">
-        <ul class="pr-comments">
-          <li class="pr-comment" v-for="(file, index) in details?.files">
-            <div class="pr-comment-head">
-              <strong v-text="file?.filename"></strong>
-              <span class="pr-comment-date" v-if="file?.language">{{ file?.language }}</span>
+        <div class="toc-layout" :class="{ 'has-toc': showGistToc() }">
+          <div class="toc-main">
+            <div class="toc-bar" v-if="showGistToc()">
+              <div class="toc-menu">
+                <button type="button" class="btn btn-sm btn-ghost toc-menu-btn" :class="{ 'is-on': tocOpen }" aria-haspopup="true" :aria-expanded="tocOpen ? 'true' : 'false'" @click.stop="tocOpen = !tocOpen"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-outline"></use></svg><span class="toc-menu-label">In this gist</span><span class="toc-menu-current" v-if="gistToc()[activeFileIndex()]"><template v-for="(seg, si) in gistToc()[activeFileIndex()].parts" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></span><svg class="ui-icon toc-menu-chevron" aria-hidden="true"><use href="#ui-icon-chevron-down"></use></svg></button>
+                <nav class="toc-menu-pop toc-rail" v-if="tocOpen" aria-label="In this gist"><template v-for="f in gistToc()" :key="f.id"><a :href="'#' + f.id" class="toc-file" :class="{ 'is-current': activeFileIndex() === f.index, 'is-active': activeFileIndex() === f.index &amp;&amp; !f.headings.some(h => h.id === activeAnchor) }" :aria-current="activeFileIndex() === f.index ? 'location' : null" @click.prevent="jumpToAnchor(f.id)"><span class="toc-file-name"><template v-for="(seg, si) in f.parts" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></span><span class="toc-file-meta">{{ f.language }} · {{ fmt.plural(f.lines, {'one': '1 line', 'other': '{} lines'}) }}</span></a><a v-for="h in f.headings" :key="h.id" :href="'#' + h.id" :class="['toc-heading', 'depth-' + h.depth, { 'is-active': activeAnchor === h.id }]" :aria-current="activeAnchor === h.id ? 'location' : null" @click.prevent="jumpToAnchor(h.id)"><template v-for="(seg, si) in h.parts" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></a></template></nav>
+              </div>
             </div>
-            <gist-file :file="file"></gist-file>
-          </li>
-          <li class="paper-table-empty" v-if="!details?.files?.length">
-            <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-file"></use></svg>
-            <span>No files in this gist.</span>
-          </li>
-        </ul>
+            <section class="gist-file-card" v-for="(file, index) in details?.files" :key="index" :id="gistFileId(index)" :aria-labelledby="gistFileId(index) + '-name'">
+              <header class="gist-file-head">
+                <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-file"></use></svg>
+                <h2 class="gist-file-name" :id="gistFileId(index) + '-name'"><template v-for="(seg, si) in redactParts(file?.filename)" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></h2>
+                <span class="gist-file-meta">{{ gistToc()[index]?.language }}<span class="sep">·</span>{{ fmt.plural(gistToc()[index]?.lines, {'one': '1 line', 'other': '{} lines'}) }}</span>
+              </header>
+              <div class="gist-file-body" :class="{ 'is-markdown': gistToc()[index]?.language === 'Markdown' }">
+                <gist-file :file="file" :reader="true" :id-prefix="gistFileId(index) + '-'" @outline="setFileOutline(index, $event)"></gist-file>
+              </div>
+            </section>
+            <div class="paper-table-empty" v-if="!details?.files?.length">
+              <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-file"></use></svg>
+              <span>No files in this gist.</span>
+            </div>
+          </div>
+          <aside class="page-toc" v-if="showGistToc()" aria-label="In this gist">
+            <div class="page-toc-head">In this gist</div>
+            <nav class="toc-rail"><template v-for="f in gistToc()" :key="f.id"><a :href="'#' + f.id" class="toc-file" :class="{ 'is-current': activeFileIndex() === f.index, 'is-active': activeFileIndex() === f.index &amp;&amp; !f.headings.some(h => h.id === activeAnchor) }" :aria-current="activeFileIndex() === f.index ? 'location' : null" @click.prevent="jumpToAnchor(f.id)"><span class="toc-file-name"><template v-for="(seg, si) in f.parts" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></span><span class="toc-file-meta">{{ f.language }} · {{ fmt.plural(f.lines, {'one': '1 line', 'other': '{} lines'}) }}</span></a><a v-for="h in f.headings" :key="h.id" :href="'#' + h.id" :class="['toc-heading', 'depth-' + h.depth, { 'is-active': activeAnchor === h.id }]" :aria-current="activeAnchor === h.id ? 'location' : null" @click.prevent="jumpToAnchor(h.id)"><template v-for="(seg, si) in h.parts" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></a></template></nav>
+          </aside>
+        </div>
       </div>
 
       <div role="tabpanel" id="gist-comments-panel" aria-labelledby="gist-comments-tab" v-if="details?.comments &amp;&amp; tabState?.active ==&#x27;comments&#x27;">
         <ul class="pr-comments">
-          <li class="pr-comment" v-for="(comment, index) in details?.comments">
-            <div class="pr-comment-head">
-              <span class="pr-comment-author" v-if="comment?.author">
-                <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-user"></use></svg> @<span v-text="comment?.author"></span>
-              </span>
-              <span class="pr-comment-date" v-if="comment?.updatedDate" v-text="fmt?.date(comment?.updatedDate)"></span>
-            </div>
-            <div class="pr-comment-body" v-if="comment?.body">
-              <markdown :content="comment?.body"></markdown>
-            </div>
+          <li class="pr-timeline-item" v-for="(comment, index) in details?.comments" :key="index">
+            <pr-thread :comments="[comment]" :fmt="fmt"></pr-thread>
           </li>
           <li class="paper-table-empty" v-if="!details?.comments?.length">
             <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-comment"></use></svg>

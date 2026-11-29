@@ -2977,4 +2977,85 @@ describe("Vue 3 UI", function () {
     }
     expect(ui.app.router.currentRoute.value.path).to.equal("/");
   });
+
+  it("renders the pull request header, threaded conversation, commits and collapsible files", async function () {
+    const diff = "diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1,2 +1,3 @@\n one\n+two by XXXX-1\n three\n"
+      + "diff --git a/old.sh b/old.sh\ndeleted file mode 100644\n--- a/old.sh\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n";
+    ui = await browser("/pr/pr-1/", {
+      "/api/pr/pr-1/options": { url: null },
+      "/api/pr/pr-1/content": {
+        state: "open", title: "Fix XXXX-1 harness", author: "XXXX-2", baseRef: "main", headRef: "XXXX-2/fix", diff,
+        comments: [{ author: "XXXX-3", body: "Looks good", creationDate: "2026-03-03" }],
+        reviewComments: [{ path: "src/a.py", line: 2, comments: [{ author: "XXXX-3", body: "Why?", creationDate: "2026-03-02" }, { author: "XXXX-2", body: "Because", creationDate: "2026-03-04" }] }],
+        commits: [{ message: "First", author: "XXXX-2", date: "2026-03-01" }],
+      },
+    });
+    await delay(60);
+    const doc = ui.window.document;
+    expect(doc.querySelector(".pr-title").textContent.replace(/\s+/g, " ").trim()).to.equal("Fix 1 harness");
+    expect(doc.querySelectorAll(".pr-title .redact-chip")).to.have.length(1);
+    expect(doc.querySelector(".pr-state").textContent.trim()).to.equal("Open");
+    expect(doc.querySelector(".pr-summary").textContent.replace(/\s+/g, " ")).to.include("wants to merge 1 commit into main from 2/fix");
+    const tabs = [...doc.querySelectorAll(".pr-tabs [role=tab]")].map((t) => t.textContent.replace(/\s+/g, " ").trim());
+    expect(tabs).to.deep.equal(["Conversation2", "Commits1", "Files changed2"]);
+    expect(doc.querySelector(".pr-tabs [aria-selected=true]").id).to.equal("pr-conversation-tab");
+    expect(doc.querySelectorAll(".pr-timeline-item")).to.have.length(3);
+    expect(doc.querySelectorAll(".pr-timeline-item.is-review .pr-thread-comment.is-reply")).to.have.length(1);
+    doc.querySelector("#pr-commits-tab").click(); await delay(20);
+    expect(doc.querySelector(".pr-commit-headline").textContent).to.equal("First");
+    doc.querySelector("#pr-files-tab").click(); await delay(20);
+    const blocks = doc.querySelectorAll(".diff-file-block");
+    expect(blocks).to.have.length(2);
+    expect(doc.querySelectorAll(".pr-file-toc .toc-diff-file")).to.have.length(2);
+    expect(blocks[0].querySelector(".diff-file-stat").textContent).to.include("+1");
+    expect(blocks[0].querySelectorAll(".diff-thread-row")).to.have.length(1);
+    expect(blocks[0].querySelector(".diff-row-add .redact-chip")).to.not.equal(null);
+    expect(blocks[1].querySelector(".diff-file-status").textContent).to.equal("deleted");
+    blocks[0].querySelector(".diff-file-toggle").click(); await delay(20);
+    expect(blocks[0].querySelector(".diff-file-body")).to.equal(null);
+    expect(blocks[0].querySelector(".diff-file-toggle").getAttribute("aria-expanded")).to.equal("false");
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("outlines a gist's files on the files tab", async function () {
+    ui = await browser("/gist/g-1/", {
+      "/api/gist/g-1/options": { url: null },
+      "/api/gist/g-1/content": { description: "Notes", files: [
+        { filename: "a-XXXX-1.py", language: "Python", content: "x = 1\ny = 2\n" },
+        { filename: "b.json", language: "JSON", content: "{}\n" },
+      ] },
+    });
+    await delay(60);
+    const doc = ui.window.document;
+    const items = [...doc.querySelectorAll(".page-toc .toc-file")];
+    expect(items.map((a) => a.getAttribute("href"))).to.deep.equal(["#file-1", "#file-2"]);
+    expect(items[0].querySelector(".toc-file-meta").textContent).to.equal("Python · 2 lines");
+    expect(items[0].querySelector(".redact-chip")).to.not.equal(null);
+    expect(items[0].classList.contains("is-active")).to.equal(true);
+    expect(doc.querySelectorAll(".gist-file-card")).to.have.length(2);
+    expect(doc.getElementById("file-2")).to.not.equal(null);
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("outlines Markdown h1-h3 with redaction slots and hides short outlines", async function () {
+    const doc = "# Guide\n\nIntro.\n\n## Setup\n\nText.\n\n### Data\n\nText.\n\n## Results from XXXX-2\n\nText.\n";
+    ui = await browser("/r/test/GUIDE.md", {
+      "/api/repo/test/files/": [{ name: "GUIDE.md", path: "", sha: "1", size: 80 }, { name: "SHORT.md", path: "", sha: "2", size: 20 }],
+      "/api/repo/test/file/GUIDE.md": doc,
+      "/api/repo/test/file/SHORT.md": "# Short\n\n## Only\n",
+    });
+    await delay(150);
+    const document = ui.window.document;
+    const rail = [...document.querySelectorAll(".readme-toc .toc-rail a")];
+    expect(rail.map((a) => a.textContent.trim())).to.deep.equal(["Guide", "Setup", "Data", "Results from 2"]);
+    expect(rail.map((a) => a.className.match(/lvl-\d/)[0])).to.deep.equal(["lvl-2", "lvl-2", "lvl-3", "lvl-2"]);
+    expect(rail[3].querySelector("mark.redact-chip")).to.not.equal(null);
+    expect(rail[1].getAttribute("href")).to.equal("#" + document.querySelector(".markdown-body h2").id);
+    expect(document.querySelectorAll(".tb-toc-menu, .tb-toc-m")).to.have.length(1);
+    await ui.go("/r/test/SHORT.md");
+    await delay(150);
+    expect(document.querySelector(".readme-toc")).to.equal(null);
+    expect(document.querySelector(".tb-toc-m")).to.equal(null);
+    expect(ui.errors).to.deep.equal([]);
+  });
 });

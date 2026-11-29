@@ -45,6 +45,24 @@ export interface IAnonymizedPullRequest {
     state?: string;
     baseRepositoryFullName?: string;
     headRepositoryFullName?: string;
+    author?: string;
+    baseRef?: string;
+    headRef?: string;
+    commits?: {
+      message: string;
+      author: string;
+      date?: Date;
+    }[];
+    reviewComments?: {
+      commentId: number;
+      inReplyTo?: number;
+      path: string;
+      line?: number;
+      body: string;
+      author: string;
+      creationDate: Date;
+      updatedDate: Date;
+    }[];
     comments?: {
       body: string;
       creationDate: Date;

@@ -3,6 +3,7 @@ import { h, ref, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncCompone
 import HtmlDoc from "./html-doc.js";
 import PdfViewer from "./pdf-viewer.js";
 import { slotRedactions } from "./app.js";
+import { headingOutline, redactParts } from "./outline.js";
 import { render as quotaUsageTemplate } from "../partials/quotaUsage.htm";
 
 const QuotaUsage = {
@@ -51,21 +52,52 @@ export const hangCodeLines = (root) => {
     }).join("\n");
   });
 };
+const headingSlug = (t) => t.toLowerCase().trim().replace(/[^a-z0-9\s-]/g, "").replace(/\s+/g, "-").slice(0, 60) || "section";
+// Reader mode (gist and pull request pages): redaction slots like the explorer,
+// heading ids under idPrefix, and the h1-h3 outline reported through onOutline.
 const Markdown = {
-  props: ["content", "terms", "options"],
+  props: ["content", "terms", "options", "reader", "idPrefix", "onOutline"],
   setup(props) {
     const host = ref(null);
     const render = () => {
-      host.value.innerHTML = renderMD(props.content || "", window.location.pathname + "/../");
+      const html = renderMD(props.content || "", window.location.pathname + "/../");
+      host.value.innerHTML = props.reader ? slotRedactions(html) : html;
       tintDiffBlocks(host.value);
       hangCodeLines(host.value);
+      if (props.idPrefix != null) {
+        const seen = {};
+        host.value.querySelectorAll("h1, h2, h3").forEach((heading) => {
+          let id = props.idPrefix + (heading.id || headingSlug(heading.textContent));
+          if (seen[id]) id += "-" + (++seen[id]); else seen[id] = 1;
+          heading.id = id;
+        });
+      }
+      props.onOutline?.(headingOutline(host.value));
     };
     onMounted(() => { render(); watch(() => [props.content, props.terms, props.options], render, { deep: true }); });
-    return () => h("markdown", { ref: host });
+    return () => h("markdown", { ref: host, class: props.reader ? "markdown-body" : null });
+  },
+};
+const slotted = (text) => redactParts(text).map((seg) => seg.n
+  ? h("mark", { class: "redact-chip", role: "img", "aria-label": "Redacted term " + seg.n }, h("i", seg.n))
+  : seg.t);
+// One pull request comment, or a review thread: the first comment, then its replies.
+const PrThread = {
+  props: ["comments", "fmt"],
+  setup(props) {
+    return () => h("div", { class: "pr-thread" }, (props.comments || []).map((comment, i) =>
+      h("article", { class: ["pr-thread-comment", { "is-reply": i > 0 }], key: i }, [
+        h("header", { class: "pr-thread-head" }, [
+          h("span", { class: "pr-avatar", "aria-hidden": "true" }, h("svg", { class: "ui-icon" }, h("use", { href: "#ui-icon-user" }))),
+          comment.author ? h("span", { class: "pr-comment-author" }, ["@", ...slotted(comment.author)]) : h("span", { class: "pr-comment-author is-hidden" }, "Reviewer"),
+          comment.creationDate || comment.updatedDate ? h("time", { class: "pr-comment-date", datetime: comment.creationDate || comment.updatedDate }, props.fmt?.date(comment.creationDate || comment.updatedDate)) : null,
+        ]),
+        comment.body ? h("div", { class: "pr-comment-body" }, h(Markdown, { content: comment.body, reader: true })) : null,
+      ])));
   },
 };
 const GistFile = {
-  props: ["file", "terms", "options"],
+  props: ["file", "terms", "options", "reader", "idPrefix", "onOutline"],
   setup(props) {
     const host = ref(null);
     const highlight = () => nextTick(() => { host.value?.querySelectorAll("pre code").forEach(el => window.Prism?.highlightElement(el)); tintDiffBlocks(host.value); hangCodeLines(host.value); });
@@ -75,7 +107,7 @@ const GistFile = {
       const file = props.file || {};
       const extension = (file.filename || "").split(".").pop().toLowerCase();
       if (["md", "markdown"].includes(extension) || file.language === "Markdown") {
-        return h("gist-file", { ref: host }, h(Markdown, { content: file.content, terms: props.terms, options: props.options }));
+        return h("gist-file", { ref: host }, h(Markdown, { content: file.content, terms: props.terms, options: props.options, reader: props.reader, idPrefix: props.idPrefix, onOutline: props.onOutline }));
       }
       const aliases = { js: "javascript", jsx: "javascript", ts: "javascript", typescript: "javascript", py: "python", html: "markup", xml: "markup", svg: "markup", sh: "bash" };
       const language = (file.language || extension || "none").toLowerCase();
@@ -141,7 +173,7 @@ const Loc = {
     };
   },
 };
-export const components = { Markdown, GistFile, Notebook, Loc, HtmlDoc, QuotaUsage, Pdfviewer: defineAsyncComponent(async () => {
+export const components = { Markdown, GistFile, PrThread, Notebook, Loc, HtmlDoc, QuotaUsage, Pdfviewer: defineAsyncComponent(async () => {
   await loadLibrary("pdf");
   pdfjsLib.GlobalWorkerOptions.workerSrc = "/script/external/pdf.worker.js";
   return PdfViewer;

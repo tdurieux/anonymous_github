@@ -1,3 +1,4 @@
+import { activeSection, headingOutline, jumpTo, redactParts } from "./outline.js";
 import { nextTick, markRaw } from "vue";
 import { createTimers, createListeners } from "./state.js";
 import { slotRedactions } from "./app.js";
@@ -281,31 +282,33 @@ export const setupFileViewer = function (state, events = state) {
     });
     return doc.body.firstChild.innerHTML;
   };
-  let tocCache = { content: null, list: [] };
-  state.readmeToc = function () {
-    if (state.type !== "html" || typeof state.content !== "string") return [];
-    if (tocCache.content === state.content) return tocCache.list;
-    const doc = new window.DOMParser().parseFromString("<div>" + state.renderReadme(state.sanitize ? state.sanitize(state.content) : state.content) + "</div>", "text/html");
-    const list = [...doc.querySelectorAll("h2, h3")].map((h) => ({ id: h.id, text: h.textContent.trim(), level: h.tagName === "H3" ? 3 : 2 })).slice(0, 40);
-    tocCache = { content: state.content, list };
-    return list;
+  let tocCache = { content: null, list: [], title: null, count: 0 };
+  // h1-h3 with their redaction slots; the rail and the phone menu show it from 3 headings.
+  // A lone opening h1 is the document's title: it takes the "Introduction" slot (back to
+  // the top) and the sections under it start at the first level.
+  const outline = () => {
+    if (state.type !== "html" || typeof state.content !== "string") return { list: [], title: null, count: 0 };
+    if (tocCache.content === state.content) return tocCache;
+    let list = headingOutline(state.renderReadme(state.sanitize ? state.sanitize(state.content) : state.content));
+    const count = list.length;
+    let title = null;
+    if (list[0]?.level === 1 && list.filter((h) => h.level === 1).length === 1) {
+      title = list[0];
+      list = list.slice(1);
+      const top = Math.min(...list.map((h) => h.level));
+      list = list.map((h) => ({ ...h, depth: h.level - top }));
+    }
+    tocCache = { content: state.content, list, title, count };
+    return tocCache;
   };
+  state.readmeToc = () => outline().list;
+  state.tocTitle = () => outline().title;
+  state.tocCount = () => outline().count;
   state.activeHeading = null;
   listen(window, "scroll", () => {
     const toc = state.readmeToc ? state.readmeToc() : [];
-    if (!toc.length) return;
-    // Active = the first heading visible below the sticky chrome; if none is on screen,
-    // the last heading already scrolled past (the reader is inside that section).
-    const chrome = 150;
-    let current = "", firstVisible = "";
-    for (const h of toc) {
-      const el = window.document.getElementById(h.id);
-      if (!el) continue;
-      const top = el.getBoundingClientRect().top;
-      if (top < chrome) current = h.id;
-      else if (!firstVisible && top < window.innerHeight - 80) firstVisible = h.id;
-    }
-    if (firstVisible) current = firstVisible;
+    if (state.tocCount() < 3) return;
+    const current = activeSection(toc.map((h) => h.id), { offset: 120, scroller: window.document.querySelector(".explorer-content") });
     if (state.activeHeading !== current) state.activeHeading = current;
   }, { capture: true, passive: true });
   state.scrollToHeading = function (id) {
@@ -315,8 +318,7 @@ export const setupFileViewer = function (state, events = state) {
       state.activeHeading = "";
       return;
     }
-    const el = window.document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    jumpTo(id);
     state.activeHeading = id;
   };
   // CSV/TSV files up to 1 MB render as a table (sticky header, rules, tabular
@@ -355,13 +357,7 @@ export const setupFileViewer = function (state, events = state) {
     return rows.length > 0 && rows.every((v) => state.csvNumeric(v));
   };
   state.csvNumeric = (value) => /^\s*[-+]?(\d[\d,]*)?(\.\d+)?(e[-+]?\d+)?%?\s*$/i.test(value) && /\d/.test(value);
-  state.redactParts = function (text) {
-    const out = []; let last = 0; let m; const re = /\bXXXX-(\d+)\b/g;
-    text = String(text || "");
-    while ((m = re.exec(text))) { if (m.index > last) out.push({ t: text.slice(last, m.index) }); out.push({ n: m[1] }); last = m.index + m[0].length; }
-    if (last < text.length) out.push({ t: text.slice(last) });
-    return out;
-  };
+  state.redactParts = redactParts;
   state.pathCopied = false;
   state.copyPath = async function () {
     if (!window.navigator.clipboard?.writeText) return;

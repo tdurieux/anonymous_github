@@ -140,139 +140,74 @@ export const statusMsg = (function () {
       return msg;
     };
   })();
-export const diff = (function (html) {
+// A unified diff split into files: paths, status, +/- counts and numbered lines.
+export function parseDiff(str) {
+  const files = [];
+  if (!str) return files;
+  let file = null, oldNo = 0, newNo = 0;
+  const finish = () => {
+    if (!file || !(file.lines.length || file.oldPath || file.newPath)) { file = null; return; }
+    file.status = file.oldPath === "/dev/null" ? "added" : file.newPath === "/dev/null" ? "deleted"
+      : file.oldPath && file.newPath && file.oldPath !== file.newPath ? "renamed" : "modified";
+    file.path = file.newPath && file.newPath !== "/dev/null" ? file.newPath : file.oldPath || "";
+    file.additions = file.lines.filter((l) => l.kind === "add").length;
+    file.deletions = file.lines.filter((l) => l.kind === "remove").length;
+    files.push(file);
+    file = null;
+  };
+  const ensureFile = () => (file = file || { oldPath: "", newPath: "", lines: [] });
+  // The diff's final newline is not a context line.
+  const lines = str.replace(/\n$/, "").split("\n");
+  for (const ln of lines) {
+    if (ln.startsWith("diff --git")) { finish(); ensureFile(); continue; }
+    if (ln.startsWith("--- ")) {
+      // New file boundary if the previous file already had lines.
+      if (file && file.lines.length) finish();
+      ensureFile().oldPath = ln.replace(/^--- (a\/)?/, "").trim();
+      continue;
+    }
+    if (ln.startsWith("+++ ")) { ensureFile().newPath = ln.replace(/^\+\+\+ (b\/)?/, "").trim(); continue; }
+    if (/^(index |similarity index|rename |new file mode|deleted file mode|Binary files)/.test(ln)) continue;
+    if (ln.startsWith("@@")) {
+      const m = ln.match(/@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/);
+      if (m) { oldNo = parseInt(m[1], 10); newNo = parseInt(m[2], 10); }
+      ensureFile().lines.push({ kind: "hunk", oldNo: "", newNo: "", text: ln });
+      continue;
+    }
+    if (!file) continue;
+    if (ln.startsWith("+")) file.lines.push({ kind: "add", oldNo: "", newNo: newNo++, text: ln.slice(1) });
+    else if (ln.startsWith("-")) file.lines.push({ kind: "remove", oldNo: oldNo++, newNo: "", text: ln.slice(1) });
+    else if (ln.startsWith("\\")) continue; // "\ No newline at end of file"
+    else file.lines.push({ kind: "ctx", oldNo: oldNo++, newNo: newNo++, text: ln.startsWith(" ") ? ln.slice(1) : ln });
+  }
+  finish();
+  return files;
+}
+export const hangIndent = (text) => Math.min(((text || "").match(/^[ \t]*/)[0] || "").replace(/\t/g, "    ").length + 4, 24);
+export const diff = (function () {
       const esc = (s) =>
         s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-      function flushFile(out, file) {
-        if (!file) return;
-        const headerName =
-          file.newPath && file.newPath !== "/dev/null"
-            ? file.newPath
-            : file.oldPath || "";
-        const status =
-          file.oldPath === "/dev/null"
-            ? "added"
-            : file.newPath === "/dev/null"
-            ? "deleted"
-            : file.oldPath && file.newPath && file.oldPath !== file.newPath
-            ? "renamed"
-            : "modified";
-        out.push('<div class="diff-file-block">');
-        out.push(
+      const renderFile = (file) => {
+        const out = ['<div class="diff-file-block">',
           '<div class="diff-file-header"><span class="diff-file-icon"><i class="far fa-file-code"></i></span>' +
-            '<span class="diff-file-name">' +
-            esc(headerName) +
-            "</span>" +
-            '<span class="diff-file-status diff-file-status-' +
-            status +
-            '">' +
-            status +
-            "</span></div>"
-        );
+          '<span class="diff-file-name">' + esc(file.path) + "</span>" +
+          '<span class="diff-file-status diff-file-status-' + file.status + '">' + file.status + "</span></div>"];
         if (file.lines.length) {
           out.push('<table class="diff-file-table"><tbody>');
           for (const line of file.lines) {
-            out.push(
-              '<tr class="diff-row diff-row-' +
-                line.kind +
-                '">' +
-                '<td class="diff-gutter diff-gutter-old">' +
-                (line.oldNo || "") +
-                "</td>" +
-                '<td class="diff-gutter diff-gutter-new">' +
-                (line.newNo || "") +
-                "</td>" +
-                '<td class="diff-sign">' +
-                (line.kind === "add"
-                  ? "+"
-                  : line.kind === "remove"
-                  ? "-"
-                  : "") +
-                "</td>" +
-                '<td class="diff-code" style="--hang:' +
-                Math.min(((line.text || "").match(/^[ \t]*/)[0] || "").replace(/\t/g, "    ").length + 4, 24) +
-                'ch">' +
-                esc(line.text) +
-                "</td>" +
-                "</tr>"
-            );
+            out.push('<tr class="diff-row diff-row-' + line.kind + '">' +
+              '<td class="diff-gutter diff-gutter-old">' + (line.oldNo || "") + "</td>" +
+              '<td class="diff-gutter diff-gutter-new">' + (line.newNo || "") + "</td>" +
+              '<td class="diff-sign">' + (line.kind === "add" ? "+" : line.kind === "remove" ? "-" : "") + "</td>" +
+              '<td class="diff-code" style="--hang:' + hangIndent(line.text) + 'ch">' + esc(line.text) + "</td></tr>");
           }
           out.push("</tbody></table>");
         }
         out.push("</div>");
-      }
-
-      return function (str) {
-        if (!str) return str;
-        const out = [];
-        let file = null;
-        let oldNo = 0;
-        let newNo = 0;
-        const ensureFile = () => {
-          if (!file) file = { oldPath: "", newPath: "", lines: [] };
-          return file;
-        };
-        const startNewFileIfNeeded = () => {
-          if (file && (file.lines.length || file.oldPath || file.newPath)) {
-            flushFile(out, file);
-            file = null;
-          }
-        };
-        const lines = str.split("\n");
-        for (let i = 0; i < lines.length; i++) {
-          const ln = lines[i];
-          if (ln.startsWith("diff --git")) {
-            startNewFileIfNeeded();
-            ensureFile();
-            continue;
-          }
-          if (ln.startsWith("--- ")) {
-            // New file boundary if the previous file already had lines.
-            if (file && file.lines.length) startNewFileIfNeeded();
-            ensureFile().oldPath = ln.replace(/^--- (a\/)?/, "").trim();
-            continue;
-          }
-          if (ln.startsWith("+++ ")) {
-            ensureFile().newPath = ln.replace(/^\+\+\+ (b\/)?/, "").trim();
-            continue;
-          }
-          if (
-            ln.startsWith("index ") ||
-            ln.startsWith("similarity index") ||
-            ln.startsWith("rename ") ||
-            ln.startsWith("new file mode") ||
-            ln.startsWith("deleted file mode") ||
-            ln.startsWith("Binary files")
-          ) {
-            continue;
-          }
-          if (ln.startsWith("@@")) {
-            const m = ln.match(/@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/);
-            if (m) {
-              oldNo = parseInt(m[1], 10);
-              newNo = parseInt(m[2], 10);
-            }
-            ensureFile().lines.push({ kind: "hunk", oldNo: "", newNo: "", text: ln });
-            continue;
-          }
-          if (!file) continue;
-          if (ln.startsWith("+")) {
-            file.lines.push({ kind: "add", oldNo: "", newNo: newNo, text: ln.slice(1) });
-            newNo++;
-          } else if (ln.startsWith("-")) {
-            file.lines.push({ kind: "remove", oldNo: oldNo, newNo: "", text: ln.slice(1) });
-            oldNo++;
-          } else {
-            file.lines.push({ kind: "ctx", oldNo: oldNo, newNo: newNo, text: ln.startsWith(" ") ? ln.slice(1) : ln });
-            oldNo++;
-            newNo++;
-          }
-        }
-        flushFile(out, file);
         return out.join("");
       };
-    })({ trustAsHtml: value => value });
+      return (str) => (str ? parseDiff(str).map(renderFile).join("") : str);
+    })();
 
 export function number(value, digits) {
   return value == null ? "" : Number(value).toLocaleString(undefined, digits == null ? {} : { minimumFractionDigits: digits, maximumFractionDigits: digits });
