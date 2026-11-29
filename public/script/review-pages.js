@@ -4,6 +4,7 @@ import { nextTick, onScopeDispose } from "vue";
 import { activeSection, jumpTo, redactParts } from "./outline.js";
 import { parseDiff, hangIndent, parseDelimited } from "./formatters.js";
 import { createListeners } from "./state.js";
+import { readHashState } from "./table-analysis.js";
 
 export const lineCount = (text) => (text ? String(text).replace(/\n$/, "").split("\n").length : 0);
 export const isMarkdownFile = (file) => /\.(md|markdown|mdx)$/i.test(file?.filename || "") || file?.language === "Markdown";
@@ -78,10 +79,19 @@ const decodeBase64 = (text) => {
 
 export function setupGistPage(state) {
   // Rendered or raw, per file; the file's bytes as blob URLs for media, Raw and Download.
+  // A shared link can open a CSV file's chart (#table-2:view=chart).
   state.gistViews = {};
+  const linked = /^#table-(\d+):/.exec(window.location.hash || "");
+  if (linked) {
+    const view = readHashState(window.location.hash, "table-" + linked[1])?.view;
+    if (view === "chart" || view === "raw") state.gistViews[+linked[1] - 1] = view;
+  }
   state.gistKind = (index) => gistFileKind(state.details?.files?.[index]);
   state.gistHasRendered = (index) => hasRenderedView(state.gistKind(index));
-  state.gistView = (index) => (state.gistHasRendered(index) && state.gistViews[index] !== "raw" ? "rendered" : "raw");
+  state.gistView = (index) => {
+    if (!state.gistHasRendered(index) || state.gistViews[index] === "raw") return "raw";
+    return state.gistViews[index] === "chart" && state.gistKind(index) === "csv" ? "chart" : "rendered";
+  };
   state.setGistView = (index, view) => { state.gistViews = { ...state.gistViews, [index]: view }; };
   state.gistSourceFile = (index) => {
     const file = state.details?.files?.[index];
@@ -102,14 +112,12 @@ export function setupGistPage(state) {
   };
   state.gistMediaUrl = (file) => blobUrl(file, false);
   state.gistRawUrl = (file) => blobUrl(file, true);
-  let csvCache = { content: null, rows: [] };
+  // Parsed once per file: the table viewer re-analyzes only when its rows change.
+  const csvCache = new Map();
   state.gistCsvRows = (file) => {
-    if (csvCache.content !== file?.content) csvCache = { content: file?.content, rows: parseDelimited(file?.content || "", extension(file?.filename) === "tsv" ? "\t" : ",") };
-    return csvCache.rows;
-  };
-  state.gistCsvNumeric = (file, ci) => {
-    const values = state.gistCsvRows(file).slice(1).map((r) => r[ci]).filter((v) => v != null && String(v).trim() !== "");
-    return values.length > 0 && values.every((v) => /^\s*[-+]?(\d[\d,]*)?(\.\d+)?(e[-+]?\d+)?%?\s*$/i.test(v) && /\d/.test(v));
+    const key = (file?.filename || "") + "\0" + (file?.content || "");
+    if (!csvCache.has(key)) csvCache.set(key, parseDelimited(file?.content || "", extension(file?.filename) === "tsv" ? "\t" : ","));
+    return csvCache.get(key);
   };
   state.gistCopied = null;
   state.copyGistFile = async (index) => {

@@ -3,6 +3,7 @@ import { parseDelimited } from "./formatters.js";
 import { nextTick, markRaw } from "vue";
 import { createTimers, createListeners } from "./state.js";
 import { slotRedactions } from "./app.js";
+import { readHashState } from "./table-analysis.js";
 
 // Used by the reviewer page and the author's preview with pageView.htm.
 export const setupFileViewer = function (state, events = state) {
@@ -322,9 +323,11 @@ export const setupFileViewer = function (state, events = state) {
     jumpTo(id);
     state.activeHeading = id;
   };
-  // CSV/TSV files up to 1 MB render as a table (sticky header, rules, tabular
-  // figures) with a Raw toggle back to the code view.
-  state.csvView = "table";
+  // CSV/TSV files up to 1 MB open in the table viewer (data-table.js: sort,
+  // filter, summary, group by, charts) with a Text toggle back to the code view.
+  // A shared link can open the chart or text view (#table:view=chart).
+  const csvViewFromHash = () => (!state.preview && readHashState(window.location.hash, "table")?.view) || "table";
+  state.csvView = csvViewFromHash();
   let csvCache = { content: null, rows: [] };
   state.isCsv = () => typeof state.content === "string" && state.type !== "html"
     && /\.(csv|tsv)$/i.test(state.filePath || "") && state.content.length <= 1024 * 1024;
@@ -335,11 +338,6 @@ export const setupFileViewer = function (state, events = state) {
     }
     return csvCache.rows;
   };
-  state.csvNumCol = (ci) => {
-    const rows = state.csvRows().slice(1).map((r) => r[ci]).filter((v) => v != null && String(v).trim() !== "");
-    return rows.length > 0 && rows.every((v) => state.csvNumeric(v));
-  };
-  state.csvNumeric = (value) => /^\s*[-+]?(\d[\d,]*)?(\.\d+)?(e[-+]?\d+)?%?\s*$/i.test(value) && /\d/.test(value);
   state.redactParts = redactParts;
   state.pathCopied = false;
   state.copyPath = async function () {
@@ -407,6 +405,7 @@ export const setupFileViewer = function (state, events = state) {
   state.prepareFile = function (path) {
     state.showSource = false;
     state.allowScripts = false;
+    state.csvView = csvViewFromHash();
     state.imageSize = "";
     state.filePath = path;
     state.paths = path.split("/").filter(Boolean);
