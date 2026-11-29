@@ -79,7 +79,9 @@
           <div class="errs-meta">
             <span class="errs-status" :class="errStatusClass(issue.status)" v-if="issue.status">{{ issue.status }}</span>
             <code class="errs-code">{{ issue.code }}</code>
-            <span class="errs-where">{{ issue.service || 'unknown service' }}<template v-if="issue.route"> · {{ issue.method }} {{ issue.route }}</template><template v-else-if="issue.queue"> · job {{ issue.queue }}</template></span>
+            <span class="errs-meta-part">{{ issue.service || 'unknown service' }}</span>
+            <span class="errs-meta-part errs-route" v-if="issue.route || issue.queue">{{ issue.route ? issue.method + ' ' + issue.route : 'job ' + issue.queue }}</span>
+            <span class="errs-meta-part errs-more-routes" v-if="issue.routeCount &gt; 1">+{{ issue.routeCount - 1 }} {{ issue.routeCount === 2 ? 'route' : 'routes' }}</span>
             <span class="errs-new" v-if="issue.newInRelease">New in release {{ issue.newInRelease.slice(0, 7) }}</span>
           </div>
           <p class="errs-cause-line"><span class="errs-cause-chip" :class="'cause-' + issue.cause.source">Cause: {{ issue.cause.label }}</span> <span>{{ issue.cause.summary }}</span></p>
@@ -177,7 +179,7 @@
     <div class="errs-chips">
       <span class="errs-chip errs-status" :class="errStatusClass(selectedIssue.status)" v-if="selectedIssue.status">HTTP {{ selectedIssue.status }}{{ selectedIssue.route ? ' to the visitor' : '' }}</span>
       <code class="errs-chip">{{ selectedIssue.code }}</code>
-      <span class="errs-chip">{{ selectedIssue.service || 'unknown service' }}<template v-if="selectedIssue.route"> · <code>{{ selectedIssue.method }} {{ selectedIssue.route }}</code></template><template v-else-if="selectedIssue.queue"> · job {{ selectedIssue.queue }}</template></span>
+      <span class="errs-chip">{{ selectedIssue.service || 'unknown service' }}<template v-if="selectedIssue.routeCount &gt; 1"> · {{ selectedIssue.routeCount }} routes</template><template v-else-if="selectedIssue.route"> · <code>{{ selectedIssue.method }} {{ selectedIssue.route }}</code></template><template v-else-if="selectedIssue.queue"> · job {{ selectedIssue.queue }}</template></span>
       <span class="errs-chip">First seen {{ errDayTime(selectedIssue.first) }}<template v-if="selectedIssue.firstRelease"> · release <code>{{ selectedIssue.firstRelease.slice(0, 7) }}</code></template></span>
       <span class="errs-chip errs-placeholder" v-if="!selectedIssue.firstRelease">release not recorded</span>
       <span class="errs-chip errs-new" v-if="selectedIssue.newInRelease">New in release {{ selectedIssue.newInRelease.slice(0, 7) }}</span>
@@ -197,6 +199,19 @@
             <button type="button" class="btn btn-sm" v-if="curlFor(selectedIssue.occurrences[0])" @click="copyValue(curlFor(selectedIssue.occurrences[0]), 'curl command')">Copy curl</button>
             <a class="btn btn-sm" v-if="issueData.grafanaUrl" :href="safeUrl(issueData.grafanaUrl)" target="_blank" rel="noopener noreferrer">Open in Grafana</a>
           </div>
+        </section>
+
+        <section class="errs-card" aria-labelledby="errs-routes-title" v-if="selectedIssue.routes?.length">
+          <div class="errs-card-head"><h2 id="errs-routes-title">Routes that failed</h2><span class="errs-muted">{{ errNumber(selectedIssue.routeCount) }}</span></div>
+          <ul class="errs-routes" :class="errStatusClass(selectedIssue.status)">
+            <li v-for="route in selectedIssue.routes.slice(0, 10)" :key="route.method + route.route">
+              <code>{{ route.method }} {{ route.route }}</code>
+              <span class="errs-route-bar" aria-hidden="true"><span :style="{ width: Math.max(2, Math.round(route.count / selectedIssue.routes[0].count * 100)) + '%' }"></span></span>
+              <span class="errs-num">{{ errNumber(route.count) }}<span class="sr-only"> failures</span></span>
+            </li>
+          </ul>
+          <p class="errs-muted errs-more" v-if="selectedIssue.routeCount &gt; 10">+ {{ errNumber(selectedIssue.routeCount - 10) }} more routes</p>
+          <p class="errs-muted errs-more" v-if="selectedIssue.routeKnown &lt; selectedIssue.count">Route not recorded for {{ errPlural(selectedIssue.count - selectedIssue.routeKnown, 'record') }}.</p>
         </section>
 
         <section class="errs-card" aria-labelledby="errs-repos-title">
@@ -230,7 +245,7 @@
         <section class="errs-card" aria-labelledby="errs-occ-title">
           <div class="errs-card-head"><h2 id="errs-occ-title">Occurrences</h2><span class="errs-muted">{{ selectedIssue.occurrences.length &lt; selectedIssue.count ? 'latest ' + selectedIssue.occurrences.length + ' of ' : '' }}{{ errNumber(selectedIssue.count) }}</span></div>
           <ol class="errs-occurrences">
-            <li v-for="(o, index) in selectedIssue.occurrences" :key="index">
+            <li v-for="(o, index) in (showAllOccurrences ? selectedIssue.occurrences : selectedIssue.occurrences.slice(0, 10))" :key="index">
               <a :href="occurrenceHref(index)" :data-occurrence="index">
                 <time :datetime="o.timestamp">{{ errClock(o.timestamp, true) }}</time>
                 <span class="errs-occ-main"><span class="errs-mono" v-if="o.repoId">{{ o.repoId }}</span><span class="errs-placeholder" v-else>no repository</span><span class="errs-occ-sub">{{ o.viewer ? (o.viewer === 'visitor' || o.viewer === 'anonymous' ? 'visitor' : (userName(o.userId) ? '@' + userName(o.userId) : o.viewer)) : 'viewer not recorded' }}<template v-if="o.ms !== undefined"> · {{ errNumber(o.ms) }} ms</template></span></span>
@@ -238,6 +253,7 @@
               </a>
             </li>
           </ol>
+          <button type="button" class="btn btn-sm errs-show-all" v-if="!showAllOccurrences &amp;&amp; selectedIssue.occurrences.length &gt; 10" @click="showAllOccurrences = true">Show all {{ selectedIssue.occurrences.length }}<template v-if="selectedIssue.occurrences.length &lt; selectedIssue.count"> latest</template></button>
         </section>
       </aside>
     </div>
@@ -259,7 +275,7 @@
       <span class="errs-chip"><time :datetime="currentOccurrence().timestamp">{{ errDayTime(currentOccurrence().timestamp) }}</time></span>
       <span class="errs-chip" v-if="currentOccurrence().repoId">Repository <a class="errs-mono" :href="errRepoHref(currentOccurrence().repoId)">{{ currentOccurrence().repoId }}</a></span><span class="errs-chip errs-placeholder" v-else>repository not recorded</span>
       <span class="errs-chip" v-if="ownerOf(currentOccurrence().repoId)?.ownerId">Owner <a :href="errUserHref(ownerOf(currentOccurrence().repoId).ownerId)">{{ ownerOf(currentOccurrence().repoId).owner ? '@' + ownerOf(currentOccurrence().repoId).owner : ownerOf(currentOccurrence().repoId).ownerId }}</a></span>
-      <span class="errs-chip" v-if="currentOccurrence().viewer">{{ viewerLabel(currentOccurrence().viewer) }}<template v-if="currentOccurrence().userId"> · <a :href="errUserHref(currentOccurrence().userId)">{{ userName(currentOccurrence().userId) ? '@' + userName(currentOccurrence().userId) : 'user' }}</a></template></span><span class="errs-chip errs-placeholder" v-else>viewer not recorded</span>
+      <span class="errs-chip" v-if="currentOccurrence().viewer">{{ viewerChip(currentOccurrence().viewer) }}<template v-if="currentOccurrence().userId &amp;&amp; currentOccurrence().userId !== ownerOf(currentOccurrence().repoId)?.ownerId"> · <a :href="errUserHref(currentOccurrence().userId)">{{ userName(currentOccurrence().userId) ? '@' + userName(currentOccurrence().userId) : 'user' }}</a></template></span><span class="errs-chip errs-placeholder" v-else>viewer not recorded</span>
       <span class="errs-muted errs-position">{{ occurrenceIndex + 1 }} of {{ selectedIssue.occurrences.length }}</span>
     </div>
 

@@ -14601,9 +14601,11 @@ body { --errs-ext: #5B4BB7; --errs-ext-bg: #EFEDFB; --errs-ext-bd: #D9D4F5; --er
 .errs-title::after { content: ""; position: absolute; inset: 0; }
 .errs-row { position: relative; }
 .errs-row a:not(.errs-title), .errs-row button { position: relative; z-index: 1; }
-.errs-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; font-size: 13px; color: var(--ink-muted); min-width: 0; }
+.errs-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; font-size: 13px; color: var(--ink-muted); min-width: 0; }
 .errs-meta .errs-code { color: var(--ink-soft); }
-.errs-where { min-width: 0; overflow-wrap: anywhere; }
+.errs-meta-part { white-space: nowrap; }
+.errs-meta .errs-route { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+.errs-more-routes { color: var(--ink-soft); }
 .errs-cause-line { display: flex; align-items: baseline; gap: 8px; margin: 8px 0 0; font-size: 13px; color: var(--ink-soft); }
 .errs-cause-line > span:last-child { min-width: 0; }
 .errs-cell-impact { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--ink-soft); }
@@ -14688,7 +14690,14 @@ code.errs-chip { font-size: 12px; }
 .errs-histogram span { flex: 1 1 0; background: var(--status-error); opacity: .8; border-radius: 2px 2px 0 0; }
 .errs-histogram span.is-zero { background: var(--border-color); opacity: 1; }
 .errs-hist-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: var(--ink-muted); }
-.errs-occurrences { list-style: none; margin: 0 -8px; padding: 0; max-height: 520px; overflow-y: auto; }
+.errs-occurrences { list-style: none; margin: 0 -8px; padding: 0; }
+.errs-show-all { margin-top: 10px; width: 100%; }
+.errs-routes { list-style: none; margin: 0; padding: 0; }
+.errs-routes li { display: grid; grid-template-columns: minmax(0, 1fr) 120px 48px; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border-soft); font-size: 13px; }
+.errs-routes code { overflow-wrap: anywhere; }
+.errs-route-bar { height: 6px; border-radius: 3px; background: var(--paper-bg-alt); overflow: hidden; }
+.errs-route-bar span { display: block; height: 100%; border-radius: 3px; background: var(--status-progress); }
+.errs-routes .errs-num { text-align: right; font-variant-numeric: tabular-nums; }
 .errs-occurrences a { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px; border-radius: 6px; color: var(--color) !important; text-decoration: none; font-size: 13px; }
 .errs-occurrences li + li a { border-top: 1px solid var(--border-soft); border-radius: 0; }
 .errs-occurrences a:hover, .errs-occurrences a:focus-visible { background: var(--hover-bg-color); }
@@ -14799,7 +14808,10 @@ code.errs-chip { font-size: 12px; }
   .errs-fields-head { flex-direction: column; align-items: flex-start; }
   .errs-tabs { padding: 0 8px; }
   .errs-entity-list li { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .errs-routes li { grid-template-columns: minmax(0, 1fr) 48px; row-gap: 6px; }
+  .errs-route-bar { grid-column: 1 / -1; grid-row: 2; }
 }
 .errs-page code.errs-chip { padding: 2px 9px; }
 .errs-page a.errs-mono { color: var(--link-color); }
-.errs-meta .errs-code::after { content: " ·"; color: var(--ink-muted); }
+.errs-routes.is-error .errs-route-bar span { background: var(--status-error); }
+.errs-routes.is-neutral .errs-route-bar span { background: var(--ink-faint); }

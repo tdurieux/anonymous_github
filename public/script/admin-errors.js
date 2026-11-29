@@ -80,6 +80,13 @@ export function waterfall(events, issue) {
   return { rows, span: Math.round(span) };
 }
 
+/** Role-only chip for the request header: the owner is already linked beside it. */
+export function viewerChip(viewer) {
+  if (!viewer) return "";
+  if (viewer === "visitor" || viewer === "anonymous") return "Viewer not signed in";
+  return `Viewer: ${(SIGNED_IN[viewer] || viewer).toLowerCase()}`;
+}
+
 /** Plain-language viewer label for #991's viewer field. */
 export function viewerLabel(viewer) {
   if (!viewer) return "";
@@ -132,6 +139,7 @@ function installFormatters(state) {
   state.errUserHref = id => `/admin/users/id:${encodeURIComponent(id)}`;
   state.errTrendMax = trend => Math.max(1, ...(trend || [0]));
   state.viewerLabel = viewerLabel;
+  state.viewerChip = viewerChip;
 }
 
 /**
@@ -182,6 +190,7 @@ export const errorsAdminController = function (state, http, location, interval) 
   state.errView = "list";
   state.selectedIssue = null;
   state.missingIssue = "";
+  state.showAllOccurrences = false;
   state.occurrenceIndex = -1;
   state.requestTab = "timeline";
   state.trace = null;
@@ -266,6 +275,7 @@ export const errorsAdminController = function (state, http, location, interval) 
       return;
     }
     const issue = (state.issueData?.issues || []).find(item => item.id === issueId) || null;
+    if (issue?.id !== state.selectedIssue?.id) state.showAllOccurrences = false;
     state.selectedIssue = issue;
     state.missingIssue = issue || state.issueLoading ? "" : issueId;
     const index = Number.parseInt(q.occurrence, 10);

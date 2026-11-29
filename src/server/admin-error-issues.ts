@@ -74,7 +74,8 @@ export function issueTitle(row: Row) {
 }
 
 export function issueId(row: Row) {
-  return createHash("sha256").update(JSON.stringify([codeOf(row), String(row.service || ""), String(row.route || row.queue || "")])).digest("hex").slice(0, 16);
+  // One cause (a GitHub limit, an outage) hits many routes: routes are listed inside the issue.
+  return createHash("sha256").update(JSON.stringify([codeOf(row), String(row.service || "")])).digest("hex").slice(0, 16);
 }
 
 const time = (row: Row) => Date.parse(String(row.timestamp));
@@ -208,12 +209,21 @@ export function buildIssues(rows: Row[], options: IssueOptions) {
     const users = countBy(sorted, "userId", validUserId);
     const viewers = { signedIn: 0, visitors: 0, notRecorded: 0 };
     for (const row of sorted) viewers[SIGNED_IN.has(String(row.viewer)) ? "signedIn" : row.viewer ? "visitors" : "notRecorded"]++;
-    const routes = new Set(sorted.map(row => row.route).filter(Boolean));
+    const routeCounts = new Map<string, { route: string; method: string; count: number; last: string }>();
+    for (const row of sorted) {
+      const route = String(row.route || (row.queue ? `job ${row.queue}` : ""));
+      if (!route) continue;
+      const key = `${row.method || ""} ${route}`;
+      const entry = routeCounts.get(key) || { route, method: String(row.method || ""), count: 0, last: String(row.timestamp) };
+      entry.count++; routeCounts.set(key, entry);
+    }
+    const routes = [...routeCounts.values()].sort((a, b) => b.count - a.count || Date.parse(b.last) - Date.parse(a.last));
+    const top = routes[0];
     return {
       id, title: issueTitle(sample), code: codeOf(sample), errorCode: sample.errorCode || null, errorType: sample.errorType || null,
-      status: statusOf(sample) || null, service: sample.service || null, route: sample.route || null, method: sample.method || null,
+      status: statusOf(sample) || null, service: sample.service || null, route: top && !top.route.startsWith("job ") ? top.route : null, method: top?.method || sample.method || null,
       queue: sample.queue || null, event: sample.event, severity: sample.severity,
-      count: sorted.length, requests: requests.size, jobs: jobs.size, routeKnown: sorted.filter(row => row.route).length, routes: routes.size,
+      count: sorted.length, requests: requests.size, jobs: jobs.size, routeKnown: sorted.filter(row => row.route).length, routeCount: routes.length, routes: routes.slice(0, 20),
       repoCount: repos.length, repos: repos.slice(0, 50), userCount: users.length, users: users.slice(0, 50), viewers,
       first: new Date(group.first).toISOString(), last: new Date(group.last).toISOString(),
       firstRelease: firstRow.release && firstRow.release !== "unknown" ? firstRow.release : null,

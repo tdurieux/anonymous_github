@@ -9,7 +9,7 @@
   <template v-else-if="entityErrors.data">
     <ul class="errs-entity-list" v-if="entityIssues().length || entityExpected().length">
       <li v-for="issue in entityIssues()" :key="issue.id">
-        <span class="errs-entity-main"><a :href="errIssueHref(issue.id)">{{ issue.title }}</a><span class="errs-muted"><code>{{ issue.code }}</code><template v-if="issue.route"> · {{ issue.method }} {{ issue.route }}</template><template v-else-if="issue.queue"> · job {{ issue.queue }}</template></span></span>
+        <span class="errs-entity-main"><a :href="errIssueHref(issue.id)">{{ issue.title }}</a><span class="errs-muted"><code>{{ issue.code }}</code><template v-if="issue.route"> · {{ issue.method }} {{ issue.route }}<template v-if="issue.routeCount &gt; 1"> +{{ issue.routeCount - 1 }}</template></template><template v-else-if="issue.queue"> · job {{ issue.queue }}</template></span></span>
         <span class="errs-entity-count">{{ errNumber(issue.count) }}</span>
         <time :datetime="issue.last" :title="errDayTime(issue.last)">{{ issue.failingNow ? 'now' : errRelTime(issue.last) }}</time>
       </li>

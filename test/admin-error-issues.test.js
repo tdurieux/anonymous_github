@@ -14,26 +14,39 @@ const fault = extra => ({ timestamp: at(5), service: 'api', module: 'route', eve
 
 describe('admin error issues', () => {
   describe('grouping', () => {
-    it('groups by code, service and route, and counts requests, repositories, users and viewers', () => {
+    it('groups by code and service, and counts requests, repositories, users and viewers', () => {
       const rows = [
         fault({ requestId: rid(1), repoId: 'repo-one', viewer: 'visitor' }),
         fault({ requestId: rid(2), repoId: 'repo-one', viewer: 'owner', userId: USER, timestamp: at(30) }),
         fault({ requestId: rid(3), repoId: 'repo-two', viewer: 'visitor', timestamp: at(60) }),
-        fault({ requestId: rid(4), route: '/api/repo/:repoId/zip' }),
         fault({ requestId: rid(5), service: 'streamer' }),
         fault({ requestId: rid(6), errorCode: undefined, errorType: 'TypeError', status: 500 }),
       ];
       const { issues, summary } = buildIssues(rows, window);
-      expect(issues).to.have.length(4);
-      const file = issues.find(issue => issue.code === 'upstream_error' && issue.service === 'api' && issue.route === '/api/repo/:repoId/file/:path');
-      expect(file).to.include({ count: 3, requests: 3, repoCount: 2, userCount: 1, title: 'GitHub returned an error', failingNow: true });
+      expect(issues).to.have.length(3);
+      const file = issues.find(issue => issue.code === 'upstream_error' && issue.service === 'api');
+      expect(file).to.include({ count: 3, requests: 3, repoCount: 2, userCount: 1, title: 'GitHub returned an error', failingNow: true, routeCount: 1, route: '/api/repo/:repoId/file/:path' });
       expect(file.repos[0]).to.include({ id: 'repo-one', count: 2 });
       expect(file.viewers).to.deep.equal({ signedIn: 1, visitors: 2, notRecorded: 0 });
       expect(file.occurrences.map(o => o.requestId)).to.deep.equal([rid(1), rid(2), rid(3)]);
       expect(file.trend.reduce((a, b) => a + b, 0)).to.equal(3);
       expect(issues.find(issue => issue.code === 'TypeError').title).to.equal('Code crashed: TypeError');
-      expect(summary).to.include({ issues: 4, failingNow: 4, failedRecords: 6, repositories: 2, users: 1 });
+      expect(summary).to.include({ issues: 3, failingNow: 3, failedRecords: 5, repositories: 2, users: 1 });
       expect(issueId(rows[0])).to.equal(file.id);
+    });
+
+    it('keeps one cause across routes in one issue and lists its routes, most frequent first', () => {
+      const routes = ['/api/user/all_repositories', '/api/repo/:owner/:repo', '/api/repo/:owner/:repo/readme', '/api/gist/source/:id', '/api/pr/:owner/:repo/:id'];
+      const limited = Array.from({ length: 102 }, (_, i) => fault({ requestId: rid(i), errorCode: 'github_rate_limit_exceeded', status: 429, severity: 'warn', ms: 7,
+        route: routes[i < 28 ? 0 : i < 53 ? 1 : i < 78 ? 2 : i < 90 ? 3 : 4], timestamp: at(30 + i * 0.3) }));
+      const other = fault({ requestId: rid(500), errorCode: 'upstream_error', route: routes[0] });
+      const { issues } = buildIssues([...limited, other], window);
+      expect(issues).to.have.length(2);
+      const limit = issues.find(issue => issue.code === 'github_rate_limit_exceeded');
+      expect(limit).to.include({ count: 102, routeCount: 5, route: '/api/user/all_repositories', method: 'GET' });
+      expect(limit.routes.map(route => route.count)).to.deep.equal([28, 25, 25, 12, 12]);
+      expect(limit.id).to.equal(issueId({ errorCode: 'github_rate_limit_exceeded', service: 'api', route: '/anything/else' }));
+      expect(issues.find(issue => issue.code === 'upstream_error').id).to.not.equal(limit.id);
     });
 
     it('drops request envelopes already described by a more specific record, keeps lone edge 5xx', () => {

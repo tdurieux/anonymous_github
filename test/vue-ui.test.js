@@ -88,6 +88,7 @@ describe("Vue 3 UI", function () {
     return { id: "issue-1", title: "GitHub returned an error", code: "upstream_error", errorCode: "upstream_error", status: 502, service: "api", route: "/api/repo/:repoId/file/:path", method: "GET",
       count: 3, requests: 3, jobs: 0, repoCount: 1, repos: [{ id: "repo-one", count: 3, last: now }], userCount: 1, users: [{ id: "65f0c0de0000000000000001", count: 1, last: now }],
       viewers: { signedIn: 1, visitors: 2, notRecorded: 0 }, first: now, last: now, firstRelease: "abcdef1", newInRelease: null, failingNow: true, trend: [0, 1, 2],
+      routeCount: 2, routes: [{ route: "/api/repo/:repoId/file/:path", method: "GET", count: 2, last: now }, { route: "/api/repo/:repoId/zip", method: "GET", count: 1, last: now }], routeKnown: 3,
       cause: { source: "github", label: "GitHub", summary: "GitHub answered 502 on GET /repos/{owner}/{repo}/contents/* in 3 of 3 failures.", detail: "", evidence: [] },
       occurrences: [{ timestamp: now, requestId: ERR_REQ, repoId: "repo-one", viewer: "visitor", requestPath: "/api/repo/repo-one/file/a.py", method: "GET", route: "/api/repo/:repoId/file/:path", status: 502, service: "api" },
         { timestamp: now, repoId: "repo-one", viewer: "owner", userId: "65f0c0de0000000000000001", status: 502, service: "api" }],
@@ -109,6 +110,7 @@ describe("Vue 3 UI", function () {
     expect(rows).to.have.length(2);
     expect(doc.querySelector(".errs-table img")).to.equal(null);
     expect(rows[0].querySelector("a.errs-title").getAttribute("href")).to.equal("/admin/errors?issue=issue-1");
+    expect(rows[0].querySelector(".errs-more-routes").textContent).to.equal("+1 route");
     expect(rows[0].textContent).to.include("GitHub returned an error").and.include("502").and.include("Cause: GitHub").and.include("1 repository").and.include("Now");
     expect(doc.querySelector(".errs-summary").textContent).to.include("100%").and.include("failing now (last 15 min)");
     expect(doc.querySelector(".errs-source").textContent).to.include("From central logs · last 24 h");
@@ -144,10 +146,18 @@ describe("Vue 3 UI", function () {
   });
 
   it("opens an issue from its link, moves focus to the heading and back to the row", async () => {
-    ui = await browser("/", { "/api/user": admin, "/api/admin/errors/issues": errData() });
+    const many = errIssue();
+    many.occurrences = Array.from({ length: 12 }, (_, i) => ({ ...many.occurrences[0], timestamp: new Date(Date.now() - i * 60000).toISOString() }));
+    ui = await browser("/", { "/api/user": admin, "/api/admin/errors/issues": errData({ issues: [many] }) });
     await ui.go("/admin/errors");
     const doc = ui.window.document;
     doc.querySelector("a.errs-title").click(); await delay(60);
+    const routes = [...doc.querySelectorAll(".errs-routes li")];
+    expect(routes.map(li => [li.querySelector("code").textContent, li.querySelector(".errs-num").textContent])).to.deep.equal([["GET /api/repo/:repoId/file/:path", "2 failures"], ["GET /api/repo/:repoId/zip", "1 failures"]]);
+    expect(doc.querySelectorAll(".errs-occurrences li")).to.have.length(10);
+    doc.querySelector(".errs-show-all").click(); await delay(20);
+    expect(doc.querySelectorAll(".errs-occurrences li")).to.have.length(12);
+    expect(doc.querySelector(".errs-show-all")).to.equal(null);
     expect(ui.window.location.search).to.equal("?issue=issue-1");
     expect(doc.activeElement.id).to.equal("errs-detail-title");
     expect(doc.activeElement.textContent).to.equal("GitHub returned an error");
@@ -156,7 +166,6 @@ describe("Vue 3 UI", function () {
     expect(repoLink).to.not.equal(null);
     expect(doc.querySelector(".errs-repos a[href='/admin/users/id:65f0c0de0000000000000001']").textContent).to.equal("@alice");
     expect(doc.querySelector(".errs-who").textContent).to.include("1 by signed-in users").and.include("2 by visitors");
-    expect(doc.querySelectorAll(".errs-occurrences a")).to.have.length(2);
     expect(doc.querySelector(".errs-list").style.display).to.equal("none");
     [...doc.querySelectorAll(".errs-detail a.btn")].find(a => a.textContent.includes("All errors")).click(); await delay(60);
     expect(doc.activeElement.getAttribute("data-issue-link")).to.equal("issue-1");
@@ -207,7 +216,8 @@ describe("Vue 3 UI", function () {
     expect(doc.querySelector("#errs-panel-timeline").textContent).to.include("no request or job ID");
     doc.querySelector("#errs-tab-request").click(); await delay(20);
     expect(doc.querySelectorAll("#errs-panel-request .errs-placeholder").length).to.be.greaterThan(2);
-    expect(doc.querySelector(".errs-chips").textContent).to.include("Signed in as owner");
+    expect(doc.querySelector(".errs-chips").textContent).to.include("Viewer: owner");
+    expect(doc.querySelectorAll(".errs-chips a[href='/admin/users/id:65f0c0de0000000000000001']")).to.have.length(1);
     expect(ui.errors).to.deep.equal([]);
   });
 

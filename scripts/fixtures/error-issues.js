@@ -45,7 +45,7 @@ function errorFixture({ repos, users, owners = {}, release = "4b2c1e9a7d", previ
   // the GitHub owner, so no repository ID is kept: the "not recorded" state.
   for (let i = 0; i < 34; i++) {
     add({ timestamp: at(380 + i * 0.6), service: "api", module: "route", event: "application_log", severity: "warn", errorCode: "github_rate_limit_exceeded",
-      status: 429, method: "GET", route: "/api/repo/:owner/:repo", requestId: uuid(n++), ms: i % 11 === 0 ? 180 : 5 + (i % 9), release: previous });
+      status: 429, method: "GET", route: pick(["/api/repo/:owner/:repo", "/api/user/all_repositories", "/api/repo/:owner/:repo", "/api/repo/:owner/:repo/readme", "/api/gist/source/:id"], i), requestId: uuid(n++), ms: i % 11 === 0 ? 180 : 5 + (i % 9), release: previous });
   }
 
   // 3. An internal TypeError with a stack, first seen in the newest release.
