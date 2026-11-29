@@ -908,6 +908,28 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "get",
     "set"
   ],
+  "src/core/external-request-logging.ts": [
+    "<anonymous>",
+    "externalRequestFields",
+    "finish",
+    "githubEndpoint",
+    "hostOf",
+    "installExternalRequestLogging",
+    "isInternal",
+    "log",
+    "start"
+  ],
+  "build/core/external-request-logging.js": [
+    "<anonymous>",
+    "externalRequestFields",
+    "finish",
+    "githubEndpoint",
+    "hostOf",
+    "installExternalRequestLogging",
+    "isInternal",
+    "log",
+    "start"
+  ],
   "src/core/file-submodules.ts": [
     "<anonymous>",
     "hasVisibleSubmodules"
@@ -1572,11 +1594,13 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   ],
   "src/core/response-cancellation.ts": [
     "<anonymous>",
-    "isResponseCancellation"
+    "isResponseCancellation",
+    "watchClientClose"
   ],
   "build/core/response-cancellation.js": [
     "<anonymous>",
-    "isResponseCancellation"
+    "isResponseCancellation",
+    "watchClientClose"
   ],
   "src/core/response-stream.ts": [
     "<anonymous>",
