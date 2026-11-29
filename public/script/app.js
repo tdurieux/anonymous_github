@@ -2213,6 +2213,13 @@ export const anonymizeController = function (state, http, html, params, location
         state.source.branch = "";
         state.readme = "";
         state.branches = [];
+        // The old source's preview must not cover a failed reconnection.
+        scheduleRepoPreview.cancel();
+        refreshPrPreview.cancel();
+        refreshGistPreview.cancel();
+        state.previewStatus = "idle";
+        state.anonymize_readme = "";
+        resetPreviewFile();
         try { await getRepoDetails(); }
         catch (_) { /* getRepoDetails displays the access error. */ }
       };
