@@ -6,9 +6,16 @@ import {
   AnonymizeTransformer,
   isTextFile,
 } from "../core/anonymize-utils";
+import AnonymousError from "../core/AnonymousError";
 import { handleError } from "../server/routes/route-utils";
 import { lookup } from "mime-types";
 import { streamAnonymizedZip } from "../core/zipStream";
+
+// The API relays these replies and logs each request's end state, so expected
+// outcomes are only debug here. Faults keep their level and streamer stack.
+function replyError(error: unknown, res: express.Response) {
+  handleError(error, res, undefined, { internal: true });
+}
 
 export const router = express.Router();
 
@@ -18,7 +25,7 @@ router.post(
     req.body = req.body || {};
     const token: string = req.body.token;
     if (typeof req.body.repoFullName !== "string" || typeof token !== "string") {
-      return res.status(400).json({ error: "invalid_request" });
+      return replyError(new AnonymousError("invalid_request", { httpStatus: 400 }), res);
     }
     const repoFullName = req.body.repoFullName.split("/");
     const repoId = req.body.repoId;
@@ -42,7 +49,7 @@ router.post(
       );
     } catch (error) {
       const streaming = res.headersSent;
-      handleError(error, res);
+      replyError(error, res);
       if (streaming && !res.writableEnded) res.destroy();
     }
   }
@@ -51,7 +58,7 @@ router.post("/", async (req: express.Request, res: express.Response) => {
   req.body = req.body || {};
   const token: string = req.body.token;
   if (typeof req.body.repoFullName !== "string" || typeof token !== "string") {
-    return res.status(400).json({ error: "invalid_request" });
+    return replyError(new AnonymousError("invalid_request", { httpStatus: 400 }), res);
   }
   const repoFullName = req.body.repoFullName.split("/");
   const repoId = req.body.repoId;
@@ -77,7 +84,7 @@ router.post("/", async (req: express.Request, res: express.Response) => {
       .split(/[\\/]/)
       .some((segment) => segment === ".." || segment === "")
   ) {
-    return res.status(400).json({ error: "invalid_file_path" });
+    return replyError(new AnonymousError("invalid_file_path", { httpStatus: 400 }), res);
   }
 
   const source = new GitHubStream({
@@ -123,7 +130,7 @@ router.post("/", async (req: express.Request, res: express.Response) => {
         content.destroy();
       }
       const streaming = res.headersSent;
-      handleError(error, res);
+      replyError(error, res);
       if (streaming && !res.writableEnded) res.destroy();
       anonymizer.destroy();
     }
@@ -146,7 +153,7 @@ router.post("/", async (req: express.Request, res: express.Response) => {
       res.status(409).end();
       return;
     }
-    handleError(error, res);
+    replyError(error, res);
   }
 });
 
