@@ -277,6 +277,38 @@ app.get("/api/user/quota", (req, res) => res.json(quota));
 app.get("/api/user/anonymized_repositories", (req, res) => res.json(repositories));
 app.get("/api/user/anonymized_pull_requests", (req, res) => res.json(pullRequests));
 app.get("/api/user/anonymized_gists", (req, res) => res.json(gists));
+// The dashboard summary API (src/server/routes/dashboard-summary.ts) over the
+// same fixtures: status keys, attention, type/status/search filters and sort.
+// A `mock_dashboard_delay=<ms>` cookie holds each answer, so the loading and
+// reloading states (first load, tab switch, search) can be checked.
+const summaryItems = () => [
+  ...repositories.map((r) => ({ ...r, _type: "repo", _id: r.repoId, _label: r.source?.fullName, _source: r.source?.fullName })),
+  ...pullRequests.map((p) => ({ ...p, _type: "pr", _id: p.pullRequestId || "", _label: `${p.source.repositoryFullName}#${p.source.pullRequestId}`, _source: `${p.source.repositoryFullName}#${p.source.pullRequestId}` })),
+  ...gists.map((g) => ({ ...g, _type: "gist", _id: g.gistId, _label: `Gist ${g.gistId}`, _source: g.source?.gistId })),
+].map((item) => {
+  const expired = item.status === "ready" && item.options && item.options.expirationMode !== "never" && item.options.expirationDate && new Date(item.options.expirationDate) <= new Date();
+  const status = expired ? "expired" : item.status;
+  const key = ["ready", "error"].includes(status) ? status : ["expired", "expiring"].includes(status) ? "expired" : ["removed", "removing"].includes(status) ? "removed" : "progress";
+  const since = item.anonymizeDate || item.lastView;
+  const attention = status === "error" || !item._id || (key === "progress" && !!since && new Date(since) < new Date(Date.now() - 2 * 3600000));
+  return { ...item, status, _statusKey: key, _attention: attention };
+});
+app.get("/api/user/dashboard", (req, res) => {
+  const all = summaryItems();
+  const statuses = String(req.query.statuses || "ready,progress,error,expired").split(",");
+  const q = String(req.query.q || "").trim().toLowerCase();
+  const sort = String(req.query.sort || "-anonymizeDate");
+  const field = sort.replace(/^-/, ""), dir = sort.startsWith("-") ? -1 : 1;
+  const value = (item) => field.split(".").reduce((o, k) => (o == null ? o : o[k]), item);
+  const filtered = all.filter((item) => statuses.includes(item._statusKey)
+    && (!["repo", "pr", "gist"].includes(req.query.type) || item._type === req.query.type)
+    && (req.query.attention !== "true" || item._attention)
+    && (!q || [item._id, item._label, item._source, item.conference].some((v) => String(v || "").toLowerCase().includes(q))));
+  filtered.sort((a, b) => { const x = value(a) ?? "", y = value(b) ?? ""; return (x > y ? 1 : x < y ? -1 : 0) * dir; });
+  const items = filtered.map(({ _id, _source, _statusKey, _attention, ...item }) => item);
+  const delayMs = Number((/(?:^|;\s*)mock_dashboard_delay=(\d+)/.exec(req.headers.cookie || "") || [])[1] || 0);
+  global.setTimeout(() => res.json({ items, cursor: null, total: all.length, attention: all.filter((i) => i._attention).length, filtered: filtered.length }), delayMs);
+});
 // The landing picker: repositories the GitHub App can read.
 app.get("/api/user/all_repositories", (req, res) => res.json(["jsmith/robust-repair", "jsmith/thesis-code", "tdurieux/anonymous_github", "acme-lab/benchmarks"].map((fullName, i) => ({ id: "r" + i, fullName }))));
 app.get("/api/user/default", (req, res) =>
@@ -297,7 +329,7 @@ app.get("/api/conferences/plans", (req, res) => res.json(billingOn(req)
   ? conferenceTiers.map((t) => ({ id: t.id, name: t.name, pricePerRepo: 0, storagePerRepo: t.storage, repositories: t.repositories, description: `<li>Up to ${t.repositories} repositories</li><li>Up to 180 days</li><li>Prepaid at checkout</li>` }))
   : plans));
 app.get("/api/billing/", (req, res) => billingOn(req)
-  ? res.json({ enabled: true, csrf: "local-preview-only", checkoutEnabled: true, freeExpirationMonths: 12, grants: [], purchases: [], repositories: [], portal: false, allowance: null,
+  ? res.json({ enabled: true, csrf: "local-preview-only", checkoutEnabled: true, freeExpirationMonths: 5, grants: [], purchases: [], repositories: [], portal: false, allowance: null,
       plans: conferenceTiers.map((t) => ({ id: t.id, name: t.name, description: "", repositories: t.repositories, storage: t.storage, amount: t.amount, currency: "eur" })) })
   : res.status(404).json({ error: "not mocked: /api/billing/" }));
 app.get("/api/conferences/", (req, res) => res.json(conferences));
