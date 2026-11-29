@@ -14821,3 +14821,24 @@ body.dark-mode .reviewer-preview .rp-preserved-tag { background: rgba(251, 191, 
 /* Picker: rows draw their rule on top, so the row cut off by the scroll box never doubles the pager's top rule. */
 .repo-picker-list > .repo-picker-row { border-bottom: 0; border-top: 1px solid var(--border-soft, var(--border-color)); }
 .repo-picker-list > .repo-picker-row:first-child { border-top: 0; }
+/* Picker header: saved-list age under the title, refresh beside the search (same outlined icon button as Refresh branches). */
+.repo-picker-tools { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 60%; }
+.repo-picker-tools .repo-picker-filter.form-control { flex: 0 1 220px; min-width: 0; max-width: none; }
+.anonymize-page .btn.btn-icon.repo-picker-refresh { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; border: 1px solid #CFC7B9; border-radius: var(--radius-control); background: var(--paper-card); color: var(--ink-muted); box-shadow: none; }
+.anonymize-page .btn.btn-icon.repo-picker-refresh:hover:not(:disabled) { color: var(--color); background: var(--hover-bg-color); }
+/* Busy is aria-busy, not disabled: the button keeps its idle look while the icon turns; extra clicks are ignored. */
+.anonymize-page .btn.btn-icon.repo-picker-refresh.is-busy { cursor: progress; }
+.dark-mode .anonymize-page .btn.btn-icon.repo-picker-refresh { border-color: #48433C; }
+.repo-picker-refresh .ui-icon { width: 16px; height: 16px; }
+@keyframes repo-picker-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) { .repo-picker-refresh.is-busy .ui-icon { animation: repo-picker-turn 1s linear infinite; } }
+@media (max-width: 767px) {
+  .repo-picker-tools .repo-picker-filter.form-control { flex-basis: 150px; }
+  /* Same 36px height as the search field; the touch target extends to 44px. */
+  .anonymize-page .btn.btn-icon.repo-picker-refresh { position: relative; width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
+  .anonymize-page .btn.btn-icon.repo-picker-refresh::after { content: ""; position: absolute; inset: -4px; }
+}
+@media (max-width: 480px) {
+  .repo-picker-tools { flex: 1 1 100%; max-width: 100%; }
+  .repo-picker-tools .repo-picker-filter.form-control { flex: 1 1 auto; }
+}

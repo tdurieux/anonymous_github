@@ -8,6 +8,7 @@ const github = require("../src/core/source/GitHubRepository");
 const Resources = require("../src/core/model/anonymizedRepositories/anonymizedRepositories.model").default;
 const Sources = require("../src/core/model/repositories/repositories.model").default;
 const Users = require("../src/core/model/users/users.model").default;
+const { UserRepositorySyncModel } = require("../src/core/model/user-repositories");
 const repositoryRouter = require("../src/server/routes/repository-private").default;
 const appRouter = require("../src/server/routes/github-app").githubAppRouter;
 const handler = (router, path) => router.stack.find(layer => layer.route?.path === path).route.stack.at(-1).handle;
@@ -52,6 +53,8 @@ describe("owner actions rearm access alerts", () => {
   for (const action of ["install", "request", "unverified"]) it(`handles ${action} installation completion without premature resets`, async () => {
     stub(app, "userInstallations", async () => [{ id: 42 }]);
     stub(Users, "updateOne", async () => ({}));
+    let staleList;
+    stub(UserRepositorySyncModel, "updateMany", async filter => { staleList = filter; return {}; });
     const req = { session: {
       githubInstallFlow: { ownerId: owner, state: "state", expires: Date.now() + 60000, returnTo: "/connections" },
       save: callback => callback(),
@@ -60,6 +63,10 @@ describe("owner actions rearm access alerts", () => {
     try { await handler(appRouter, "/app/setup")(req, { redirect() {} }); } catch (error) { failure = error; }
     expect(resets).to.deep.equal(action === "install" ? [[owner]] : []);
     if (action === "unverified") expect(failure?.message).to.equal("github_app_access_required");
-    else expect(failure).to.equal(undefined);
+    else {
+      expect(failure).to.equal(undefined);
+      // Completing setup marks the stored repository picker list for a sync.
+      expect(staleList).to.deep.equal({ ownerId: { $in: [owner] }, connection: "github-app" });
+    }
   });
 });

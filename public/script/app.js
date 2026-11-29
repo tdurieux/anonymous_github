@@ -1907,32 +1907,80 @@ export const anonymizeController = function (state, http, html, params, location
       state.userRepoFilter = "";
       state.userRepoPage = 1;
       state.userRepoNext = null;
-      let repoRequest = 0, repoSearchTimer;
+      // The list is stored server-side: `syncedAt` dates it, `syncing` means a
+      // GitHub fetch is still filling it, `webhooks` that App events keep it current.
+      state.userReposSyncedAt = null;
+      state.userReposSyncing = false;
+      state.userReposWebhooks = false;
+      state.userReposNow = Date.now();
+      state.userReposRefreshFailed = false;
+      let repoRequest = 0, repoSearchTimer, repoPollTimer, repoPolls = 0;
       let repoPages = [0];
+      const repoTimers = createTimers();
+      repoTimers.interval(() => { state.userReposNow = Date.now(); }, 30000);
       state.on("dispose", () => { repoRequest++; clearTimeout(repoSearchTimer); });
-      state.loadUserRepos = async () => {
+      state.userReposUpdatedLabel = () => {
+        if (state.userReposSyncing) return "Updating…";
+        if (state.userReposRefreshFailed) return "Couldn’t update";
+        if (!state.userReposSyncedAt) return "";
+        const minutes = Math.floor((state.userReposNow - Date.parse(state.userReposSyncedAt)) / 60000);
+        if (minutes < 1) return "Updated just now";
+        if (minutes < 60) return "Updated " + minutes + " min ago";
+        if (minutes < 24 * 60) return "Updated " + Math.floor(minutes / 60) + " h ago";
+        return "Updated " + shortDate(state.userReposSyncedAt);
+      };
+      state.userReposUpdatedTitle = () => state.userReposWebhooks
+        ? "New repositories you give the GitHub App access to appear automatically. Refresh to check GitHub now."
+        : "Your repository list is saved. Refresh to fetch new repositories from GitHub.";
+      // `quiet` keeps the current rows on screen (polling and refresh); `force`
+      // asks the server to fetch the list from GitHub again.
+      state.loadUserRepos = async (opts = {}) => {
         clearTimeout(repoSearchTimer);
+        repoTimers.timeout.cancel(repoPollTimer);
         const request = ++repoRequest;
         const query = state.userRepoFilter.trim();
-        state.userReposStatus = "loading";
-        state.userRepos = [];
+        if (!opts.quiet) {
+          state.userReposStatus = "loading";
+          state.userRepos = [];
+        }
+        if (opts.force) { state.userReposSyncing = true; state.userReposRefreshFailed = false; }
+        if (!opts.poll) repoPolls = 0;
         let cursor = repoPages[state.userRepoPage - 1];
         try {
           // Bound each search pass; sparse searches can continue from the footer.
           for (let batch = 0; batch < 5; batch++) {
             const res = await http.get("/api/user/repository_picker", { params: {
-              cursor, q: query, connection: state.githubConnection,
+              cursor, q: query, connection: state.githubConnection, force: opts.force && batch === 0 ? 1 : undefined,
             } });
             if (sourceDisposed || request !== repoRequest) return;
             state.userRepos = res.data.items || [];
             state.userRepoNext = res.data.nextCursor ?? null;
+            state.userReposSyncedAt = res.data.syncedAt || null;
+            state.userReposSyncing = !!res.data.syncing;
+            state.userReposWebhooks = !!res.data.webhooks;
+            state.userReposNow = Date.now();
             if (state.userRepos.length || state.userRepoNext === null || !query) break;
             cursor = state.userRepoNext;
           }
           state.userReposStatus = "ready";
+          // While GitHub is still being read, show the rows as they arrive.
+          if (state.userReposSyncing && repoPolls < 60) {
+            repoPolls++;
+            repoPollTimer = repoTimers.timeout(() => {
+              if (!sourceDisposed && request === repoRequest) state.loadUserRepos({ quiet: true, poll: true });
+            }, 2000);
+          }
         } catch (_) {
-          if (!sourceDisposed && request === repoRequest) state.userReposStatus = "error";
+          if (sourceDisposed || request !== repoRequest) return;
+          state.userReposSyncing = false;
+          // A failed refresh keeps the saved list on screen.
+          if (!opts.quiet || !state.userRepos.length) state.userReposStatus = "error";
+          else if (opts.force) state.userReposRefreshFailed = true;
         }
+      };
+      state.refreshUserRepos = () => {
+        if (state.userReposSyncing || state.userReposStatus === "loading") return;
+        state.loadUserRepos({ quiet: true, force: true });
       };
       state.changeUserRepoPage = (direction) => {
         if (state.userReposStatus === "loading") return;
