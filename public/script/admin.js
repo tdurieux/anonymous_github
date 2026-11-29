@@ -3,6 +3,18 @@ import { reactive, onScopeDispose, nextTick } from "vue";
 import { createTimers, createListeners } from "./state.js";
 import { duration, statusMsg, number as formatNumber, date as formatDate } from "./formatters.js";
 
+// List loading for the admin tables. The status chips, filters and counts stay
+// rendered while a page loads; until the first answer the table shows
+// placeholder rows, and a reload keeps the current rows, marked busy.
+function markListLoading(state) {
+  state.listLoading = true;
+  if (state.listLoaded === undefined) state.listLoaded = false;
+}
+function markListLoaded(state) {
+  state.listLoading = false;
+  state.listLoaded = true;
+}
+
 // One status filter model for every admin list (and the conference page):
 // a single-select segmented control. One rule everywhere: "All N" is every
 // record in the list, removed ones included, and selecting it shows exactly
@@ -49,6 +61,8 @@ export const repositoriesAdminController = function (state, http, location) {
 
       state.repositories = [];
       state.total = -1;
+      state.listLoaded = false;
+      state.listLoading = true;
       state.totalPage = 0;
       state.statusCounts = [];
       state.totalSize = 0;
@@ -278,7 +292,8 @@ export const repositoriesAdminController = function (state, http, location) {
       state.fetchError = null;
       function getRepositories() {
         state.fetchError = null;
-        http.get("/api/admin/repos", { params: state.query }).then(
+        markListLoading(state);
+        http.get("/api/admin/repos", { params: state.query }).finally(() => markListLoaded(state)).then(
           (res) => {
             state.total = res.data.total;
             state.totalPage = Math.ceil(res.data.total / state.query.limit);
@@ -318,6 +333,7 @@ export const repositoriesAdminController = function (state, http, location) {
         "query",
         () => {
           timers.timeout.cancel(timeClear);
+          markListLoading(state);
           timeClear = timers.timeout(() => { getRepositories(); getStatusCounts(); }, 500);
           const { page, search, ...persisted } = state.query;
           saveFilterPrefs(reposAdminPrefsKey, persisted);
@@ -343,6 +359,8 @@ export const usersAdminController = function (state, http, location) {
 
       state.users = [];
       state.total = -1;
+      state.listLoaded = false;
+      state.listLoading = true;
       state.totalPage = 0;
       state.statusCounts = [];
       state.selected = {};
@@ -451,7 +469,8 @@ export const usersAdminController = function (state, http, location) {
       state.fetchError = null;
       function getUsers() {
         state.fetchError = null;
-        http.get("/api/admin/users", { params: state.query }).then(
+        markListLoading(state);
+        http.get("/api/admin/users", { params: state.query }).finally(() => markListLoaded(state)).then(
           (res) => {
             state.total = res.data.total;
             state.totalPage = Math.ceil(res.data.total / state.query.limit);
@@ -473,6 +492,7 @@ export const usersAdminController = function (state, http, location) {
         "query",
         () => {
           timers.timeout.cancel(timeClear);
+          markListLoading(state);
           timeClear = timers.timeout(getUsers, 500);
           const { page, search, ...persisted } = state.query;
           saveFilterPrefs(usersAdminPrefsKey, persisted);
@@ -809,6 +829,8 @@ export const conferencesAdminController = function (state, http, location) {
 
       state.conferences = [];
       state.total = -1;
+      state.listLoaded = false;
+      state.listLoading = true;
       state.totalPage = 0;
       state.statusCounts = [];
 
@@ -921,7 +943,8 @@ export const conferencesAdminController = function (state, http, location) {
       state.fetchError = null;
       function getConferences() {
         state.fetchError = null;
-        http.get("/api/admin/conferences", { params: state.query }).then(
+        markListLoading(state);
+        http.get("/api/admin/conferences", { params: state.query }).finally(() => markListLoaded(state)).then(
           (res) => {
             state.total = res.data.total;
             state.totalPage = Math.ceil(res.data.total / state.query.limit);
@@ -947,6 +970,7 @@ export const conferencesAdminController = function (state, http, location) {
         "query",
         () => {
           timers.timeout.cancel(timeClear);
+          markListLoading(state);
           timeClear = timers.timeout(getConferences, 500);
           const { page, search, ...persisted } = state.query;
           saveFilterPrefs(confAdminPrefsKey, persisted);

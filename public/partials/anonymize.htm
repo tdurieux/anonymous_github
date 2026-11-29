@@ -55,7 +55,7 @@
         <ul class="repo-picker-list" v-if="userReposStatus === 'ready' &amp;&amp; userRepos.length &gt; 0">
           <template v-for="(repo, index) in userRepos" :key="repo.id || repo.fullName"><li class="repo-picker-row">
             <svg class="project-type-svg" aria-hidden="true"><use href="#project-type-repo"></use></svg>
-            <span class="repo-picker-name" :title="repo.fullName"><span class="repo-picker-owner">{{ repo.fullName.split('/')[0] }}<span class="repo-picker-slash">/</span></span><span class="repo-picker-repo">{{ repo.fullName.split('/').slice(1).join('/') }}</span></span>
+            <span class="repo-picker-name" @mouseenter="titleIfTruncated($event, repo.fullName)"><span class="repo-picker-owner">{{ repo.fullName.split('/')[0] }}<span class="repo-picker-slash">/</span></span><span class="repo-picker-repo">{{ repo.fullName.split('/').slice(1).join('/') }}</span></span>
             <button type="button" class="btn btn-outline-ink btn-sm repo-picker-select" @click="selectUserRepo(repo)" :aria-label="'Select ' + repo.fullName">Select</button>
           </li></template>
         </ul>
@@ -63,12 +63,15 @@
         <p class="repo-picker-state" role="status" v-if="userReposStatus === 'ready' &amp;&amp; userRepos.length === 0 &amp;&amp; userRepoFilter.trim()">{{ userRepoNext !== null ? 'No matches yet. Continue searching the remaining repositories.' : userRepoPage > 1 ? 'No more matching repositories.' : 'No matching repositories found.' }}</p>
         <p class="repo-picker-state" v-if="userReposStatus === 'ready' &amp;&amp; userRepos.length === 0 &amp;&amp; !userRepoFilter.trim()">No repositories found. Paste a URL above, or grant access below.</p>
         <p class="repo-picker-state" role="alert" v-if="userReposStatus === 'error'">Your repositories could not be loaded. <button type="button" class="task-text-button" @click="loadUserRepos()">Try again</button></p>
-        <nav class="repo-picker-pagination" aria-label="Repository pages" v-if="userRepoPage &gt; 1 || userRepoNext !== null">
-          <button type="button" class="btn btn-outline-ink btn-sm" :disabled="userRepoPage === 1 || userReposStatus === 'loading'" @click="changeUserRepoPage(-1)">Previous</button>
-          <span class="repo-picker-count" role="status">Page {{ userRepoPage }}</span>
-          <button type="button" class="btn btn-outline-ink btn-sm" :disabled="userRepoNext === null || userReposStatus !== 'ready'" @click="changeUserRepoPage(1)">{{ userRepoFilter.trim() &amp;&amp; !userRepos.length ? 'Continue search' : 'Next' }}</button>
-        </nav>
-      <p class="repo-picker-access" v-if="!sourceUrl &amp;&amp; githubConnections?.appEnabled &amp;&amp; githubConnections.appConnected &amp;&amp; userReposStatus === 'ready'">Don&rsquo;t see your repository? <button type="button" class="connection-link" v-if="githubConnection !== 'oauth'" @click="grantGitHubAccess()">Manage GitHub access <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-external-link"></use></svg></button><a class="connection-link" href="/connections" v-else>Manage GitHub access <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-external-link"></use></svg></a></p>
+        <!-- Footer: the access link on the left, a compact pager on the right -->
+        <div class="repo-picker-foot" v-if="(userRepoPage &gt; 1 || userRepoNext !== null) || (!sourceUrl &amp;&amp; githubConnections?.appEnabled &amp;&amp; githubConnections.appConnected &amp;&amp; userReposStatus === 'ready')">
+          <p class="repo-picker-access" v-if="!sourceUrl &amp;&amp; githubConnections?.appEnabled &amp;&amp; githubConnections.appConnected &amp;&amp; userReposStatus === 'ready'">Don&rsquo;t see your repository? <button type="button" class="connection-link" v-if="githubConnection !== 'oauth'" @click="grantGitHubAccess()">Manage GitHub access <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-external-link"></use></svg></button><a class="connection-link" href="/connections" v-else>Manage GitHub access <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-external-link"></use></svg></a></p>
+          <nav class="repo-picker-pagination" aria-label="Repository pages" v-if="userRepoPage &gt; 1 || userRepoNext !== null">
+            <button type="button" class="repo-picker-page" v-if="userRepoPage &gt; 1" :disabled="userReposStatus === 'loading'" @click="changeUserRepoPage(-1)" aria-label="Previous page" title="Previous page"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-left"></use></svg></button>
+            <span class="repo-picker-count" role="status">Page {{ userRepoPage }}</span>
+            <button type="button" class="repo-picker-page" :class="{ 'has-label': userRepoFilter.trim() &amp;&amp; !userRepos.length }" :disabled="userRepoNext === null || userReposStatus !== 'ready'" @click="changeUserRepoPage(1)" :aria-label="userRepoFilter.trim() &amp;&amp; !userRepos.length ? 'Continue search' : 'Next page'" :title="userRepoFilter.trim() &amp;&amp; !userRepos.length ? null : 'Next page'"><span v-if="userRepoFilter.trim() &amp;&amp; !userRepos.length">Continue search</span><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-right"></use></svg></button>
+          </nav>
+        </div>
 
       </section>
     </div>
@@ -433,17 +436,23 @@
             <h4 class="hosting-subhead" v-if="hostingNeedsPayment() &amp;&amp; !billingPending">Expiration</h4>
             <fieldset class="expiration-choices">
               <legend class="sr-only">Expiration</legend>
-              <label class="expiration-choice"><input type="radio" name="expiration-choice" :checked="options.expirationMode !== 'never'" @change="useDatedHosting()" :disabled="billingPending"><span>Expire on a date</span></label>
-              <div class="dated-options" v-if="options.expirationMode !== 'never'">
-                  <div class="hosting-date" v-if="options?.expirationMode !== 'never'">
-                <label class="paper-field-label" for="expirationDate">Expires</label>
-                <input class="form-control" type="date" name="expirationDate" id="expirationDate" required v-field="{ state: viewState, set: value =&gt; { options.expirationDate = value }, value: options?.expirationDate, form: &quot;anonymize&quot;, options: {} }" :class="{&#x27;is-invalid&#x27;: anonymize?.expirationDate?.invalid}" :min="(minExpirationDate)" :max="(maxExpirationDate)">
-                <p class="date-echo" aria-live="polite" v-if="fmt?.dateEcho(options?.expirationDate)">Expires {{ fmt?.dateEcho(options?.expirationDate) }}</p>
-                <div class="invalid-feedback" v-show="anonymize?.expirationDate?.errors?.min">Pick a date in the future.</div>
-                <div class="invalid-feedback" v-show="anonymize?.expirationDate?.errors?.max">Pick a date on or before {{ fmt?.date(maxExpirationDate) }}.</div>
-                <div class="invalid-feedback" v-show="anonymize?.expirationDate?.errors?.required || anonymize?.expirationDate?.errors?.date">Enter a valid expiration date.</div>
+              <!-- Under a plan limit the option names the date ("Expire on Apr 29, 2027"); a muted line says why, and "Change date" reveals the bounded input -->
+              <div class="expiration-choice-row">
+                <label class="expiration-choice"><input type="radio" name="expiration-choice" :checked="options.expirationMode !== 'never'" @change="useDatedHosting()" :disabled="billingPending"><span>{{ expiryChoiceLabel() }}</span></label>
+                <button type="button" class="expiry-change" v-if="options.expirationMode !== 'never' &amp;&amp; !expiryPickerShown()" @click="openExpiryPicker()">Change date</button>
               </div>
-                <div class="hosting-property"><label for="expiration">Then</label><select id="expiration" class="form-control" v-model="options.expirationMode"><option value="remove">Remove content</option><option value="redirect">Redirect to GitHub</option></select></div>
+              <div class="dated-options" v-if="options.expirationMode !== 'never'">
+                <p class="expiry-meta" aria-live="polite" v-if="expiryCapped() &amp;&amp; expiryChoiceLabel() !== 'Expire on a date'">{{ expiryRelative() }}<template v-if="expiryNote()"><span class="expiry-meta-sep" aria-hidden="true"> · </span><span class="expiry-meta-note">{{ expiryNote() }}</span></template></p>
+                <!-- One date input in every mode (the form keeps one field); under a plan limit it stays hidden until "Change date" or an invalid date -->
+                <div class="hosting-date" :class="{ 'is-capped': expiryCapped() }" v-show="expiryPickerShown()" @reveal="expiryPickerOpen = true">
+                  <label class="paper-field-label" for="expirationDate">Date</label>
+                  <input class="form-control" type="date" name="expirationDate" id="expirationDate" required v-field="{ state: viewState, set: value =&gt; { options.expirationDate = value }, value: options?.expirationDate, form: &quot;anonymize&quot;, options: {} }" :class="{&#x27;is-invalid&#x27;: anonymize?.expirationDate?.invalid}" :min="(minExpirationDate)" :max="(maxExpirationDate)">
+                  <p class="date-echo" aria-live="polite" v-if="!expiryCapped() &amp;&amp; fmt?.dateEcho(options?.expirationDate)">{{ fmt?.dateEcho(options?.expirationDate) }}</p>
+                  <div class="invalid-feedback" v-show="anonymize?.expirationDate?.errors?.min">Pick a date in the future.</div>
+                  <div class="invalid-feedback" v-show="anonymize?.expirationDate?.errors?.max">Pick a date on or before {{ fmt?.date(maxExpirationDate) }}.</div>
+                  <div class="invalid-feedback" v-show="anonymize?.expirationDate?.errors?.required || anonymize?.expirationDate?.errors?.date">Enter a valid expiration date.</div>
+                </div>
+                <div class="hosting-property"><label for="expiration">After expiry</label><select id="expiration" class="form-control" v-model="options.expirationMode"><option value="remove">Remove content</option><option value="redirect">Redirect to GitHub</option></select></div>
               </div>
               <label class="expiration-choice" v-if="detectedType === 'repo'"><input type="radio" name="expiration-choice" :checked="options.expirationMode === 'never'" @change="options.expirationMode = 'never'" :disabled="billingPending"><span>Never expire<small v-if="(options.expirationMode !== 'never' || hasAuthorHosting() || repositoryGrants('repo_never').length) &amp;&amp; !(hostingNeedsPayment() &amp;&amp; hostingOptionPlans().length)">{{ neverExpireTag() }}</small></span></label>
             </fieldset>
@@ -529,10 +538,11 @@
       <div id="workspace-preview" :role="mobileWorkspace ? 'tabpanel' : null" :aria-labelledby="mobileWorkspace ? 'workspace-preview-tab' : null" class="anonymize-preview-col reviewer-preview" v-if="detectedType">
         <div class="rp-caption">
           <span class="rp-title">What reviewers will see</span>
-          <button type="button" class="rp-open" v-if="detectedType === 'repo' &amp;&amp; details" @click="previewViewer.sidebarCollapsed = !previewViewer.sidebarCollapsed" :aria-expanded="!previewViewer.sidebarCollapsed" aria-controls="preview-file-tree">Files</button>
+          <button type="button" class="rp-open rp-files" v-if="detectedType === 'repo' &amp;&amp; details &amp;&amp; previewStatus !== 'ready'" @click="previewViewer.sidebarCollapsed = !previewViewer.sidebarCollapsed" :aria-expanded="!previewViewer.sidebarCollapsed" aria-controls="preview-file-tree">Files</button>
           <span class="rp-count" v-if="previewStatus === 'ready' &amp;&amp; previewRedactions() &gt; 0" :title="previewRedactions() + ' redacted terms in this preview'"><span class="redact-slot" aria-hidden="true"><i>{{ previewRedactions() }}</i></span> redacted</span>
-          <span class="rp-count rp-count-none" v-else-if="previewStatus === 'ready' &amp;&amp; !String(terms || '').trim()">No terms yet</span>
+          <button type="button" class="rp-count rp-status-empty" v-else-if="previewStatus === 'ready' &amp;&amp; !String(terms || '').trim()" @click="focusTerms()">Nothing redacted yet: <span class="rp-status-action">add terms</span></button>
           <button type="button" class="rp-count rp-count-none" v-else-if="previewStatus === 'ready' &amp;&amp; previewPreserved()" @click="openPreserveFiles()" title="Change it in Leave files unredacted">{{ previewName(previewFile ? previewFile.slice(previewFile.lastIndexOf('/') + 1) : readmeName()) }} left unredacted</button>
+          <span class="rp-count rp-count-none" v-else-if="previewStatus === 'ready'">{{ detectedType === 'repo' ? 'No terms found in this file' : 'No terms found' }}</span>
           <span class="rp-spacer"></span>
           <a class="rp-open is-external" v-if="isUpdate &amp;&amp; previewUrl()" :href="safeUrl(previewPath())" target="_blank" rel="noopener">Open reviewer page <span aria-hidden="true">↗</span></a>
           <button type="button" class="rp-open is-toggle" v-else @click="previewExpanded = !previewExpanded" :aria-pressed="!!previewExpanded"><svg class="rp-open-icon" viewBox="0 0 16 16" aria-hidden="true"><path v-if="!previewExpanded" d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/><path v-else d="M13.5 6.5h-4v-4M9.5 6.5 14 2M2.5 9.5h4v4M6.5 9.5 2 14"/></svg>{{ previewExpanded ? 'Back to settings' : 'Expand preview' }}</button>

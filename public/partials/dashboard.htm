@@ -3,7 +3,7 @@
     <div class="w-100">
       <div class="dashboard-heading page-head page-head-main">
         <div>
-          <div class="dashboard-title-line"><h1 class="paper-page-title">My work</h1><span class="dashboard-count-head" v-if="!loading &amp;&amp; isPlainView()" aria-hidden="true">{{ fmt?.number(dashboardTotals?.filtered ?? filteredItems?.length) }} project<span v-if="(dashboardTotals?.filtered ?? filteredItems?.length) !== 1">s</span></span></div>
+          <div class="dashboard-title-line"><h1 class="paper-page-title">My work</h1><span class="dashboard-count-head" v-if="dashboardLoaded &amp;&amp; isPlainView()" aria-hidden="true">{{ fmt?.number(dashboardTotals?.filtered ?? filteredItems?.length) }} project<span v-if="(dashboardTotals?.filtered ?? filteredItems?.length) !== 1">s</span></span></div>
           <p class="paper-page-lede">Manage your anonymous links.</p>
 
 
@@ -34,7 +34,11 @@
       </div>
 
       <!-- Result count + active filter chips -->
-      <div class="dashboard-meta" v-if="!loading">
+      <!-- First load: the tab row keeps its place with placeholders, so nothing jumps when the counts arrive -->
+      <div class="dashboard-meta is-loading" v-if="!dashboardLoaded" aria-hidden="true">
+        <div class="dashboard-view-tabs"><span class="skeleton skeleton-line dashboard-tab-skeleton" style="width: 56px"></span><span class="skeleton skeleton-line dashboard-tab-skeleton" style="width: 112px"></span></div>
+      </div>
+      <div class="dashboard-meta" v-if="dashboardLoaded">
         <div class="dashboard-view-tabs" role="group" aria-label="Project view" v-if="showViewTabs()">
           <button type="button" :aria-pressed="statusView() === 'active'" @click="setStatusView('active')" title="Every project except removed links">Current</button>
           <button type="button" v-if="attentionCount() &gt; 0 || statusView() === 'attention'" :aria-pressed="statusView() === 'attention'" @click="setStatusView('attention')" :aria-label="'Needs attention ' + attentionCount()"><span class="dashboard-attention-prefix">Needs </span><span>attention</span> <span class="attention-count" :class="{'has-attention': attentionCount() > 0}">{{ attentionCount() }}</span></button>
@@ -101,7 +105,7 @@
         </div>
           </div>
       </form>
-      <div class="dashboard-active-filters dashboard-active-filters-row" v-if="!loading &amp;&amp; showClearFilters()">
+      <div class="dashboard-active-filters dashboard-active-filters-row" v-if="dashboardLoaded &amp;&amp; showClearFilters()">
           <template v-for="f in statusChipKeys()" :key="f"><button type="button" class="filter-chip" @click="filters.status[f] = true" :aria-label="'Show ' + statusKeyLabels[f] + ' again'" :title="'Show ' + statusKeyLabels[f] + ' again'">Hiding {{ (statusKeyLabels[f] || '').toLowerCase() }}<svg class="project-type-svg" aria-hidden="true"><use href="#project-icon-close"></use></svg></button></template>
           <button type="button" class="filter-chip" v-if="typeFilter !== 'all'" @click="typeFilter = 'all'" aria-label="Show all project types">{{ typeFilter === 'repo' ? 'Repositories' : typeFilter === 'pr' ? 'Pull requests' : 'Gists' }}<svg class="project-type-svg" aria-hidden="true"><use href="#project-icon-close"></use></svg></button>
           <button type="button" class="btn-link-inline" v-if="showClearFilters()" @click="clearFilters()">Clear filters</button>
@@ -110,7 +114,7 @@
     </div>
 
     <!-- Table -->
-    <div class="paper-table paper-table-dashboard" role="table" aria-label="Anonymizations" :aria-busy="(loading)" :class="{'is-removed-view': statusView() === 'removed'}">
+    <div class="paper-table paper-table-dashboard" role="table" aria-label="Anonymizations" :aria-busy="(loading || refreshing)" :class="{'is-removed-view': statusView() === 'removed', 'is-refreshing': refreshing}">
       <div class="paper-table-head" role="row">
         <div role="columnheader" :aria-sort="(isSortedBy(&#x27;_label&#x27;) ? (sortDesc() ? &#x27;descending&#x27; : &#x27;ascending&#x27;) : &#x27;none&#x27;)">
           <button type="button" class="sortable" :class="{active: isSortedBy(&#x27;_label&#x27;)}" @click="setSort(&#x27;_label&#x27;)">
@@ -135,8 +139,9 @@
         <div role="columnheader" class="col-link"><span class="sr-only">Actions</span></div>
       </div>
 
-      <!-- Loading skeleton: keeps the layout stable while the three lists load -->
-      <template v-for="(i, index) in [1, 2, 3, 4]"><div class="paper-table-row paper-table-skeleton" role="row" aria-hidden="true" v-if="loading">
+      <!-- Loading skeleton: keeps the layout stable while the lists load, and stands in
+           for the rows when a reload (tab, search, filter) has none of the new rows yet -->
+      <template v-for="(i, index) in [1, 2, 3, 4]"><div class="paper-table-row paper-table-skeleton" role="row" aria-hidden="true" v-if="loading || (refreshing &amp;&amp; filteredItems?.length == 0)">
         <div class="cell-anon" role="cell"><span class="skeleton skeleton-badge"></span><div class="anon-text"><span class="skeleton skeleton-line" style="width: 38%"></span><span class="skeleton skeleton-line skeleton-line-sm" style="width: 56%"></span></div></div>
         <div class="cell-status" role="cell"><span class="skeleton skeleton-line" style="width: 60%"></span></div>
         <div class="cell-views num" role="cell"><span class="skeleton skeleton-line" style="width: 40%"></span></div>
@@ -257,7 +262,7 @@
         </div>
       </div></template>
 
-      <div class="paper-table-empty" v-if="!loading &amp;&amp; filteredItems?.length == 0">
+      <div class="paper-table-empty" v-if="!loading &amp;&amp; !refreshing &amp;&amp; filteredItems?.length == 0">
         <svg class="project-type-svg project-empty-icon" aria-hidden="true"><use href="#project-icon-inbox"></use></svg>
         <span v-if="!hasProjects()">You have no anonymizations yet.</span>
         <span v-if="hasProjects()">Nothing matches the current filters.</span>

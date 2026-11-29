@@ -1139,7 +1139,7 @@ export const unifiedDashboardController = function (state, http, location, promi
       // All three lists load in parallel and are merged once, so the table
       // does not re-sort three times while it fills in.
       function loadLegacy() {
-        state.loading = true;
+        state.loading = !state.dashboardLoaded;
         return promises
           .all([
             safeGet("/api/user/anonymized_repositories"),
@@ -1196,10 +1196,14 @@ export const unifiedDashboardController = function (state, http, location, promi
             state.items = items;
             state.removedCount = items.filter(item => item._statusKey === "removed").length;
             state.loading = false;
+            state.refreshing = false;
+            state.dashboardLoaded = true;
           });
       }
       let dashboardGeneration = 0;
       let legacyDashboard = false;
+      state.dashboardLoaded = false;
+      state.refreshing = false;
       state.dashboardCursor = null;
       state.dashboardError = "";
       function decorateSummary(item) {
@@ -1213,7 +1217,11 @@ export const unifiedDashboardController = function (state, http, location, promi
       function loadAll(append = false) {
         if (legacyDashboard) return loadLegacy();
         const generation = ++dashboardGeneration;
-        state.loading = !append;
+        // Only the first load has nothing to show. A reload (tab, search,
+        // filter, sort) keeps the tabs, counts and current rows on screen,
+        // marked busy, until the new page replaces them.
+        state.loading = !append && !state.dashboardLoaded;
+        state.refreshing = !append && state.dashboardLoaded;
         state.loadingMore = append;
         state.dashboardError = "";
         return http.get("/api/user/dashboard", { params: {
@@ -1234,7 +1242,7 @@ export const unifiedDashboardController = function (state, http, location, promi
           if (error.status === 404) { legacyDashboard = true; return loadLegacy(); }
           state.dashboardError = "Projects could not be loaded. Please try again.";
         }).finally(() => {
-          if (generation === dashboardGeneration) { state.loading = false; state.loadingMore = false; }
+          if (generation === dashboardGeneration) { state.loading = false; state.refreshing = false; state.loadingMore = false; state.dashboardLoaded = true; }
         });
       }
       state.loadMoreProjects = () => loadAll(true);
@@ -1655,10 +1663,29 @@ export const anonymizeController = function (state, http, html, params, location
       state.hostingReview = false;
       state.previewExpanded = false;
       state.taskValidationError = "";
-      state.editRepository = () => {
+      // The preview's "add terms" takes the author to the Terms field, from the
+      // phone's Preview tab and from the expanded preview too.
+      state.focusTerms = () => {
         state.mobilePane = "settings";
         state.previewExpanded = false;
-        nextTick(() => document.querySelector(".anonymize-fields .is-invalid")?.focus());
+        nextTick(() => {
+          const field = document.getElementById("terms");
+          if (!field) return;
+          field.scrollIntoView?.({ block: "center", behavior: "smooth" });
+          field.focus({ preventScroll: true });
+        });
+      };
+      state.editRepository = () => {
+        // The exact date input is hidden under a plan limit; an invalid date reveals it.
+        if (state.anonymize?.expirationDate?.invalid) state.expiryPickerOpen = true;
+        state.mobilePane = "settings";
+        state.previewExpanded = false;
+        nextTick(() => {
+          const field = document.querySelector(".anonymize-fields .is-invalid");
+          const details = field?.closest("details");
+          if (details && !details.open) details.open = true;
+          field?.focus();
+        });
       };
       state.submitRepository = (event) => {
         state.taskValidationError = "";
@@ -1876,17 +1903,29 @@ export const anonymizeController = function (state, http, html, params, location
       // Extended expiration add-ons or its conference's review window. A saved
       // later date stays selectable.
       state.minExpirationDate = toLocalDateString(new Date());
+      // What sets the latest date, for the expiry summary: the free "plan"
+      // window, an Extended expiration add-on, the conference, or the saved
+      // date. Null when no plan limit applies (no billing, an author
+      // subscription, a gist or a pull request).
+      state.maxExpirationReason = null;
       const updateExpirationLimit = () => {
         const now = new Date();
         let maximum = new Date(now);
         maximum.setFullYear(maximum.getFullYear() + 1);
+        state.maxExpirationReason = null;
         // Gists and pull requests keep their one-year limit; billing only limits repositories.
         if (state.billing?.enabled && state.detectedType === "repo" && !state.hasAuthorHosting()) {
           maximum = new Date(now);
           maximum.setMonth(maximum.getMonth() + (state.billing.freeExpirationMonths || 5));
-          for (const grant of state.repositoryGrants("repo_extend")) if (new Date(grant.until) > maximum) maximum = new Date(grant.until);
-          if (state.conference_data?.endDate && new Date(state.conference_data.endDate) > maximum) maximum = new Date(state.conference_data.endDate);
-          if (state._savedExpirationDate && state._savedExpirationDate > maximum) maximum = new Date(state._savedExpirationDate);
+          let reason = "plan";
+          for (const grant of state.repositoryGrants("repo_extend")) if (new Date(grant.until) > maximum) { maximum = new Date(grant.until); reason = "extend"; }
+          if (state.conference_data?.endDate && new Date(state.conference_data.endDate) > maximum) { maximum = new Date(state.conference_data.endDate); reason = "conference"; }
+          if (state._savedExpirationDate && state._savedExpirationDate > maximum) {
+            // A saved date on the same day as the limit keeps the limit's reason.
+            if (toLocalDateString(state._savedExpirationDate) > toLocalDateString(maximum)) reason = "saved";
+            maximum = new Date(state._savedExpirationDate);
+          }
+          state.maxExpirationReason = reason;
           // A default or carried-over date must fit the limit; only the saved
           // date may stay later.
           const date = state.options?.expirationDate;
@@ -1896,12 +1935,55 @@ export const anonymizeController = function (state, http, html, params, location
         state.maxExpirationDate = toLocalDateString(maximum);
       };
       updateExpirationLimit();
+      // With a plan limit the date defaults to the latest allowed day, so the
+      // dated option names it ("Expire on Apr 29, 2027"), a muted line says
+      // why, and "Change date" reveals the bounded input. Without a limit the
+      // input shows as before.
+      state.expiryPickerOpen = false;
+      state.expiryCapped = () => !!state.maxExpirationReason && state.options?.expirationMode !== "never";
+      const expiryInvalid = () => !!state.anonymize?.expirationDate?.invalid;
+      state.expiryPickerShown = () => !state.expiryCapped() || state.expiryPickerOpen || expiryInvalid();
+      state.openExpiryPicker = () => {
+        state.expiryPickerOpen = true;
+        nextTick(() => document.getElementById("expirationDate")?.focus());
+      };
+      const expiryParts = () => {
+        const echo = dateEcho(state.options?.expirationDate);
+        const at = echo.lastIndexOf(" · ");
+        return at < 0 ? null : { date: echo.slice(0, at), relative: echo.slice(at + 3) };
+      };
+      state.expiryChoiceLabel = () => {
+        const parts = state.expiryCapped() && !expiryInvalid() ? expiryParts() : null;
+        return parts ? "Expire on " + parts.date : "Expire on a date";
+      };
+      state.expiryRelative = () => {
+        const rel = expiryParts()?.relative || "";
+        return rel.charAt(0).toUpperCase() + rel.slice(1);
+      };
+      const sameDay = (a, b) => {
+        const x = new Date(a), y = new Date(b);
+        return !isNaN(x) && !isNaN(y) && x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
+      };
+      state.expiryNote = () => {
+        const date = state.options?.expirationDate;
+        if (!date) return "";
+        if (state.conference_data?.endDate && sameDay(date, state.conference_data.endDate)) return "When " + (state.conference_data.name || "the conference") + " ends";
+        if (!state.maxExpirationDate || !sameDay(date, state.maxExpirationDate + "T00:00:00")) return "";
+        return { plan: "Maximum on your plan", extend: "Maximum with Extended expiration", saved: "Date saved for this link" }[state.maxExpirationReason] || "";
+      };
       state.watch(() => [state.billing, state.repoId, state.conference_data, state.isUpdate, state._savedExpirationDate, state.options?.expirationMode, state.detectedType], updateExpirationLimit, true, false);
       state.anonymize_readme = "";
       state.readme = "";
       state.isUpdate = false;
 
       // Landing: the user's GitHub repositories, so step 1 is a pick, not a blank field.
+      // A row's full name becomes its tooltip only when the row cuts it short.
+      state.titleIfTruncated = (event, text) => {
+        const el = event?.currentTarget;
+        if (!el) return;
+        if (el.scrollWidth > el.clientWidth + 1) el.title = text;
+        else el.removeAttribute("title");
+      };
       state.userRepos = [];
       state.userReposStatus = "idle";
       state.userRepoFilter = "";
@@ -4532,12 +4614,16 @@ export const conferenceController = function (state, http, location, params) {
         return false;
       };
 
+      // Until the conference arrives the table shows placeholder rows, not the
+      // "no repository submitted yet" empty state.
+      state.conferenceLoaded = false;
       function getConference() {
         http
           .get("/api/conferences/" + params.conferenceId)
           .then((res) => {
             state.conference = res.data;
-          });
+          })
+          .finally(() => { state.conferenceLoaded = true; });
       }
       getConference();
     };
