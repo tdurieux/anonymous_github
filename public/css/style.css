@@ -14870,17 +14870,26 @@ body.dark-mode .reviewer-preview .rp-preserved-tag { background: rgba(251, 191, 
 .reviewer-preview button.rp-status-empty:hover .rp-status-action { text-decoration-color: currentColor; }
 .reviewer-preview button.rp-status-empty:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* R19.4 Expiry under a plan limit: the date reads as text ("Apr 29, 2027 · in
-   5 months, the maximum on your plan") and the date picker sits behind
-   "Advanced: pick an exact date". Without a limit the picker shows as before. */
-.hosting-date.is-capped { align-items: baseline; }
-.hosting-date .expiry-summary { grid-column: 2; margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-soft, var(--ink-muted)); }
-.hosting-date .expiry-summary .expiry-date { color: var(--color); font-weight: 500; font-variant-numeric: tabular-nums; }
-.anonymize-page .hosting-date .expiry-advanced { grid-column: 2; margin-top: 0; }
-.hosting-date .expiry-advanced > summary { display: list-item; width: max-content; max-width: 100%; }
-.hosting-date .expiry-advanced:not(.is-plain) > input.form-control { margin-top: 6px; }
-/* No plan limit: the date input stands in the grid as before, with no disclosure. */
-.anonymize-page .hosting-date .expiry-advanced.is-plain { display: contents; }
-.hosting-date .expiry-advanced.is-plain > summary { display: none; }
-/* The date input sits inside the disclosure, so its messages are no longer its siblings. */
-.hosting-date:has(> .expiry-advanced > input.is-invalid) > .invalid-feedback { display: block; }
+
+/* R19.4 / R20 Expiration: one column under each option. The dated option names
+   the date ("Expire on Apr 29, 2027"); below it a muted line gives the
+   distance, the reason and "Change date". The date and "After expiry" rows
+   share one label column, and the hint under "Never expire" sits on the same
+   text edge as the dated option's lines. */
+.anonymize-page .dated-options { padding: 0 0 12px 26px; margin-top: -8px; }
+.anonymize-page .expiration-choice-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.anonymize-page .expiration-choice-row > .expiration-choice { flex: 1 1 auto; min-width: 0; }
+.anonymize-page .expiration-choice-row > .expiry-change { flex: none; margin-top: 12px; }
+.anonymize-page .expiry-meta { margin: 0 0 12px; font-size: 12.5px; line-height: 1.5; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.anonymize-page .expiry-meta-sep { color: var(--ink-faint, var(--ink-muted)); }
+.anonymize-page .expiry-meta-note { white-space: nowrap; }
+.anonymize-page .expiry-change { padding: 0; border: 0; background: none; font: 500 13px/21px var(--font-sans); color: var(--accent); cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
+.anonymize-page .expiry-change:hover { text-decoration-color: currentColor; }
+.anonymize-page .expiry-change:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.anonymize-page .dated-options .hosting-date,
+.anonymize-page .dated-options .hosting-property { grid-template-columns: 84px minmax(0, 1fr); gap: 4px 12px; }
+.anonymize-page .dated-options .hosting-date { margin-bottom: 10px; }
+.anonymize-page .dated-options .hosting-date .date-echo { grid-column: 2; margin-top: 0; }
+.anonymize-page .dated-options .hosting-property label,
+.anonymize-page .dated-options .hosting-date .paper-field-label { color: var(--ink-soft, var(--ink-muted)); }
+@media (max-width: 767px) { .anonymize-page .expiration-choice-row > .expiry-change { min-height: 44px; margin-top: 0; } }

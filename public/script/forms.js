@@ -93,12 +93,20 @@ export function submitForm(event, callback) {
   });
   if (form && !form.checkValidity()) {
     const invalid = form.querySelector("input:invalid, select:invalid, textarea:invalid");
-    // A field behind a closed disclosure cannot take focus or show its message.
+    // A field behind a closed disclosure or a hidden row cannot take focus or
+    // show its message: open the disclosure, ask the row to reveal itself
+    // ("reveal" event), and focus again once the page has re-rendered.
     const details = invalid?.closest("details");
     if (details && !details.open) details.open = true;
+    invalid?.dispatchEvent(new Event("reveal", { bubbles: true }));
     invalid?.scrollIntoView?.({ block: "center" });
     invalid?.focus();
     form.reportValidity();
+    if (invalid) setTimeout(() => {
+      if (document.activeElement === invalid) return;
+      invalid.scrollIntoView?.({ block: "center" });
+      invalid.focus();
+    }, 0);
     return;
   }
   return callback();

@@ -430,22 +430,23 @@
             <h4 class="hosting-subhead" v-if="hostingNeedsPayment() &amp;&amp; !billingPending">Expiration</h4>
             <fieldset class="expiration-choices">
               <legend class="sr-only">Expiration</legend>
-              <label class="expiration-choice"><input type="radio" name="expiration-choice" :checked="options.expirationMode !== 'never'" @change="useDatedHosting()" :disabled="billingPending"><span>Expire on a date</span></label>
-              <div class="dated-options" v-if="options.expirationMode !== 'never'">
-                  <div class="hosting-date" :class="{ 'is-capped': expiryCapped() }" v-if="options?.expirationMode !== 'never'">
-                <label class="paper-field-label" for="expirationDate">Expires</label>
-                <p class="expiry-summary" aria-live="polite" v-if="expiryCapped()"><span class="expiry-date">{{ fmt?.dateEcho(options?.expirationDate) }}</span><template v-if="expiryNote()">, {{ expiryNote() }}</template></p>
-                <!-- One date input in both modes (the form keeps one field): under a plan limit it sits behind the disclosure, otherwise the disclosure is always open and its summary hidden -->
-                <details class="expiry-advanced redaction-syntax" :class="{ 'is-plain': !expiryCapped() }" :open="!expiryCapped() || expiryPickerOpen || anonymize?.expirationDate?.invalid" @toggle="expiryCapped() &amp;&amp; (expiryPickerOpen = $event.target.open)">
-                  <summary>Advanced: pick an exact date</summary>
-                  <input class="form-control" type="date" name="expirationDate" id="expirationDate" :aria-label="expiryCapped() ? 'Exact expiration date' : null" required v-field="{ state: viewState, set: value =&gt; { options.expirationDate = value }, value: options?.expirationDate, form: &quot;anonymize&quot;, options: {} }" :class="{&#x27;is-invalid&#x27;: anonymize?.expirationDate?.invalid}" :min="(minExpirationDate)" :max="(maxExpirationDate)">
-                </details>
-                <p class="date-echo" aria-live="polite" v-if="!expiryCapped() &amp;&amp; fmt?.dateEcho(options?.expirationDate)">{{ fmt?.dateEcho(options?.expirationDate) }}</p>
-                <div class="invalid-feedback" v-show="anonymize?.expirationDate?.errors?.min">Pick a date in the future.</div>
-                <div class="invalid-feedback" v-show="anonymize?.expirationDate?.errors?.max">Pick a date on or before {{ fmt?.date(maxExpirationDate) }}.</div>
-                <div class="invalid-feedback" v-show="anonymize?.expirationDate?.errors?.required || anonymize?.expirationDate?.errors?.date">Enter a valid expiration date.</div>
+              <!-- Under a plan limit the option names the date ("Expire on Apr 29, 2027"); a muted line says why, and "Change date" reveals the bounded input -->
+              <div class="expiration-choice-row">
+                <label class="expiration-choice"><input type="radio" name="expiration-choice" :checked="options.expirationMode !== 'never'" @change="useDatedHosting()" :disabled="billingPending"><span>{{ expiryChoiceLabel() }}</span></label>
+                <button type="button" class="expiry-change" v-if="options.expirationMode !== 'never' &amp;&amp; !expiryPickerShown()" @click="openExpiryPicker()">Change date</button>
               </div>
-                <div class="hosting-property"><label for="expiration">Then</label><select id="expiration" class="form-control" v-model="options.expirationMode"><option value="remove">Remove content</option><option value="redirect">Redirect to GitHub</option></select></div>
+              <div class="dated-options" v-if="options.expirationMode !== 'never'">
+                <p class="expiry-meta" aria-live="polite" v-if="expiryCapped() &amp;&amp; expiryChoiceLabel() !== 'Expire on a date'">{{ expiryRelative() }}<template v-if="expiryNote()"><span class="expiry-meta-sep" aria-hidden="true"> · </span><span class="expiry-meta-note">{{ expiryNote() }}</span></template></p>
+                <!-- One date input in every mode (the form keeps one field); under a plan limit it stays hidden until "Change date" or an invalid date -->
+                <div class="hosting-date" :class="{ 'is-capped': expiryCapped() }" v-show="expiryPickerShown()" @reveal="expiryPickerOpen = true">
+                  <label class="paper-field-label" for="expirationDate">Date</label>
+                  <input class="form-control" type="date" name="expirationDate" id="expirationDate" required v-field="{ state: viewState, set: value =&gt; { options.expirationDate = value }, value: options?.expirationDate, form: &quot;anonymize&quot;, options: {} }" :class="{&#x27;is-invalid&#x27;: anonymize?.expirationDate?.invalid}" :min="(minExpirationDate)" :max="(maxExpirationDate)">
+                  <p class="date-echo" aria-live="polite" v-if="!expiryCapped() &amp;&amp; fmt?.dateEcho(options?.expirationDate)">{{ fmt?.dateEcho(options?.expirationDate) }}</p>
+                  <div class="invalid-feedback" v-show="anonymize?.expirationDate?.errors?.min">Pick a date in the future.</div>
+                  <div class="invalid-feedback" v-show="anonymize?.expirationDate?.errors?.max">Pick a date on or before {{ fmt?.date(maxExpirationDate) }}.</div>
+                  <div class="invalid-feedback" v-show="anonymize?.expirationDate?.errors?.required || anonymize?.expirationDate?.errors?.date">Enter a valid expiration date.</div>
+                </div>
+                <div class="hosting-property"><label for="expiration">After expiry</label><select id="expiration" class="form-control" v-model="options.expirationMode"><option value="remove">Remove content</option><option value="redirect">Redirect to GitHub</option></select></div>
               </div>
               <label class="expiration-choice" v-if="detectedType === 'repo'"><input type="radio" name="expiration-choice" :checked="options.expirationMode === 'never'" @change="options.expirationMode = 'never'" :disabled="billingPending"><span>Never expire<small v-if="(options.expirationMode !== 'never' || hasAuthorHosting() || repositoryGrants('repo_never').length) &amp;&amp; !(hostingNeedsPayment() &amp;&amp; hostingOptionPlans().length)">{{ neverExpireTag() }}</small></span></label>
             </fieldset>

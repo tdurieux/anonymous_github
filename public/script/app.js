@@ -1676,12 +1676,12 @@ export const anonymizeController = function (state, http, html, params, location
         });
       };
       state.editRepository = () => {
+        // The exact date input is hidden under a plan limit; an invalid date reveals it.
+        if (state.anonymize?.expirationDate?.invalid) state.expiryPickerOpen = true;
         state.mobilePane = "settings";
         state.previewExpanded = false;
         nextTick(() => {
           const field = document.querySelector(".anonymize-fields .is-invalid");
-          // A field behind a closed disclosure (the exact expiry date) opens first.
-          if (field?.closest("details.expiry-advanced")) state.expiryPickerOpen = true;
           const details = field?.closest("details");
           if (details && !details.open) details.open = true;
           field?.focus();
@@ -1920,7 +1920,11 @@ export const anonymizeController = function (state, http, html, params, location
           let reason = "plan";
           for (const grant of state.repositoryGrants("repo_extend")) if (new Date(grant.until) > maximum) { maximum = new Date(grant.until); reason = "extend"; }
           if (state.conference_data?.endDate && new Date(state.conference_data.endDate) > maximum) { maximum = new Date(state.conference_data.endDate); reason = "conference"; }
-          if (state._savedExpirationDate && state._savedExpirationDate > maximum) { maximum = new Date(state._savedExpirationDate); reason = "saved"; }
+          if (state._savedExpirationDate && state._savedExpirationDate > maximum) {
+            // A saved date on the same day as the limit keeps the limit's reason.
+            if (toLocalDateString(state._savedExpirationDate) > toLocalDateString(maximum)) reason = "saved";
+            maximum = new Date(state._savedExpirationDate);
+          }
           state.maxExpirationReason = reason;
           // A default or carried-over date must fit the limit; only the saved
           // date may stay later.
@@ -1932,10 +1936,30 @@ export const anonymizeController = function (state, http, html, params, location
       };
       updateExpirationLimit();
       // With a plan limit the date defaults to the latest allowed day, so the
-      // form states the expiry in words and keeps the date picker behind
-      // "Advanced: pick an exact date". Without a limit the picker shows as before.
+      // dated option names it ("Expire on Apr 29, 2027"), a muted line says
+      // why, and "Change date" reveals the bounded input. Without a limit the
+      // input shows as before.
       state.expiryPickerOpen = false;
       state.expiryCapped = () => !!state.maxExpirationReason && state.options?.expirationMode !== "never";
+      const expiryInvalid = () => !!state.anonymize?.expirationDate?.invalid;
+      state.expiryPickerShown = () => !state.expiryCapped() || state.expiryPickerOpen || expiryInvalid();
+      state.openExpiryPicker = () => {
+        state.expiryPickerOpen = true;
+        nextTick(() => document.getElementById("expirationDate")?.focus());
+      };
+      const expiryParts = () => {
+        const echo = dateEcho(state.options?.expirationDate);
+        const at = echo.lastIndexOf(" · ");
+        return at < 0 ? null : { date: echo.slice(0, at), relative: echo.slice(at + 3) };
+      };
+      state.expiryChoiceLabel = () => {
+        const parts = state.expiryCapped() && !expiryInvalid() ? expiryParts() : null;
+        return parts ? "Expire on " + parts.date : "Expire on a date";
+      };
+      state.expiryRelative = () => {
+        const rel = expiryParts()?.relative || "";
+        return rel.charAt(0).toUpperCase() + rel.slice(1);
+      };
       const sameDay = (a, b) => {
         const x = new Date(a), y = new Date(b);
         return !isNaN(x) && !isNaN(y) && x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
@@ -1943,9 +1967,9 @@ export const anonymizeController = function (state, http, html, params, location
       state.expiryNote = () => {
         const date = state.options?.expirationDate;
         if (!date) return "";
-        if (state.conference_data?.endDate && sameDay(date, state.conference_data.endDate)) return "when " + (state.conference_data.name || "the conference") + " ends";
+        if (state.conference_data?.endDate && sameDay(date, state.conference_data.endDate)) return "When " + (state.conference_data.name || "the conference") + " ends";
         if (!state.maxExpirationDate || !sameDay(date, state.maxExpirationDate + "T00:00:00")) return "";
-        return { plan: "the maximum on your plan", extend: "the maximum with Extended expiration", saved: "the date saved for this link" }[state.maxExpirationReason] || "";
+        return { plan: "Maximum on your plan", extend: "Maximum with Extended expiration", saved: "Date saved for this link" }[state.maxExpirationReason] || "";
       };
       state.watch(() => [state.billing, state.repoId, state.conference_data, state.isUpdate, state._savedExpirationDate, state.options?.expirationMode, state.detectedType], updateExpirationLimit, true, false);
       state.anonymize_readme = "";
