@@ -1538,6 +1538,8 @@ export const errorsAdminController = function (state, http, location, interval) 
           e._url = detail.url || null;
           e._method = detail.method || null;
           e._repoId = detail.repoId || detail.detail || null;
+          e._userId = /^[a-f0-9]{24}$/.test(String(detail.userId || "")) ? detail.userId : null;
+          e._viewer = ["owner", "coauthor", "admin", "visitor", "anonymous"].includes(detail.viewer) ? detail.viewer : null;
           e._detail = detail.detail && detail.detail !== e._repoId ? detail.detail : null;
           // Walk into `cause` (and `err` for streamer-style entries) to
           // surface the deepest stack.

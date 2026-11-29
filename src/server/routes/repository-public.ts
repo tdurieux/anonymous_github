@@ -335,7 +335,7 @@ router.get(
             repo.statusActivityDate < fiveMinuteAgo
           ) {
             await repo.updateStatus(RepositoryStatus.PREPARING);
-            await downloadQueue.add(repo.repoId, { repoId: repo.repoId, ...jobTrace() }, {
+            await downloadQueue.add(repo.repoId, { repoId: repo.repoId, ...jobTrace(repo.model.owner) }, {
               jobId: `repo-${repo.repoId}`,
               attempts: 3,
             });

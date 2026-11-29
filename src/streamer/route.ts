@@ -1,6 +1,7 @@
 import { recordResponseFailure } from "../core/request-evidence";
 import { sendSharedContent } from "../core/cached-response";
 import * as express from "express";
+import { setLogContext } from "../core/log-context";
 import GitHubStream from "../core/source/GitHubStream";
 import {
   AnonymizeTransformer,
@@ -29,6 +30,7 @@ router.post(
     }
     const repoFullName = req.body.repoFullName.split("/");
     const repoId = req.body.repoId;
+    setLogContext({ repoId });
     const commit = req.body.commit;
     const anonymizerOptions = req.body.anonymizerOptions;
     const contentOptions = req.body.contentOptions;
@@ -62,6 +64,7 @@ router.post("/", async (req: express.Request, res: express.Response) => {
   }
   const repoFullName = req.body.repoFullName.split("/");
   const repoId = req.body.repoId;
+  setLogContext({ repoId });
   const fileSha = req.body.sha;
   const fileSize: number | undefined =
     typeof req.body.size === "number" ? req.body.size : undefined;

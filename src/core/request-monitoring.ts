@@ -1,6 +1,6 @@
 import { responseEvidence, expectedResponseBytes } from "./request-evidence";
 import { requestReproduction } from "./log-reproduction";
-import { logContext, validTraceId } from "./log-context";
+import { LogContext, logContext, validTraceId } from "./log-context";
 import { AsyncLocalStorage } from "async_hooks";
 import { randomUUID } from "crypto";
 import { performance } from "perf_hooks";
@@ -181,6 +181,8 @@ export function monitorRequests(service: Service, metrics = requestMetrics,
     let transferDone: (() => void) | undefined;
     let bytes = 0;
     let ended = false;
+    // Handlers add repoId, userId and viewer to this object after next() runs.
+    const logStore: LogContext = { ...reproduction, requestId: id, hopId, parentHopId, service, route, method };
     activeRequests++;
     res.setHeader("X-Request-ID", id);
     const writeHead = res.writeHead;
@@ -224,10 +226,13 @@ export function monitorRequests(service: Service, metrics = requestMetrics,
         bytes, expectedBytes: expectedResponseBytes(req.method, res.statusCode, res.getHeader("content-length")),
         endpointKind: service === "streamer" ? "internal" : "public", hopId, parentHopId,
         ...(aborted ? responseEvidence(res, req.aborted) : {}), ...trace.timing.finish(started + ms) };
-      if (slow || aborted) log.warn(aborted ? "request interrupted" : "slow request", detail);
-      else if (!route.includes("healthcheck")) log.info("request", detail);
+      // "close" can fire outside the request's async context; read the store directly.
+      logContext.run(logStore, () => {
+        if (slow || aborted) log.warn(aborted ? "request interrupted" : "slow request", detail);
+        else if (!route.includes("healthcheck")) log.info("request", detail);
+      });
     };
     res.once("finish", done); res.once("close", done);
-    context.run(trace, () => logContext.run({ ...reproduction, requestId: id, hopId, parentHopId, service, route, method }, next));
+    context.run(trace, () => logContext.run(logStore, next));
   };
 }

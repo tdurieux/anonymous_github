@@ -1,7 +1,7 @@
 import { logMemory } from "../core/log-memory";
 import { randomUUID } from "crypto";
 import { SandboxedJob } from "bullmq";
-import { logContext, validTraceId } from "../core/log-context";
+import { logContext, validProjectId, validTraceId, validUserId } from "../core/log-context";
 import { createLogger, reportOutputDrops } from "../core/logger";
 import type { RepoJobData } from "./index";
 import { installExternalRequestLogging } from "../core/external-request-logging";
@@ -13,6 +13,9 @@ export function loggedJob(queue: "download" | "remove" | "cache", work: (job: Sa
     service: "worker", jobId: validTraceId(job.data.logJobId) ? job.data.logJobId : randomUUID(),
     requestId: validTraceId(job.data.requestId) ? job.data.requestId : undefined,
     attempt: job.attemptsMade + 1,
+    // Owner _id is stamped at enqueue time (jobTrace); no lookup per job.
+    ...(validProjectId(job.data.repoId) ? { repoId: job.data.repoId } : {}),
+    ...(validUserId(job.data.ownerId) ? { userId: job.data.ownerId } : {}),
   }, async () => {
     logger.info("job started", { queue });
     const started = Date.now();

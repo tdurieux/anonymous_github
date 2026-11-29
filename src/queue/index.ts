@@ -19,6 +19,8 @@ export interface RepoJobData {
   repoId: string;
   requestId?: string;
   logJobId?: string;
+  /** Owner's internal user _id, for log records only. */
+  ownerId?: string;
 }
 
 const IN_FLIGHT_STATUSES: RepositoryStatus[] = [

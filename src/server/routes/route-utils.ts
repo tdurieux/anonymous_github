@@ -10,8 +10,45 @@ import { RepositoryStatus } from "../../core/types";
 import { createLogger, serializeError } from "../../core/logger";
 import { isDisabledAccount } from "./auth-utils";
 import { measureStage } from "../../core/request-monitoring";
+import { anonymizedRoute, logContext, LogViewer, setLogContext, validUserId } from "../../core/log-context";
+import { IUserDocument } from "../../core/model/users/users.types";
 
 const logger = createLogger("route");
+
+function sessionUser(req: express.Request): IUserDocument | undefined {
+  const user = (req.user as { user?: IUserDocument } | undefined)?.user;
+  return user && validUserId(String(user._id)) ? user : undefined;
+}
+
+/**
+ * Record the signed-in user on the log context. On anonymized-content routes
+ * the default viewer is "visitor"/"anonymous"; logIdentity then withholds the
+ * userId unless a handler later finds the user owns, co-authors or administers
+ * the project.
+ */
+export function logRequestUser(req: express.Request, _res: express.Response, next: express.NextFunction) {
+  const store = logContext.getStore();
+  if (store) {
+    const user = sessionUser(req);
+    if (user) setLogContext({ userId: String(user._id) });
+    if (anonymizedRoute(store.route, store.service)) setLogContext({ viewer: user ? "visitor" : "anonymous" });
+  }
+  next();
+}
+
+/** Label how the signed-in user relates to the anonymized project this request resolved. */
+export function logProjectViewer(req: express.Request, ownerId: unknown, coauthor?: (user: User) => boolean) {
+  const model = sessionUser(req);
+  let viewer: LogViewer = "anonymous";
+  if (model) {
+    const user = new User(model);
+    if (ownerId != null && String(ownerId) === String(model._id)) viewer = "owner";
+    else if (coauthor?.(user)) viewer = "coauthor";
+    else if (user.isAdmin) viewer = "admin";
+    else viewer = "visitor";
+  }
+  setLogContext({ viewer });
+}
 
 export async function getGist(
   req: express.Request,
@@ -22,7 +59,9 @@ export async function getGist(
     if (typeof req.params.gistId !== "string") {
       throw new AnonymousError("invalid_path", { httpStatus: 400 });
     }
+    setLogContext({ gistId: req.params.gistId });
     const gist = await db.getGist(req.params.gistId);
+    logProjectViewer(req, gist.model.owner);
     if (opt?.nocheck !== true) {
       if (
         gist.status == "expired" &&
@@ -50,7 +89,9 @@ export async function getPullRequest(
     if (typeof req.params.pullRequestId !== "string") {
       throw new AnonymousError("invalid_path", { httpStatus: 400 });
     }
+    setLogContext({ pullRequestId: req.params.pullRequestId });
     const pullRequest = await db.getPullRequest(req.params.pullRequestId);
+    logProjectViewer(req, pullRequest.model.owner);
     if (opt?.nocheck !== true) {
       // redirect if the repository is expired
       if (
@@ -84,7 +125,9 @@ export async function getRepo(
       throw new AnonymousError("invalid_path", { httpStatus: 400 });
     }
     const repoId = req.params.repoId;
+    setLogContext({ repoId });
     const repo = await measureStage("repository", () => db.getRepository(repoId));
+    logProjectViewer(req, repo.model.owner, (user) => isCoauthor(repo, user));
     if (opt.nocheck !== true) {
       // redirect if the repository is expired
       if (
@@ -329,6 +372,7 @@ export async function getUser(req: express.Request) {
   if (!model) {
     notConnected();
   }
+  setLogContext({ userId: String(model._id) });
   if (isDisabledAccount(model.status)) {
     req.logout((error) => {
       if (error) {

@@ -39,7 +39,7 @@ import {
   getStatsHistory,
   ensureTodaySnapshot,
 } from "./dailyStatsSnapshot";
-import { getUser } from "./routes/route-utils";
+import { getUser, logRequestUser } from "./routes/route-utils";
 import config from "../config";
 import { resolveTrustProxy } from "./trustProxy";
 import { requestRateLimitKey } from "./rate-limit-key";
@@ -187,6 +187,7 @@ export default async function start() {
   app.use(passport.initialize());
   app.use(passport.session());
   app.use(bearerTokenAuth);
+  app.use(logRequestUser);
   app.use(rateLimit({
     ...maintenanceRefreshLimitOptions,
     store: new RedisStore({

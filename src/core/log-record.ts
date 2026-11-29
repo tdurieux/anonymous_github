@@ -4,7 +4,7 @@ import { safeDiagnosticFields, errorDiagnostics } from "./log-diagnostics";
 import { LOG_ROUTES, LOG_THROWN_ERROR_CODES } from "./log-diagnostic-schema";
 import { LOG_MODULES, ERROR_CODES, LOG_EVENTS, UPSTREAM_ENDPOINT_SEGMENTS } from "./log-schema";
 import { randomUUID } from "crypto";
-import { logContext, validTraceId } from "./log-context";
+import { logContext, logIdentity, validTraceId } from "./log-context";
 
 // No arbitrary strings: upstream errors, paths and even innocuous-looking messages
 // can contain a private repository name. Add diagnostics here deliberately.
@@ -36,7 +36,7 @@ export function logRecord(level: string, module: string, args: unknown[]) {
   const context = logContext.getStore() || {};
   const details: Record<string, unknown> = {};
   const keys = [...LOG_NUMBERS, "requestId", "jobId", "hopId", "parentHopId", "deploymentId", "deploymentOperation", "deploymentPhase", "deploymentOutcome", "cancellationOrigin", "cancellationEvidence", "endpointKind", "stageCounts", "stageOpen", "code", "message", "outcome", "method", "route", "queue",
-    "errorType", "errorStack", "causeType", "causeStack", "requestPath", "stages", "reason", "phase", "event", "deliveryId", "hostname", "service", "upstreamMethod", "upstreamEndpoint"];
+    "errorType", "errorStack", "causeType", "causeStack", "requestPath", "repoId", "stages", "reason", "phase", "event", "deliveryId", "hostname", "service", "upstreamMethod", "upstreamEndpoint"];
   // Do not traverse arbitrary objects or invoke error getters while logging.
   for (const arg of args.slice(0, 8)) if (arg && typeof arg === "object") {
     for (const key of keys) {
@@ -83,9 +83,13 @@ export function logRecord(level: string, module: string, args: unknown[]) {
   if (typeof route === "string" && LOG_ROUTES.includes(route)) record.route = route.replace(/^\/api\/repo\/:id(?=\/|$)/, "/api/repo/:repoId");
   if (context.method && allowed(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "OTHER"], context.method)) record.method = context.method;
   Object.assign(record, safeDiagnosticFields(details));
+  // Validated public project IDs, viewer role and, where allowed, the internal user _id.
+  Object.assign(record, logIdentity(context, details, level));
   // Anonymous request paths are diagnostic fields, never metric labels.
   const requestPath = safeReproductionPath(context.requestPath || details.requestPath, record.method);
   if (requestPath) Object.assign(record, requestReproduction(requestPath, record.method));
+  // A rejected request path may name an upstream owner; keep no repoId beside it.
+  else if (context.requestPath || details.requestPath) delete record.repoId;
   if (allowed(["download", "remove", "cache"], details.queue)) record.queue = details.queue;
   if (details.stages && typeof details.stages === "object") for (const key of LOG_STAGES) {
     let value: unknown;

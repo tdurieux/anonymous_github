@@ -363,7 +363,7 @@ const uri = process.env.PERFORMANCE_MONGO_URI;
     expect(await File.countDocuments({ repoId: row.repoId })).to.equal(0); expect(await Path.countDocuments({ repoId: row.repoId })).to.equal(0);
     expect(jobs).to.have.length(1);
     const { logJobId, ...jobData } = jobs[0][1];
-    expect(jobData).to.deep.equal({ repoId: row.repoId }); expect(logJobId).to.match(/^[a-f0-9-]{36}$/);
+    expect(jobData).to.deep.equal({ repoId: row.repoId, ownerId: String(row.owner) }); expect(logJobId).to.match(/^[a-f0-9-]{36}$/);
   });
 
   for (const [label, change] of [...changedSnapshots, ["settings revision", { settingsSavedAt: new Date(1) }]] ) {
