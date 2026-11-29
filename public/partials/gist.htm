@@ -68,7 +68,7 @@
                 <gist-file v-if="gistKind(index) === 'markdown' &amp;&amp; gistView(index) === 'rendered'" :file="file" :reader="true" :id-prefix="gistFileId(index) + '-'" @outline="setFileOutline(index, $event)"></gist-file>
                 <gist-file v-else-if="gistKind(index) === 'code' || (gistHasRendered(index) &amp;&amp; gistView(index) === 'raw')" :file="gistSourceFile(index)" :reader="true"></gist-file>
                 <div class="notebook-body" v-else-if="gistKind(index) === 'notebook'"><notebook class="markdown-body" :content="file.content"></notebook></div>
-                <data-table v-else-if="gistKind(index) === 'csv'" :rows="gistCsvRows(file)" :name="file?.filename" :state-key="'table-' + (index + 1)" :view="gistView(index) === 'chart' ? 'chart' : 'table'"></data-table>
+                <data-table v-else-if="gistKind(index) === 'csv'" :key="file?.filename" :rows="gistCsvRows(file)" :name="file?.filename" :state-key="'table-' + (index + 1)" :view="gistView(index) === 'chart' ? 'chart' : 'table'"></data-table>
                 <div class="media-stage" v-else-if="gistKind(index) === 'image' || gistKind(index) === 'svg'"><img class="image-content" :src="safeUrl(gistMediaUrl(file))" :alt="file?.filename"></div>
                 <div class="media-stage" v-else-if="gistKind(index) === 'video'"><video class="video-content" controls preload="metadata" playsinline :src="safeUrl(gistMediaUrl(file))"></video></div>
                 <div class="media-stage is-audio" v-else-if="gistKind(index) === 'audio'"><audio controls preload="metadata" :src="safeUrl(gistMediaUrl(file))"></audio></div>

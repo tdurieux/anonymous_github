@@ -94,7 +94,7 @@
       <span class="goto-hint" :class="{ 'is-error': gotoError }">{{ gotoError || 'Line, or line:column' }}</span>
     </form>
   </header>
-  <data-table v-if="isCsv() &amp;&amp; csvView !== 'raw'" :rows="csvRows()" :name="paths?.[paths.length - 1]" :state-key="preview ? null : 'table'" :view="csvView"></data-table>
+  <data-table v-if="isCsv() &amp;&amp; csvView !== 'raw'" :key="paths?.join('/')" :rows="csvRows()" :name="paths?.[paths.length - 1]" :state-key="preview ? null : 'table'" :view="csvView"></data-table>
   <div class="file-card-body" v-if="type != 'html' &amp;&amp; !(isCsv() &amp;&amp; csvView !== 'raw')" v-code-editor="{ content: content, options: aceOption }"></div>
   <div class="md-find-bar" v-if="type == 'html' &amp;&amp; mdFindOpen" role="search">
     <input type="search" class="md-find-input" placeholder="Find on this page" aria-label="Find on this page" :value="mdFindQuery" @input="mdFindQuery = $event.target.value; runMdFind()" @keydown.enter.prevent="$event.shiftKey ? stepMdFind(-1) : stepMdFind(1)" @keydown.esc.prevent="toggleMdFind(false)">

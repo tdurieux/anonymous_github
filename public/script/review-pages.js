@@ -113,11 +113,17 @@ export function setupGistPage(state) {
   state.gistMediaUrl = (file) => blobUrl(file, false);
   state.gistRawUrl = (file) => blobUrl(file, true);
   // Parsed once per file: the table viewer re-analyzes only when its rows change.
-  const csvCache = new Map();
+  // Keyed by the file object: no 1 MB key string per render, and a reloaded
+  // gist's old files are released with it.
+  const csvCache = new WeakMap();
   state.gistCsvRows = (file) => {
-    const key = (file?.filename || "") + "\0" + (file?.content || "");
-    if (!csvCache.has(key)) csvCache.set(key, parseDelimited(file?.content || "", extension(file?.filename) === "tsv" ? "\t" : ","));
-    return csvCache.get(key);
+    if (!file) return [];
+    let entry = csvCache.get(file);
+    if (!entry || entry.content !== file.content || entry.filename !== file.filename) {
+      entry = { content: file.content, filename: file.filename, rows: parseDelimited(file.content || "", extension(file.filename) === "tsv" ? "\t" : ",") };
+      csvCache.set(file, entry);
+    }
+    return entry.rows;
   };
   state.gistCopied = null;
   state.copyGistFile = async (index) => {

@@ -9,7 +9,8 @@ export const SERIES_LIGHT = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"];
 export const SERIES_DARK = ["#3987e5", "#d95926", "#199e70", "#c98500"];
 export const MAX_SERIES = { bar: 4, line: 4, scatter: 3 };
 export const MAX_BARS = 40;
-export const MAX_POINTS = 2000;
+export const MAX_CATEGORIES = 500;
+const MAX_POINTS = 2000;
 
 const isIdLike = (column) => column.type === "number" && !!column.identifier;
 
@@ -192,6 +193,9 @@ function scatterChart(table, rows, x, ys, base) {
     // Text on the x axis: one position per value in first-seen order.
     const order = new Map();
     points.forEach((p) => { if (!order.has(p.label)) order.set(p.label, order.size); p.xv = order.get(p.label); });
+    // An ID-like column has a label per row: no readable axis, and measuring
+    // every label would stall the tab.
+    if (order.size > MAX_CATEGORIES) return { ...base, empty: `The x column has ${order.size.toLocaleString("en-US")} different values; choose a number or date column, or group the rows first.` };
     base.categoryLabels = [...order.keys()];
   }
   points = thin(points, base);
@@ -210,7 +214,7 @@ function xyChart(points, x, ys, base, continuous, kind) {
   const values = points.flatMap((p) => p.values).filter((v) => v != null);
   if (!values.length) return { ...base, empty: "The selected columns have no values in these rows." };
   const narrow = base.width < 480;
-  const yScale = niceTicks(Math.min(...values), Math.max(...values), narrow ? 4 : 5);
+  const yScale = niceTicks(values.reduce((a, v) => Math.min(a, v), Infinity), values.reduce((a, v) => Math.max(a, v), -Infinity), narrow ? 4 : 5);
   const unit = ys.length === 1 ? ys[0].unit : "";
   const yLabels = yScale.ticks.map((v) => tickLabel(v, yScale.step, unit));
   const left = Math.max(...yLabels.map((l) => textWidth(l))) + 14;
@@ -230,7 +234,8 @@ function xyChart(points, x, ys, base, continuous, kind) {
     sxv = (i) => plot.x + inset + i * stepW;
     if (!cats) points.forEach((p, i) => { p.xv = i; });
     const labels = cats || points.map((p) => p.label);
-    const maxLabels = Math.max(2, Math.floor(plot.w / (Math.max(...labels.map((l) => textWidth(l))) + 12)));
+    const widest = labels.reduce((w, l) => Math.max(w, textWidth(l)), 0);
+    const maxLabels = Math.max(2, Math.floor(plot.w / (widest + 12)));
     const every = Math.ceil(labels.length / maxLabels);
     xTicks = labels.map((label, i) => ({ x: sxv(i), label, show: i % every === 0 })).filter((t) => t.show);
   }

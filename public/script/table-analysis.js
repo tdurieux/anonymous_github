@@ -11,9 +11,12 @@ export const AGGREGATE_LABEL = Object.fromEntries(AGGREGATES);
 const AGGREGATE_SHORT = { mean: "Avg", sum: "Sum", median: "Median", min: "Min", max: "Max", count: "Count", std: "Std dev" };
 export const aggregateShort = (fn) => AGGREGATE_SHORT[fn] || fn;
 
-// Cells that mean "no value" in exported data (pandas, R, spreadsheets).
-const MISSING = /^(?:|na|n\/a|nan|null|none|-|—|–)$/i;
-export const isMissing = (raw) => raw == null || MISSING.test(String(raw).trim());
+// Cells that mean "no value" in exported numbers and dates (pandas, R,
+// spreadsheets). In a text column they are real categories ("none" as an
+// augmentation, a model called "None"), so there only a blank cell is empty.
+const PLACEHOLDER = /^(?:na|n\/a|nan|null|none|-|—|–)$/i;
+export const isBlank = (raw) => raw == null || String(raw).trim() === "";
+export const isMissing = (raw) => isBlank(raw) || PLACEHOLDER.test(String(raw).trim());
 
 // 1,234 · -0.5 · +3 · 12% · 1e-3 · −2 (Unicode minus) · .5 — one match gives
 // the value, the decimals as written and the percent sign.
@@ -140,7 +143,11 @@ export function makeColumn(name, index, values, forced) {
   }
   if (!type || type === "text") {
     type = "text";
-    for (let i = 0; i < n; i++) keys[i] = isMissing(values[i]) ? null : String(values[i]).trim();
+    empty = 0;
+    for (let i = 0; i < n; i++) {
+      keys[i] = isBlank(values[i]) ? null : String(values[i]).trim();
+      if (keys[i] === null) empty++;
+    }
   }
   return {
     name, index, type, keys, empty,
