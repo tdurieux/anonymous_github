@@ -59,14 +59,16 @@ function defaultMaskCandidateRegex(value: string): RegExp {
 // generic 404. Without this, a corrupt cache, a 5xx from the streamer, an
 // LFS pointer issue, and a missing file all surface to the user as the
 // same `file_not_found` — which makes incidents impossible to triage.
+// The request's handleError logs the result once. When the streamer answered,
+// it already logged its side under the same requestId.
 function streamerErrorToAnonymous(
-  err: Error & { response?: { statusCode?: number; body?: unknown } },
-  context: { repoId: string; filePath: string }
+  err: Error & { response?: { statusCode?: number; body?: unknown } }
 ): { error: AnonymousError; upstreamStatus?: number; upstreamBody?: string } {
   const upstreamStatus = err?.response?.statusCode;
   let errCode = "file_not_found";
   let httpStatus = 404;
   let upstreamBody: string | undefined;
+  let streamerCode = false;
 
   if (err?.response?.body != null) {
     try {
@@ -84,6 +86,7 @@ function streamerErrorToAnonymous(
         const parsed = JSON.parse(upstreamBody);
         if (parsed && typeof parsed.error === "string") {
           errCode = parsed.error;
+          streamerCode = true;
         }
       } catch {
         // body wasn't JSON — keep the default code
@@ -97,6 +100,12 @@ function streamerErrorToAnonymous(
     httpStatus = upstreamStatus >= 500 ? 502 : upstreamStatus;
     if (upstreamStatus >= 500 && errCode === "file_not_found") {
       errCode = "streamer_upstream_error";
+    } else if (!streamerCode) {
+      // The streamer's handleError always sends a code. An uncoded 4xx came
+      // from something in front of it (body-size limit, ingress, wrong
+      // entrypoint), which is a fault, not a missing file.
+      errCode = "streamer_unexpected_response";
+      httpStatus = 502;
     }
   } else if (errCode === "file_not_found") {
     // No HTTP response at all (connection refused, timeout, DNS) — that's
@@ -105,27 +114,14 @@ function streamerErrorToAnonymous(
     httpStatus = 502;
   }
 
-  logger.warn("streamer fetch failed", {
-    code: errCode,
+  const error = new AnonymousError(errCode, {
     httpStatus,
-    repoId: context.repoId,
-    filePath: context.filePath,
-    upstreamStatus,
-    upstreamBody: upstreamBody?.slice(0, 500),
-    url: config.STREAMER_ENTRYPOINT
-      ? join(config.STREAMER_ENTRYPOINT, "api")
-      : undefined,
-    err: serializeError(err),
+    cause: err,
   });
-
-  return {
-    error: new AnonymousError(errCode, {
-      httpStatus,
-      cause: err,
-    }),
-    upstreamStatus,
-    upstreamBody,
-  };
+  error.upstreamStatus = upstreamStatus;
+  // A coded body comes from the streamer's handleError, which logged it.
+  error.upstreamLogged = streamerCode && typeof upstreamStatus === "number";
+  return { error, upstreamStatus, upstreamBody };
 }
 
 /**
@@ -434,7 +430,7 @@ export default class AnonymizedFile {
       },
     }));
     content.on("error", err => {
-      const { error } = streamerErrorToAnonymous(err, { repoId: this.repository.repoId, filePath: this.anonymizedPath });
+      const { error } = streamerErrorToAnonymous(err);
       void notifyOwnerAccessProblem(this.repository.owner.id, error, { kind: "repository", id: String(this.repository.model._id) });
     });
     return content;
@@ -493,7 +489,7 @@ export default class AnonymizedFile {
               headersDone(true);
               const { error } = streamerErrorToAnonymous(err as Error & {
                 response?: { statusCode?: number; body?: unknown };
-              }, { repoId: this.repository.repoId, filePath: this.anonymizedPath });
+              });
               void notifyOwnerAccessProblem(this.repository.owner.id, error, { kind: "repository", id: String(this.repository.model._id) });
               error.value = this;
               throw error;
@@ -540,10 +536,6 @@ export default class AnonymizedFile {
               const { error } = streamerErrorToAnonymous(
                 err as Error & {
                   response?: { statusCode?: number; body?: unknown };
-                },
-                {
-                  repoId: this.repository.repoId,
-                  filePath: this.anonymizedPath,
                 }
               );
               void notifyOwnerAccessProblem(this.repository.owner.id, error, { kind: "repository", id: String(this.repository.model._id) });

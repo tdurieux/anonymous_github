@@ -1,6 +1,4 @@
-import { repositoryPickerPage } from "../../core/github-repository-picker";
-import { appUserToken } from "../../core/github-app";
-import { getCredentialToken } from "../../core/credentials";
+import { pickerConnection, repositoryListPage } from "../../core/user-repository-list";
 import AnonymousError from "../../core/AnonymousError";
 import { BillingQuota, BillingDraft } from "../../core/billing/models";
 import { cancelAccountBilling } from "../../core/billing/stripe";
@@ -383,11 +381,12 @@ router.get("/repository_picker", async (req, res) => {
       res.status(400).json({ error: "Invalid repository search" });
       return;
     }
-    const token = connection === "github-app" ? await appUserToken(user.id)
-      : connection === "oauth" ? await getCredentialToken(user.id) : await user.getAccessToken();
-    if (!token) { res.status(401).json({ error: "GitHub connection required" }); return; }
+    // Served from the stored list; GitHub is only asked when it is empty,
+    // forced, or stale after an installation change.
+    const list = await pickerConnection(user.id, connection);
+    if (!list) { res.status(401).json({ error: "GitHub connection required" }); return; }
     res.set("Cache-Control", "no-store");
-    res.json(await repositoryPickerPage(token, cursor, query));
+    res.json(await repositoryListPage(user.id, list, { cursor, query, force: req.query.force === "1" }));
   } catch (error) { handleError(error, res, req); }
 });
 

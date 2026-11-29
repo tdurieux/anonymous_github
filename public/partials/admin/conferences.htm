@@ -55,7 +55,7 @@
     </div>
   </form>
 
-  <div class="paper-table paper-table-conferences w-100" role="table" aria-label="Conferences">
+  <div class="paper-table paper-table-conferences w-100" role="table" aria-label="Conferences" :aria-busy="listLoading ? 'true' : 'false'" :class="{ 'is-refreshing': listLoading &amp;&amp; listLoaded }">
     <div class="paper-table-head" role="row" v-if="total !== 0">
       <div role="columnheader"><button type="button" class="sortable" :class="{active: query?.sort == &#x27;name&#x27;}" @click="sortBy(&#x27;name&#x27;)">Conference <svg class="ui-icon sort-direction" aria-hidden="true" v-if="sortIcon(&#x27;name&#x27;)" :class="{ascending: sortIcon(&#x27;name&#x27;) === 'fa-arrow-up'}"><use href="#project-icon-arrow"></use></svg></button></div>
       <div role="columnheader"><button type="button" class="sortable" :class="{active: query?.sort == &#x27;status&#x27;}" @click="sortBy(&#x27;status&#x27;)">Status <svg class="ui-icon sort-direction" aria-hidden="true" v-if="sortIcon(&#x27;status&#x27;)" :class="{ascending: sortIcon(&#x27;status&#x27;) === 'fa-arrow-up'}"><use href="#project-icon-arrow"></use></svg></button></div>
@@ -96,7 +96,9 @@
         </div>
       </div>
     </div>
-    <div class="paper-table-empty" v-if="filteredConferences?.length == 0">
+    <!-- Placeholder rows until the first page arrives, and while a reload has none of the new rows yet -->
+    <template v-for="i in [1, 2, 3, 4]" :key="'skeleton-' + i"><div class="paper-table-row paper-table-skeleton" role="row" aria-hidden="true" v-if="!listLoaded || (listLoading &amp;&amp; filteredConferences?.length == 0)"><div class="cell-anon" role="cell"><div class="anon-text"><span class="skeleton skeleton-line" style="width: 42%"></span><span class="skeleton skeleton-line skeleton-line-sm" style="width: 64%"></span></div></div><div role="cell"><span class="skeleton skeleton-line" style="width: 56%"></span></div><div role="cell"><span class="skeleton skeleton-line" style="width: 56%"></span></div><div role="cell"><span class="skeleton skeleton-line" style="width: 56%"></span></div><div role="cell"></div></div></template>
+    <div class="paper-table-empty" v-if="listLoaded &amp;&amp; !listLoading &amp;&amp; filteredConferences?.length == 0">
       <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-inbox"></use></svg>
       <span>{{ total ? 'No conferences match the current filters.' : 'No conferences yet.' }}</span>
     </div>

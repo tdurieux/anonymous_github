@@ -29,6 +29,13 @@ function harness(date) {
   context.createListeners = () => (target, name, callback) => target.addEventListener(name, callback);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../public/script/billing.js"), "utf8").replaceAll("export function", "function"), context);
   context.createPageState = parent => Object.create(parent);
+  context.nextTick = fn => Promise.resolve().then(fn);
+  context.window.document = context.document;
+  // Modules the controllers import: outline helpers, the diff parser and the reviewer pages.
+  for (const name of ["outline.js", "formatters.js", "table-analysis.js", "review-pages.js"]) {
+    const moduleSource = fs.readFileSync(path.join(__dirname, "../public/script", name), "utf8");
+    vm.runInNewContext(moduleSource.replace(/^import .*;$/gm, "").replace(/export function/g, "function").replace(/export const/g, "var"), context);
+  }
   const viewerSource = fs.readFileSync(path.join(__dirname, "../public/script/file-viewer.js"), "utf8");
   vm.runInNewContext(viewerSource.replace(/^import .*;$/gm, "").replace(/export const/g, "var"), context);
   const names = [...source.matchAll(/export const (\w+)/g)].map(match => match[1]);
@@ -358,11 +365,11 @@ describe("frontend production regressions", function () {
     request.resolve({ data: { contents: ["title", "MASK", "MASK comment"] } }); await h.flush();
     expect(h.scope.anonymizePrContent("Alice")).to.equal("MASK");
   });
-  it("selects the diff tab after asynchronous PR loading", async function () {
+  it("selects the files tab after asynchronous PR loading when there is no conversation", async function () {
     const h = harness(); h.defs.pullRequestController(h.scope, h.http, {}, { pullRequestId: "pr" }, {});
     h.requests[0].resolve({ data: {} }); await h.flush();
     h.requests[1].resolve({ data: { diff: "patch" } }); await h.flush();
-    expect(h.scope.tabState.active).to.equal("diff");
+    expect(h.scope.tabState.active).to.equal("files");
     const template = fs.readFileSync(path.join(__dirname, "../public/partials/pullRequest.htm"), "utf8");
     expect(template).not.to.include('ng-init="tabState');
   });

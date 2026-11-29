@@ -70,8 +70,8 @@
     </div>
 
     <div class="conference-feedback" role="alert" v-if="error"><span>{{ error }}</span><button type="button" class="btn btn-outline-ink" @click="loadConferences()">Retry</button></div>
-    <div class="conference-feedback" role="status" v-if="loading">Loading conferences…</div>
-    <div class="paper-table paper-table-conferences w-100" role="table" aria-label="Conferences">
+    <p class="sr-only" role="status" v-if="loading">Loading conferences…</p>
+    <div class="paper-table paper-table-conferences w-100" role="table" aria-label="Conferences" :aria-busy="loading ? 'true' : 'false'">
       <div class="paper-table-head" role="row">
         <div role="columnheader">Conference</div>
         <div role="columnheader">Status</div>
@@ -79,6 +79,13 @@
         <div role="columnheader">Review window</div>
         <div role="columnheader"><span class="sr-only">Actions</span></div>
       </div>
+      <template v-for="(i, index) in [1, 2, 3]"><div class="paper-table-row paper-table-skeleton" role="row" aria-hidden="true" v-if="loading">
+        <div class="cell-anon" role="cell"><div class="anon-text"><span class="skeleton skeleton-line" style="width: 46%"></span><span class="skeleton skeleton-line skeleton-line-sm" style="width: 30%"></span></div></div>
+        <div role="cell"><span class="skeleton skeleton-line" style="width: 56%"></span></div>
+        <div class="num" role="cell"><span class="skeleton skeleton-line" style="width: 32%; margin-left: auto"></span></div>
+        <div role="cell"><span class="skeleton skeleton-line" style="width: 72%"></span></div>
+        <div role="cell"></div>
+      </div></template>
       <div class="paper-table-row row-clickable" role="row" v-for="(conference, index) in filteredConferences" :key="conference?.conferenceID" :class="{&#x27;repo-inactive&#x27;: conference?.status == &#x27;expired&#x27; || conference?.status == &#x27;removed&#x27;}">
         <div class="cell-anon" role="cell">
           <svg class="ui-icon record-type-icon" role="img" aria-label="Conference"><use href="#project-icon-conference"></use></svg>

@@ -449,13 +449,16 @@ describe("Vue 3 UI", function () {
       },
     });
     const picker = () => ui.window.document.querySelector(".repo-picker");
-    const button = text => [...picker().querySelectorAll("button")].find(b => b.textContent.trim() === text);
+    const button = label => picker().querySelector(`button[aria-label="${label}"]`);
     expect(picker().textContent).to.include("repo-0");
-    expect(button("Previous").disabled).to.equal(true);
-    button("Next").click();
+    // Page 1 has no Previous button; the pager is the footer's compact icon pair.
+    expect(button("Previous page")).to.equal(null);
+    expect(picker().querySelector(".repo-picker-foot .repo-picker-pagination")).to.not.equal(null);
+    button("Next page").click();
     await delay(30);
     expect(picker().textContent).to.include("repo-20");
-    button("Previous").click();
+    expect(button("Previous page").disabled).to.equal(false);
+    button("Previous page").click();
     await delay(30);
     expect(picker().textContent).to.include("repo-0");
     await ui.input(".repo-picker-filter", "needle");
@@ -1099,9 +1102,12 @@ describe("Vue 3 UI", function () {
     state.sourceUrl = "https://github.com/owner/repo";
     await state.urlSelected(); await delay(60);
     expect(doc.querySelector('.repository-task')).to.equal(null);
-    for (const selector of ['#sourceUrl', '#terms', '#image', '#conference', '#expirationDate']) {
+    for (const selector of ['#sourceUrl', '#terms', '#image', '#conference']) {
       expect(doc.querySelector(selector).closest('details')).to.equal(null);
     }
+    // Under the free plan's limit the expiry reads as text; the exact date is one click away.
+    expect(doc.querySelector('.expiry-meta').textContent).to.include("Maximum on your plan");
+    expect(doc.querySelector('#expirationDate').closest('.hosting-date').style.display).to.equal("none");
     state.terms = "Private Author";
     await delay(450);
     expect(doc.querySelector('.reviewer-preview .file-content, .anonymize-preview-body').textContent).to.include("MASKED");
@@ -1109,7 +1115,7 @@ describe("Vue 3 UI", function () {
     state.options.expirationMode = "never"; await delay(20);
     expect(doc.querySelector('.hosting-options').textContent).to.include("20 repositories");
     expect(doc.querySelector('.anonymize-submit-bar').textContent).to.include("Continue to checkout");
-    // The caption also has a "Files" toggle (.rp-open) for the preview's tree; target Expand preview.
+    // Expand preview is the caption's only window control.
     doc.querySelector('.reviewer-preview .rp-open.is-toggle').click(); await delay(10);
     expect(doc.querySelector('.anonymize-page').classList.contains('preview-expanded')).to.equal(true);
     doc.querySelector('.reviewer-preview .rp-open.is-toggle').click(); await delay(10);
@@ -2976,5 +2982,470 @@ describe("Vue 3 UI", function () {
       expect(event.defaultPrevented, href).to.equal(false);
     }
     expect(ui.app.router.currentRoute.value.path).to.equal("/");
+  });
+
+  it("renders the pull request header, threaded conversation, commits and collapsible files", async function () {
+    const diff = "diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1,2 +1,3 @@\n one\n+two by XXXX-1\n three\n"
+      + "diff --git a/old.sh b/old.sh\ndeleted file mode 100644\n--- a/old.sh\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n";
+    ui = await browser("/pr/pr-1/", {
+      "/api/pr/pr-1/options": { url: null },
+      "/api/pr/pr-1/content": {
+        state: "open", title: "Fix XXXX-1 harness", author: "XXXX-2", baseRef: "main", headRef: "XXXX-2/fix", diff,
+        comments: [{ author: "XXXX-3", body: "Looks good", creationDate: "2026-03-03" }],
+        reviewComments: [{ path: "src/a.py", line: 2, comments: [{ author: "XXXX-3", body: "Why?", creationDate: "2026-03-02" }, { author: "XXXX-2", body: "Because", creationDate: "2026-03-04" }] }],
+        commits: [{ message: "First", author: "XXXX-2", date: "2026-03-01" }],
+      },
+    });
+    await delay(60);
+    const doc = ui.window.document;
+    expect(doc.querySelector(".pr-title").textContent.replace(/\s+/g, " ").trim()).to.equal("Fix 1 harness");
+    expect(doc.querySelectorAll(".pr-title .redact-slot")).to.have.length(1);
+    // A fully redacted author is one unit: its slot, without a stray "@".
+    const author = doc.querySelector(".pr-summary .pr-author");
+    expect(author.classList.contains("is-redacted")).to.equal(true);
+    expect(author.textContent.trim()).to.equal("2");
+    expect(doc.querySelector(".pr-state").textContent.trim()).to.equal("Open");
+    expect(doc.querySelector(".pr-summary").textContent.replace(/\s+/g, " ")).to.include("wants to merge 1 commit into main from 2/fix");
+    const tabs = [...doc.querySelectorAll(".pr-tabs [role=tab]")].map((t) => t.textContent.replace(/\s+/g, " ").trim());
+    expect(tabs).to.deep.equal(["Conversation2", "Commits1", "Files changed2"]);
+    expect(doc.querySelector(".pr-tabs [aria-selected=true]").id).to.equal("pr-conversation-tab");
+    expect(doc.querySelectorAll(".pr-timeline-item")).to.have.length(3);
+    expect(doc.querySelectorAll(".pr-timeline-item.is-review .pr-thread-comment.is-reply")).to.have.length(1);
+    doc.querySelector("#pr-commits-tab").click(); await delay(20);
+    expect(doc.querySelector(".pr-commit-headline").textContent).to.equal("First");
+    doc.querySelector("#pr-files-tab").click(); await delay(20);
+    const blocks = doc.querySelectorAll(".diff-file-block");
+    expect(blocks).to.have.length(2);
+    expect(doc.querySelectorAll(".pr-file-toc .toc-diff-file")).to.have.length(2);
+    expect(blocks[0].querySelector(".diff-file-stat").textContent).to.include("+1");
+    expect(blocks[0].querySelectorAll(".diff-thread-row")).to.have.length(1);
+    expect(blocks[0].querySelector(".diff-row-add .redact-slot")).to.not.equal(null);
+    // The thread sits in the code column; its comments share one container.
+    const threadRow = blocks[0].querySelector(".diff-thread-row");
+    expect(threadRow.querySelector(".diff-thread-gutter").getAttribute("colspan")).to.equal("3");
+    expect(threadRow.querySelectorAll(".diff-thread-cell > .pr-thread > .pr-thread-comment")).to.have.length(2);
+    expect(threadRow.querySelectorAll(".pr-thread .pr-thread")).to.have.length(0);
+    expect(blocks[1].querySelector(".diff-file-status").textContent).to.equal("deleted");
+    blocks[0].querySelector(".diff-file-toggle").click(); await delay(20);
+    expect(blocks[0].querySelector(".diff-file-body")).to.equal(null);
+    expect(blocks[0].querySelector(".diff-file-toggle").getAttribute("aria-expanded")).to.equal("false");
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("outlines a gist's files on the files tab", async function () {
+    ui = await browser("/gist/g-1/", {
+      "/api/gist/g-1/options": { url: null },
+      "/api/gist/g-1/content": { description: "Notes", files: [
+        { filename: "a-XXXX-1.py", language: "Python", content: "x = 1\ny = 2\n" },
+        { filename: "b.json", language: "JSON", content: "{}\n" },
+      ] },
+    });
+    await delay(60);
+    const doc = ui.window.document;
+    const items = [...doc.querySelectorAll(".page-toc .toc-file")];
+    expect(items.map((a) => a.getAttribute("href"))).to.deep.equal(["#file-1", "#file-2"]);
+    expect(items[0].querySelector(".toc-file-meta").textContent).to.equal("Python · 2 lines");
+    expect(items[0].querySelector(".redact-slot")).to.not.equal(null);
+    expect(items[0].classList.contains("is-active")).to.equal(true);
+    expect(doc.querySelectorAll(".gist-file-card")).to.have.length(2);
+    expect(doc.getElementById("file-2")).to.not.equal(null);
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("outlines Markdown h1-h3 with redaction slots and hides short outlines", async function () {
+    const doc = "# Guide\n\nIntro.\n\n## Setup\n\nText.\n\n### Data\n\nText.\n\n## Results from XXXX-2\n\nText.\n";
+    ui = await browser("/r/test/GUIDE.md", {
+      "/api/repo/test/files/": [{ name: "GUIDE.md", path: "", sha: "1", size: 80 }, { name: "SHORT.md", path: "", sha: "2", size: 20 }],
+      "/api/repo/test/file/GUIDE.md": doc,
+      "/api/repo/test/file/SHORT.md": "# Short\n\n## Only\n",
+    });
+    await delay(150);
+    const document = ui.window.document;
+    const rail = [...document.querySelectorAll(".readme-toc .toc-rail a")];
+    expect(rail.map((a) => a.textContent.trim())).to.deep.equal(["Guide", "Setup", "Data", "Results from 2"]);
+    expect(rail.map((a) => a.className.match(/lvl-\d/)[0])).to.deep.equal(["lvl-2", "lvl-2", "lvl-3", "lvl-2"]);
+    expect(rail[3].querySelector(".redact-slot")).to.not.equal(null);
+    expect(rail[1].getAttribute("href")).to.equal("#" + document.querySelector(".markdown-body h2").id);
+    expect(document.querySelectorAll(".tb-toc-menu, .tb-toc-m")).to.have.length(1);
+    await ui.go("/r/test/SHORT.md");
+    await delay(150);
+    expect(document.querySelector(".readme-toc")).to.equal(null);
+    expect(document.querySelector(".tb-toc-m")).to.equal(null);
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("renders each gist format with the explorer's viewers and toggles a file's source", async function () {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const files = [
+      { filename: "README.md", language: "Markdown", content: "# Notes by XXXX-1\n\nText.\n" },
+      { filename: "data.csv", content: "name,score\nXXXX-2,3\nb,4\n" },
+      { filename: "run.ipynb", content: JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [{ cell_type: "markdown", metadata: {}, source: ["# Cell"] }] }) },
+      { filename: "plot.svg", content: "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>" },
+      { filename: "train.py", language: "Python", content: "print(1)\n" },
+      { filename: "fig.png", encoding: "base64", size: 70, content: png },
+      // The API never sends bytes for binaries other than images.
+      { filename: "talk.mp4", encoding: "base64", size: 4 },
+      { filename: "beep.wav", encoding: "base64", size: 4 },
+      { filename: "model.bin", encoding: "base64", size: 4 },
+      { filename: "big.parquet", encoding: "base64", size: 400000000, tooLarge: true },
+      { filename: "photo.jpg", encoding: "base64", size: 10, hidden: true },
+      { filename: "empty.txt", content: "" },
+    ];
+    let blobs = 0;
+    ui = await browser("/gist/g-2/", { "/api/gist/g-2/options": { url: null }, "/api/gist/g-2/content": { description: "Formats", files } });
+    ui.window.URL.createObjectURL = () => "blob:http://localhost/" + (++blobs);
+    ui.window.URL.revokeObjectURL = () => {};
+    const copied = [];
+    Object.defineProperty(ui.window.navigator, "clipboard", { value: { writeText: async (text) => copied.push(text) }, configurable: true });
+    await ui.go("/faq"); await ui.go("/gist/g-2/");
+    await delay(150);
+    const doc = ui.window.document;
+    const body = (i) => doc.querySelectorAll(".gist-file-card")[i].querySelector(".gist-file-body");
+    expect(body(0).querySelector("markdown.markdown-body h1")).to.not.equal(null);
+    expect(body(1).querySelectorAll(".csv-table tbody tr")).to.have.length(2);
+    expect(body(1).querySelector(".csv-table tbody .redact-slot")).to.not.equal(null);
+    expect(body(2).querySelector("notebook")).to.not.equal(null);
+    expect(body(3).querySelector("img.image-content").getAttribute("src")).to.match(/^blob:/);
+    expect(body(4).querySelector("pre code")).to.not.equal(null);
+    expect(body(5).querySelector("img.image-content")).to.not.equal(null);
+    for (const i of [6, 7, 8]) {
+      expect(body(i).querySelector(".file-state-title").textContent).to.equal("This file isn't shared");
+      expect(body(i).querySelector("a[download]")).to.equal(null);
+      expect(doc.querySelectorAll(".gist-file-card")[i].querySelector(".gist-file-actions")).to.equal(null);
+    }
+    expect(body(9).querySelector(".file-state-title").textContent).to.equal("This file is too large to preview");
+    expect(body(10).querySelector(".file-state-title").textContent).to.equal("Image not shown");
+    expect(body(11).querySelector(".file-state-title").textContent).to.equal("This file is empty");
+    // Preview/Source only where the two differ; Raw and copy on every readable file.
+    const toggles = [...doc.querySelectorAll(".gist-file-card")].map((card) => !!card.querySelector(".gist-view-toggle"));
+    expect(toggles).to.deep.equal([true, true, true, true, false, false, false, false, false, false, false, false]);
+    const card = doc.querySelectorAll(".gist-file-card")[0];
+    expect(card.querySelector(".gist-file-actions a[target=_blank]").getAttribute("href")).to.match(/^blob:/);
+    card.querySelector(".gist-file-actions button").click(); await delay(20);
+    expect(copied).to.deep.equal([files[0].content]);
+    const [preview, source] = card.querySelectorAll(".gist-view-toggle .seg-chip");
+    source.click(); await delay(60);
+    expect(source.getAttribute("aria-checked")).to.equal("true");
+    expect(body(0).querySelector("markdown")).to.equal(null);
+    expect(body(0).querySelector("pre code").textContent).to.equal(files[0].content);
+    expect(doc.querySelector(".page-toc .toc-heading")).to.equal(null);
+    preview.click(); await delay(60);
+    expect(body(0).querySelector("markdown h1")).to.not.equal(null);
+    // CSV: Table, Chart and Source.
+    const csvChips = () => doc.querySelectorAll(".gist-file-card")[1].querySelectorAll(".gist-view-toggle .seg-chip");
+    expect([...csvChips()].map((c) => c.textContent)).to.deep.equal(["Table", "Chart", "Source"]);
+    csvChips()[1].click(); await delay(40);
+    expect(body(1).querySelector(".dt-chart")).to.not.equal(null);
+    expect(body(1).querySelector(".csv-table")).to.equal(null);
+    csvChips()[2].click(); await delay(40);
+    expect(body(1).querySelector(".csv-table")).to.equal(null);
+    expect(body(1).querySelector("pre code").textContent).to.equal(files[1].content);
+    expect(ui.errors).to.deep.equal([]);
+  });
+  describe("table analysis", function () {
+    const CSV = "model,seed,accuracy\nBaseline,1,71.0\nBaseline,2,71.4\nOurs,1,78.7\nOurs,2,79.1\nXXXX-2,1,\n";
+    const open = async (hash = "") => {
+      const page = await browser("/r/test/results.csv" + hash, {
+        "/api/repo/test/files/": [{ name: "results.csv", path: "", sha: "1", size: CSV.length }],
+        "/api/repo/test/file/results.csv": CSV,
+      });
+      await delay(120);
+      return page;
+    };
+    const cells = (doc, col) => [...doc.querySelectorAll(".dt-table tbody tr")].map((tr) => tr.cells[col].textContent);
+    const sortButton = (doc, name) => [...doc.querySelectorAll(".dt-sort")].find((b) => b.textContent.trim() === name);
+
+    it("sorts by a header, shows the summary row and keeps redaction slots", async function () {
+      ui = await open();
+      const doc = ui.window.document;
+      expect(cells(doc, 1)).to.deep.equal(["Baseline", "Baseline", "Ours", "Ours", "2"]);
+      expect(doc.querySelector(".dt-table tbody .redact-slot").textContent).to.equal("2");
+      // Σ, distinct count for text, nothing for the seed (an identifier), "Avg ▾ value" per measure.
+      const cellsOf = () => [...doc.querySelectorAll(".dt-summary td")];
+      expect(cellsOf()[0].textContent.trim()).to.match(/^Σ/);
+      expect(cellsOf()[1].textContent.trim()).to.equal("3 distinct");
+      expect(cellsOf()[2].textContent.trim()).to.equal("");
+      expect(doc.querySelectorAll(".dt-summary select")).to.have.length(1);
+      expect(doc.querySelector(".dt-sum-fn-label").textContent).to.equal("Avg");
+      const foot = () => [...doc.querySelectorAll(".dt-sum-value")].map((b) => b.textContent);
+      expect(foot()).to.deep.equal(["75.1"]);
+      sortButton(doc, "accuracy").click(); await delay(30);
+      expect(cells(doc, 3)).to.deep.equal(["71.0", "71.4", "78.7", "79.1", ""]);
+      sortButton(doc, "accuracy").click(); await delay(30);
+      expect(cells(doc, 3)).to.deep.equal(["79.1", "78.7", "71.4", "71.0", ""]);
+      expect(doc.querySelector("th[aria-sort=descending]").textContent).to.contain("accuracy");
+      sortButton(doc, "accuracy").click(); await delay(30);
+      expect(cells(doc, 3)).to.deep.equal(["71.0", "71.4", "78.7", "79.1", ""]);
+      expect(doc.querySelector("th[aria-sort=ascending], th[aria-sort=descending]")).to.equal(null);
+      const select = doc.querySelector(".dt-summary select");
+      select.value = "max"; select.dispatchEvent(new ui.window.Event("change")); await delay(30);
+      expect(foot()).to.deep.equal(["79.1"]);
+      expect(doc.querySelector(".dt-sum-fn-label").textContent).to.equal("Max");
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("filters rows, groups them and stores the view in the link", async function () {
+      ui = await open();
+      const doc = ui.window.document;
+      await ui.input(".dt-search-input", "ours");
+      expect(cells(doc, 1)).to.deep.equal(["Ours", "Ours"]);
+      expect(doc.querySelector(".dt-count").textContent).to.equal("2 of 5 rows");
+      expect([...doc.querySelectorAll(".dt-sum-value")].at(-1).textContent).to.equal("78.9");
+      await ui.input(".dt-search-input", "");
+      const group = doc.querySelector(".dt-tools .dt-select select");
+      group.value = "model"; group.dispatchEvent(new ui.window.Event("change")); await delay(30);
+      expect(cells(doc, 0)).to.deep.equal(["Baseline", "Ours", "2"]);
+      expect(doc.querySelector(".dt-table tbody tr:last-child .redact-slot")).to.not.equal(null);
+      expect(cells(doc, 2)).to.deep.equal(["71.2", "78.9", "—"]);
+      expect(doc.querySelector(".dt-count").textContent).to.equal("3 groups · 5 rows");
+      await delay(300);
+      expect(ui.window.location.hash).to.equal("#table:group=model");
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("opens a shared link on the grouped chart, with a tooltip on hover", async function () {
+      ui = await open("#table:view=chart&group=model");
+      const doc = ui.window.document;
+      expect(doc.querySelector(".csv-toggle .seg-chip.active").textContent).to.equal("Chart");
+      // jsdom has no layout: give the chart a width.
+      Object.defineProperty(ui.window.HTMLElement.prototype, "clientWidth", { configurable: true, get() { return this.classList.contains("dt-chart") ? 600 : 0; } });
+      doc.querySelector(".csv-toggle .seg-chip").click(); await delay(30);
+      doc.querySelectorAll(".csv-toggle .seg-chip")[1].click(); await delay(60);
+      const svg = doc.querySelector(".dt-svg");
+      expect(svg.getAttribute("aria-label")).to.equal("Bar chart of accuracy by model");
+      expect([...doc.querySelectorAll(".dt-cat")].map((t) => t.textContent)).to.deep.equal(["Baseline", "Ours", "XXXX-2"]);
+      svg.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); await delay(30);
+      expect(doc.querySelector(".dt-tip b").textContent).to.equal("71.2");
+      expect(doc.querySelector(".dt-tip-title").textContent).to.equal("Baseline");
+      delete ui.window.HTMLElement.prototype.clientWidth;
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("copies the current view as Markdown", async function () {
+      ui = await open("#table:group=model&sort=accuracy:desc");
+      const copied = [];
+      Object.defineProperty(ui.window.navigator, "clipboard", { value: { writeText: async (text) => copied.push(text) }, configurable: true });
+      const doc = ui.window.document;
+      doc.querySelector(".dt-copy-btn").click(); await delay(20);
+      [...doc.querySelectorAll(".dt-copy-menu button")].find((b) => /Markdown/.test(b.textContent)).click(); await delay(30);
+      expect(copied[0].split("\n").slice(0, 4)).to.deep.equal(["| model | Rows | accuracy |", "| --- | ---: | ---: |", "| Ours | 2 | 78.9 |", "| Baseline | 2 | 71.2 |"]);
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("sorts a Markdown table, adds a summary row and opens it as a table", async function () {
+      const md = "# Results\n\n| Model | Accuracy |\n| --- | ---: |\n| Baseline | 71.2 |\n| XXXX-3 | 77.5 |\n| Ours | 78.9 |\n";
+      ui = await browser("/r/test/README.md", {
+        "/api/repo/test/files/": [{ name: "README.md", path: "", sha: "1", size: md.length }],
+        "/api/repo/test/file/README.md": md,
+      });
+      await delay(200);
+      const doc = ui.window.document;
+      const table = doc.querySelector(".markdown-body table");
+      expect(table.closest(".md-table")).to.not.equal(null);
+      const firstCol = () => [...table.querySelectorAll("tbody tr")].map((tr) => tr.cells[0].textContent.trim());
+      table.querySelectorAll("th")[1].click(); table.querySelectorAll("th")[1].click(); await delay(20);
+      expect(firstCol()).to.deep.equal(["Ours", "3", "Baseline"]);
+      expect(table.querySelector("tbody .redact-chip, tbody .redact-slot")).to.not.equal(null);
+      doc.querySelector(".md-sigma").click(); await delay(20);
+      expect(table.querySelector("tfoot td").textContent).to.match(/^Σ/);
+      expect(table.querySelector("tfoot .dt-sum-fn-label").textContent).to.equal("Avg");
+      expect(table.querySelector("tfoot .dt-sum-value").textContent).to.equal("75.9");
+      doc.querySelector(".md-open").click(); await delay(60);
+      const dialog = doc.querySelector(".dt-dialog");
+      expect(dialog.querySelector(".dt-dialog-title").textContent).to.equal("Table · Results");
+      expect([...dialog.querySelectorAll(".dt-table tbody tr")].map((tr) => tr.cells[1].textContent)).to.deep.equal(["Baseline", "3", "Ours"]);
+      dialog.querySelector(".dt-dialog-close").click(); await delay(20);
+      expect(doc.querySelector(".dt-dialog")).to.equal(null);
+      expect(ui.errors).to.deep.equal([]);
+    });
+  });
+
+  describe("workspace polish (r19)", () => {
+    it("keeps the dashboard tabs and counts rendered while a tab reloads", async () => {
+      const item = (repoId, status) => ({ _type: "repo", repoId, status, source: { fullName: "owner/" + repoId }, options: {} });
+      let release;
+      ui = await browser("/dashboard", {
+        "/api/user": { username: "tester" },
+        "/api/user/dashboard": request => {
+          const removed = request.url.searchParams.get("statuses") === "removed";
+          const body = { items: removed ? [item("gone", "removed")] : [item("alpha", "ready"), item("broken", "error")],
+            total: 3, filtered: removed ? 1 : 2, attention: 1, cursor: null };
+          return removed ? new Promise(resolve => { release = () => resolve(body); }) : body;
+        },
+      });
+      const doc = ui.window.document;
+      await delay(50);
+      const tabs = () => [...doc.querySelectorAll(".dashboard-meta .dashboard-view-tabs button")].map(b => b.textContent.replace(/\s+/g, " ").trim());
+      expect(tabs()).to.deep.equal(["Current", "Needs attention 1", "Removed 1"]);
+      [...doc.querySelectorAll(".dashboard-view-tabs button")].find(b => /Removed/.test(b.textContent)).click();
+      await delay(250);
+      // The answer is pending: same tabs, the table busy, placeholders instead of a false empty state.
+      expect(tabs()).to.deep.equal(["Current", "Needs attention 1", "Removed 1"]);
+      const table = doc.querySelector(".paper-table-dashboard");
+      expect(table.getAttribute("aria-busy")).to.equal("true");
+      expect(table.classList.contains("is-refreshing")).to.equal(true);
+      expect(doc.querySelector(".paper-table-empty")).to.equal(null);
+      expect(doc.querySelectorAll(".paper-table-skeleton").length).to.be.greaterThan(0);
+      release(); await delay(30);
+      expect(table.classList.contains("is-refreshing")).to.equal(false);
+      expect(doc.querySelectorAll(".paper-table-skeleton")).to.have.length(0);
+      expect(doc.querySelector(".paper-table-row:not(.paper-table-skeleton):not(.paper-table-head)").textContent).to.include("gone");
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("holds the dashboard tab row with placeholders on the first load", async () => {
+      let release;
+      ui = await browser("/dashboard", {
+        "/api/user": { username: "tester" },
+        "/api/user/dashboard": () => new Promise(resolve => { release = () => resolve({ items: [], total: 0, filtered: 0, attention: 0, cursor: null }); }),
+      });
+      const doc = ui.window.document;
+      expect(doc.querySelector(".dashboard-meta.is-loading .dashboard-tab-skeleton")).to.not.equal(null);
+      expect(doc.querySelector(".paper-table-empty")).to.equal(null);
+      release(); await delay(30);
+      expect(doc.querySelector(".dashboard-meta.is-loading")).to.equal(null);
+      expect(doc.querySelector(".dashboard-meta .dashboard-count")).to.not.equal(null);
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("shows admin placeholder rows instead of an empty state until the list arrives", async () => {
+      let release;
+      ui = await browser("/admin/repositories", {
+        "/api/user": { username: "admin", isAdmin: true },
+        "/api/admin/repos": request => request.url.searchParams.get("limit") === "1"
+          ? { total: 1, results: [], statusCounts: [] }
+          : new Promise(resolve => { release = () => resolve({ total: 1, results: [{ repoId: "r1", status: "ready", source: { repositoryName: "owner/r1" }, options: {} }] }); }),
+      });
+      const doc = ui.window.document;
+      await delay(30);
+      expect(doc.querySelectorAll(".paper-table-repos .paper-table-skeleton").length).to.be.greaterThan(0);
+      expect(doc.querySelector(".paper-table-repos .paper-table-empty")).to.equal(null);
+      expect(doc.querySelector(".seg-filter")).to.not.equal(null);
+      release(); await delay(30);
+      expect(doc.querySelectorAll(".paper-table-repos .paper-table-skeleton")).to.have.length(0);
+      expect(doc.querySelector(".paper-table-repos").getAttribute("aria-busy")).to.equal("false");
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("gives a picker row a tooltip only when its name is cut short", async () => {
+      ui = await browser("/anonymize", {
+        "/api/user/repository_picker": { items: [{ id: 1, fullName: "org/short" }], nextCursor: null },
+      });
+      const name = ui.window.document.querySelector(".repo-picker-name");
+      expect(name.hasAttribute("title")).to.equal(false);
+      name.dispatchEvent(new ui.window.MouseEvent("mouseenter"));
+      expect(name.hasAttribute("title")).to.equal(false);
+      Object.defineProperty(name, "scrollWidth", { configurable: true, value: 400 });
+      Object.defineProperty(name, "clientWidth", { configurable: true, value: 200 });
+      name.dispatchEvent(new ui.window.MouseEvent("mouseenter"));
+      expect(name.getAttribute("title")).to.equal("org/short");
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("states the redaction status beside the preview title and leads to the Terms field", async () => {
+      ui = await browser("/anonymize", { ...repositorySource, "/api/user/default": { terms: [], options: {} },
+        "/api/anonymize-preview": request => {
+          const mask = text => (request.payload.options?.terms || []).includes("Private Author") ? text.replaceAll("Private Author", "XXXX-1") : text;
+          return request.payload.contents ? { contents: request.payload.contents.map(mask) } : { content: mask(String(request.payload.content)) };
+        } });
+      const doc = ui.window.document;
+      const state = doc.querySelector("#sourceUrl")._field.binding.state;
+      state.sourceUrl = "https://github.com/owner/repo";
+      await state.urlSelected(); await delay(450);
+      const caption = doc.querySelector(".reviewer-preview .rp-caption");
+      expect(caption.querySelector(".rp-title").textContent).to.equal("What reviewers will see");
+      expect([...caption.querySelectorAll("button")].some(b => b.textContent.trim() === "Files")).to.equal(false);
+      const chip = caption.querySelector(".rp-status-empty");
+      expect(chip.textContent.replace(/\s+/g, " ").trim()).to.equal("Nothing redacted yet: add terms");
+      state.mobilePane = "preview";
+      chip.click(); await delay(20);
+      expect(state.mobilePane).to.equal("settings");
+      expect(doc.activeElement.id).to.equal("terms");
+      state.terms = "Private Author"; await delay(450);
+      expect(caption.querySelector(".rp-status-empty")).to.equal(null);
+      expect(caption.querySelector(".rp-count").textContent.replace(/\s+/g, " ").trim()).to.equal("1 redacted");
+      state.terms = "Nobody"; await delay(450);
+      expect(caption.querySelector(".rp-count").textContent).to.equal("No terms found in this file");
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("names the plan-limited date in the option and reveals the bounded input on Change date", async () => {
+      ui = await browser("/anonymize", { ...repositorySource, "/api/billing/": { ...taskBilling, freeExpirationMonths: 5 },
+        "/api/user/quota": { repository: { used: 1, total: 5 } } });
+      const doc = ui.window.document;
+      const state = doc.querySelector("#sourceUrl")._field.binding.state;
+      state.sourceUrl = "https://github.com/owner/repo";
+      await state.urlSelected(); await delay(60);
+      const option = doc.querySelector(".expiration-choice span");
+      expect(option.textContent).to.match(/^Expire on [A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+      const meta = () => doc.querySelector(".expiry-meta").textContent.replace(/\s+/g, " ").trim();
+      expect(meta()).to.equal("In 5 months · Maximum on your plan");
+      expect(doc.querySelector(".expiration-choice-row .expiry-change").textContent).to.equal("Change date");
+      expect(doc.querySelector(".dated-options").textContent).not.to.match(/Expires|Then|Advanced/);
+      expect(doc.querySelector(".hosting-property label").textContent).to.equal("After expiry");
+      const row = doc.querySelector("#expirationDate").closest(".hosting-date");
+      expect(row.style.display).to.equal("none");
+      doc.querySelector(".expiry-change").click(); await delay(20);
+      expect(row.style.display).to.equal("");
+      expect(doc.activeElement.id).to.equal("expirationDate");
+      expect(doc.querySelector(".expiry-change")).to.equal(null);
+      const input = doc.querySelector("#expirationDate");
+      expect(input.getAttribute("max")).to.equal(state.maxExpirationDate);
+      expect(input.getAttribute("min")).to.equal(state.minExpirationDate);
+      // An earlier pick is still named, without the "maximum" reason.
+      const earlier = new Date(); earlier.setMonth(earlier.getMonth() + 2);
+      state.options.expirationDate = new ui.window.Date(earlier.getTime()); await delay(20);
+      expect(meta()).to.equal("In 2 months");
+      state.options.expirationMode = "never"; await delay(20);
+      expect(doc.querySelector(".dated-options")).to.equal(null);
+      expect(option.textContent).to.equal("Expire on a date");
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("reveals and focuses a hidden invalid date on submit", async () => {
+      ui = await browser("/anonymize", { ...repositorySource, "/api/billing/": { ...taskBilling, freeExpirationMonths: 5 },
+        "/api/user/quota": { repository: { used: 1, total: 5 } } });
+      const doc = ui.window.document;
+      const state = doc.querySelector("#sourceUrl")._field.binding.state;
+      state.sourceUrl = "https://github.com/owner/repo";
+      await state.urlSelected(); await delay(60);
+      const input = doc.querySelector("#expirationDate");
+      expect(input.closest(".hosting-date").style.display).to.equal("none");
+      input.setCustomValidity("out of range");
+      input.dispatchEvent(new ui.window.Event("reveal", { bubbles: true }));
+      await delay(20);
+      expect(state.expiryPickerOpen).to.equal(true);
+      expect(input.closest(".hosting-date").style.display).to.equal("");
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("keeps the plain date picker when no plan limit applies", async () => {
+      ui = await browser("/anonymize", repositorySource);
+      const doc = ui.window.document;
+      const state = doc.querySelector("#sourceUrl")._field.binding.state;
+      state.sourceUrl = "https://github.com/owner/repo";
+      await state.urlSelected(); await delay(60);
+      expect(doc.querySelector(".expiry-meta")).to.equal(null);
+      expect(doc.querySelector(".expiration-choice span").textContent).to.equal("Expire on a date");
+      expect(doc.querySelector("#expirationDate").closest(".hosting-date").style.display).to.equal("");
+      const echo = doc.querySelector(".hosting-date .date-echo").textContent;
+      expect(echo).not.to.match(/^Expires/);
+      expect(echo).to.match(/· in \d+ months?$/);
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("names the conference when its end date sets the expiry", async () => {
+      const end = new Date(); end.setMonth(end.getMonth() + 9);
+      ui = await browser("/anonymize", { ...repositorySource, "/api/billing/": { ...taskBilling, freeExpirationMonths: 5 },
+        "/api/user/quota": { repository: { used: 1, total: 5 } },
+        "/api/conferences/ICSE": { conferenceID: "ICSE", name: "ICSE 2027", startDate: new Date().toISOString(), endDate: end.toISOString(), options: {} } });
+      const doc = ui.window.document;
+      const state = doc.querySelector("#sourceUrl")._field.binding.state;
+      state.sourceUrl = "https://github.com/owner/repo";
+      await state.urlSelected(); await delay(60);
+      state.conference = "ICSE"; await delay(60);
+      expect(doc.querySelector(".expiry-meta").textContent).to.include("When ICSE 2027 ends");
+      expect(ui.errors).to.deep.equal([]);
+    });
   });
 });
