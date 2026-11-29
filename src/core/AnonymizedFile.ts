@@ -100,6 +100,12 @@ function streamerErrorToAnonymous(
     httpStatus = upstreamStatus >= 500 ? 502 : upstreamStatus;
     if (upstreamStatus >= 500 && errCode === "file_not_found") {
       errCode = "streamer_upstream_error";
+    } else if (!streamerCode) {
+      // The streamer's handleError always sends a code. An uncoded 4xx came
+      // from something in front of it (body-size limit, ingress, wrong
+      // entrypoint), which is a fault, not a missing file.
+      errCode = "streamer_unexpected_response";
+      httpStatus = 502;
     }
   } else if (errCode === "file_not_found") {
     // No HTTP response at all (connection refused, timeout, DNS) — that's
