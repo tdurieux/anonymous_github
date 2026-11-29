@@ -548,8 +548,12 @@ export default class AnonymizedFile {
               );
               void notifyOwnerAccessProblem(this.repository.owner.id, error, { kind: "repository", id: String(this.repository.model._id) });
               error.value = this;
+              // Only a response that was already streaming body bytes must be
+              // cut. handleError's own reply can be mid-write: express-session
+              // holds back its last byte until the session store touch ends.
+              const streaming = res.headersSent;
               handleError(error, res);
-              if (res.headersSent && !res.writableEnded) res.destroy();
+              if (streaming && !res.writableEnded) res.destroy();
           });
           resolve();
           return;

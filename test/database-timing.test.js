@@ -1,11 +1,11 @@
 const {expect}=require('chai');
-const {setTimeout}=require('node:timers');
 require('ts-node/register/transpile-only');
 const mongoose=require('mongoose');
 const {installDatabaseTiming}=require('../src/core/database-timing');
 const {monitorRequests,RequestMetrics}=require('../src/core/request-monitoring');
 const express=require('express');
 const http=require('node:http');
+const {setTimeout:delay}=require('node:timers/promises');
 describe('database execution timing',()=>{
  it('preserves query receiver, result and failure while measuring execution once',async()=>{
   const Model=mongoose.model("TimingFixture",new mongoose.Schema({}));
@@ -14,7 +14,7 @@ describe('database execution timing',()=>{
    installDatabaseTiming();const wrapped=mongoose.Query.prototype.exec;installDatabaseTiming();expect(mongoose.Query.prototype.exec).equal(wrapped);
    app.use(monitorRequests('api',new RequestMetrics(),{info:(_,row)=>logs.push(row),warn:(_,row)=>logs.push(row)}));
    app.get('/',async(_req,res)=>{
-    const query=Model.find();query._find=async function(){expect(this).equal(query);await new Promise(r=>setTimeout(r,20));return ['ok'];};
+    const query=Model.find();query._find=async function(){expect(this).equal(query);await delay(20);return ['ok'];};
     expect(await query.exec()).deep.equal(['ok']);
     const failed=Model.find();const error=new Error('PRIVATE query');failed._find=async()=>{throw error;};
     try{await failed.exec();throw Error('expected failure');}catch(e){expect(e).equal(error);}

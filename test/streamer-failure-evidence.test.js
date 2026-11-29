@@ -1,7 +1,7 @@
 const {expect}=require('chai');
-const {setTimeout}=require('node:timers');
 const express=require('express');
 const http=require('node:http');
+const {setTimeout}=require('node:timers');
 const {Readable}=require('node:stream');
 require('ts-node/register/transpile-only');
 const {monitorRequests,RequestMetrics}=require('../src/core/request-monitoring');

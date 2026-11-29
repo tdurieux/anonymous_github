@@ -41,8 +41,9 @@ router.post(
         res
       );
     } catch (error) {
+      const streaming = res.headersSent;
       handleError(error, res);
-      if (res.headersSent && !res.writableEnded) res.destroy();
+      if (streaming && !res.writableEnded) res.destroy();
     }
   }
 );
@@ -121,8 +122,9 @@ router.post("/", async (req: express.Request, res: express.Response) => {
       if (!content.closed && !content.destroyed) {
         content.destroy();
       }
+      const streaming = res.headersSent;
       handleError(error, res);
-      if (res.headersSent && !res.writableEnded) res.destroy();
+      if (streaming && !res.writableEnded) res.destroy();
       anonymizer.destroy();
     }
     content
