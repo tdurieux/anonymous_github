@@ -183,6 +183,25 @@ export function parseDiff(str) {
   finish();
   return files;
 }
+// CSV/TSV text as rows of cells (quoted fields, doubled quotes, CRLF).
+export const parseDelimited = (text, sep) => {
+  const rows = [];
+  let row = [], cell = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
+      else cell += ch;
+    } else if (ch === '"' && cell === "") quoted = true;
+    else if (ch === sep) { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += ch;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.length > 1 || r[0] !== "");
+};
 export const hangIndent = (text) => Math.min(((text || "").match(/^[ \t]*/)[0] || "").replace(/\t/g, "    ").length + 4, 24);
 export const diff = (function () {
       const esc = (s) =>

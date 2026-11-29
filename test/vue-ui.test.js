@@ -2993,7 +2993,11 @@ describe("Vue 3 UI", function () {
     await delay(60);
     const doc = ui.window.document;
     expect(doc.querySelector(".pr-title").textContent.replace(/\s+/g, " ").trim()).to.equal("Fix 1 harness");
-    expect(doc.querySelectorAll(".pr-title .redact-chip")).to.have.length(1);
+    expect(doc.querySelectorAll(".pr-title .redact-slot")).to.have.length(1);
+    // A fully redacted author is one unit: its slot, without a stray "@".
+    const author = doc.querySelector(".pr-summary .pr-author");
+    expect(author.classList.contains("is-redacted")).to.equal(true);
+    expect(author.textContent.trim()).to.equal("2");
     expect(doc.querySelector(".pr-state").textContent.trim()).to.equal("Open");
     expect(doc.querySelector(".pr-summary").textContent.replace(/\s+/g, " ")).to.include("wants to merge 1 commit into main from 2/fix");
     const tabs = [...doc.querySelectorAll(".pr-tabs [role=tab]")].map((t) => t.textContent.replace(/\s+/g, " ").trim());
@@ -3009,7 +3013,12 @@ describe("Vue 3 UI", function () {
     expect(doc.querySelectorAll(".pr-file-toc .toc-diff-file")).to.have.length(2);
     expect(blocks[0].querySelector(".diff-file-stat").textContent).to.include("+1");
     expect(blocks[0].querySelectorAll(".diff-thread-row")).to.have.length(1);
-    expect(blocks[0].querySelector(".diff-row-add .redact-chip")).to.not.equal(null);
+    expect(blocks[0].querySelector(".diff-row-add .redact-slot")).to.not.equal(null);
+    // The thread sits in the code column; its comments share one container.
+    const threadRow = blocks[0].querySelector(".diff-thread-row");
+    expect(threadRow.querySelector(".diff-thread-gutter").getAttribute("colspan")).to.equal("3");
+    expect(threadRow.querySelectorAll(".diff-thread-cell > .pr-thread > .pr-thread-comment")).to.have.length(2);
+    expect(threadRow.querySelectorAll(".pr-thread .pr-thread")).to.have.length(0);
     expect(blocks[1].querySelector(".diff-file-status").textContent).to.equal("deleted");
     blocks[0].querySelector(".diff-file-toggle").click(); await delay(20);
     expect(blocks[0].querySelector(".diff-file-body")).to.equal(null);
@@ -3030,7 +3039,7 @@ describe("Vue 3 UI", function () {
     const items = [...doc.querySelectorAll(".page-toc .toc-file")];
     expect(items.map((a) => a.getAttribute("href"))).to.deep.equal(["#file-1", "#file-2"]);
     expect(items[0].querySelector(".toc-file-meta").textContent).to.equal("Python · 2 lines");
-    expect(items[0].querySelector(".redact-chip")).to.not.equal(null);
+    expect(items[0].querySelector(".redact-slot")).to.not.equal(null);
     expect(items[0].classList.contains("is-active")).to.equal(true);
     expect(doc.querySelectorAll(".gist-file-card")).to.have.length(2);
     expect(doc.getElementById("file-2")).to.not.equal(null);
@@ -3049,13 +3058,74 @@ describe("Vue 3 UI", function () {
     const rail = [...document.querySelectorAll(".readme-toc .toc-rail a")];
     expect(rail.map((a) => a.textContent.trim())).to.deep.equal(["Guide", "Setup", "Data", "Results from 2"]);
     expect(rail.map((a) => a.className.match(/lvl-\d/)[0])).to.deep.equal(["lvl-2", "lvl-2", "lvl-3", "lvl-2"]);
-    expect(rail[3].querySelector("mark.redact-chip")).to.not.equal(null);
+    expect(rail[3].querySelector(".redact-slot")).to.not.equal(null);
     expect(rail[1].getAttribute("href")).to.equal("#" + document.querySelector(".markdown-body h2").id);
     expect(document.querySelectorAll(".tb-toc-menu, .tb-toc-m")).to.have.length(1);
     await ui.go("/r/test/SHORT.md");
     await delay(150);
     expect(document.querySelector(".readme-toc")).to.equal(null);
     expect(document.querySelector(".tb-toc-m")).to.equal(null);
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("renders each gist format with the explorer's viewers and toggles a file's source", async function () {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const files = [
+      { filename: "README.md", language: "Markdown", content: "# Notes by XXXX-1\n\nText.\n" },
+      { filename: "data.csv", content: "name,score\nXXXX-2,3\nb,4\n" },
+      { filename: "run.ipynb", content: JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [{ cell_type: "markdown", metadata: {}, source: ["# Cell"] }] }) },
+      { filename: "plot.svg", content: "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>" },
+      { filename: "train.py", language: "Python", content: "print(1)\n" },
+      { filename: "fig.png", encoding: "base64", size: 70, content: png },
+      { filename: "talk.mp4", encoding: "base64", size: 4, content: "AAAAAA==" },
+      { filename: "beep.wav", encoding: "base64", size: 4, content: "AAAAAA==" },
+      { filename: "model.bin", encoding: "base64", size: 4, content: "AAECAw==" },
+      { filename: "big.parquet", encoding: "base64", size: 400000000, tooLarge: true },
+      { filename: "photo.jpg", encoding: "base64", size: 10, hidden: true },
+      { filename: "empty.txt", content: "" },
+    ];
+    let blobs = 0;
+    ui = await browser("/gist/g-2/", { "/api/gist/g-2/options": { url: null }, "/api/gist/g-2/content": { description: "Formats", files } });
+    ui.window.URL.createObjectURL = () => "blob:http://localhost/" + (++blobs);
+    ui.window.URL.revokeObjectURL = () => {};
+    const copied = [];
+    Object.defineProperty(ui.window.navigator, "clipboard", { value: { writeText: async (text) => copied.push(text) }, configurable: true });
+    await ui.go("/faq"); await ui.go("/gist/g-2/");
+    await delay(150);
+    const doc = ui.window.document;
+    const body = (i) => doc.querySelectorAll(".gist-file-card")[i].querySelector(".gist-file-body");
+    expect(body(0).querySelector("markdown.markdown-body h1")).to.not.equal(null);
+    expect(body(1).querySelectorAll(".csv-table tbody tr")).to.have.length(2);
+    expect(body(1).querySelector(".csv-table tbody .redact-slot")).to.not.equal(null);
+    expect(body(2).querySelector("notebook")).to.not.equal(null);
+    expect(body(3).querySelector("img.image-content").getAttribute("src")).to.match(/^blob:/);
+    expect(body(4).querySelector("pre code")).to.not.equal(null);
+    expect(body(5).querySelector("img.image-content")).to.not.equal(null);
+    expect(body(6).querySelector("video.video-content")).to.not.equal(null);
+    expect(body(7).querySelector("audio")).to.not.equal(null);
+    expect(body(8).querySelector(".file-state-title").textContent).to.equal("No preview for this file");
+    expect(body(8).querySelector("a[download]").getAttribute("download")).to.equal("model.bin");
+    expect(body(9).querySelector(".file-state-title").textContent).to.equal("This file is too large to preview");
+    expect(body(10).querySelector(".file-state-title").textContent).to.equal("Image not shown");
+    expect(body(11).querySelector(".file-state-title").textContent).to.equal("This file is empty");
+    // Preview/Source only where the two differ; Raw and copy on every readable file.
+    const toggles = [...doc.querySelectorAll(".gist-file-card")].map((card) => !!card.querySelector(".gist-view-toggle"));
+    expect(toggles).to.deep.equal([true, true, true, true, false, false, false, false, false, false, false, false]);
+    const card = doc.querySelectorAll(".gist-file-card")[0];
+    expect(card.querySelector(".gist-file-actions a[target=_blank]").getAttribute("href")).to.match(/^blob:/);
+    card.querySelector(".gist-file-actions button").click(); await delay(20);
+    expect(copied).to.deep.equal([files[0].content]);
+    const [preview, source] = card.querySelectorAll(".gist-view-toggle .seg-chip");
+    source.click(); await delay(60);
+    expect(source.getAttribute("aria-checked")).to.equal("true");
+    expect(body(0).querySelector("markdown")).to.equal(null);
+    expect(body(0).querySelector("pre code").textContent).to.equal(files[0].content);
+    expect(doc.querySelector(".page-toc .toc-heading")).to.equal(null);
+    preview.click(); await delay(60);
+    expect(body(0).querySelector("markdown h1")).to.not.equal(null);
+    doc.querySelectorAll(".gist-file-card")[1].querySelectorAll(".gist-view-toggle .seg-chip")[1].click(); await delay(40);
+    expect(body(1).querySelector(".csv-table")).to.equal(null);
+    expect(body(1).querySelector("pre code").textContent).to.equal(files[1].content);
     expect(ui.errors).to.deep.equal([]);
   });
 });

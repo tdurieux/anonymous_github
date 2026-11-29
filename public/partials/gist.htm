@@ -8,7 +8,7 @@
     <header class="pr-header">
       <div class="pr-title-row">
       <h1 class="paper-page-title pr-title">
-        <span v-if="details?.description"><template v-for="(seg, si) in redactParts(details.description)" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></span>
+        <span v-if="details?.description"><template v-for="(seg, si) in redactParts(details.description)" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></span>
         <span class="text-muted" v-if="!details?.description">Untitled gist</span>
       </h1>
         <a class="btn btn-sm" aria-label="Edit" v-if="options?.isAdmin || options?.isOwner" :href="safeUrl(&quot;/gist-anonymize/&quot; + (gistId))"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-edit"></use></svg><span class="d-none d-md-inline"> Edit</span></a>
@@ -18,7 +18,7 @@
           {{ details?.isPublic ? 'Public' : 'Secret' }}
         </span>
         <span class="pr-meta-item" v-if="details?.ownerLogin">
-          <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-user"></use></svg> <span>@<template v-for="(seg, si) in redactParts(details.ownerLogin)" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></span>
+          <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-user"></use></svg> <span class="pr-author" :class="{ 'is-redacted': isRedactedName(details.ownerLogin) }"><template v-if="!isRedactedName(details.ownerLogin)">@</template><template v-for="(seg, si) in redactParts(details.ownerLogin)" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></span>
         </span>
         <span class="pr-meta-item" v-if="details?.updatedDate">
           <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-clock"></use></svg> <span v-text="fmt?.date(details?.updatedDate)"></span>
@@ -46,18 +46,59 @@
           <div class="toc-main">
             <div class="toc-bar" v-if="showGistToc()">
               <div class="toc-menu">
-                <button type="button" class="btn btn-sm btn-ghost toc-menu-btn" :class="{ 'is-on': tocOpen }" aria-haspopup="true" :aria-expanded="tocOpen ? 'true' : 'false'" @click.stop="tocOpen = !tocOpen"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-outline"></use></svg><span class="toc-menu-label">In this gist</span><span class="toc-menu-current" v-if="gistToc()[activeFileIndex()]"><template v-for="(seg, si) in gistToc()[activeFileIndex()].parts" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></span><svg class="ui-icon toc-menu-chevron" aria-hidden="true"><use href="#ui-icon-chevron-down"></use></svg></button>
-                <nav class="toc-menu-pop toc-rail" v-if="tocOpen" aria-label="In this gist"><template v-for="f in gistToc()" :key="f.id"><a :href="'#' + f.id" class="toc-file" :class="{ 'is-current': activeFileIndex() === f.index, 'is-active': activeFileIndex() === f.index &amp;&amp; !f.headings.some(h => h.id === activeAnchor) }" :aria-current="activeFileIndex() === f.index ? 'location' : null" @click.prevent="jumpToAnchor(f.id)"><span class="toc-file-name"><template v-for="(seg, si) in f.parts" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></span><span class="toc-file-meta">{{ f.language }} · {{ fmt.plural(f.lines, {'one': '1 line', 'other': '{} lines'}) }}</span></a><a v-for="h in f.headings" :key="h.id" :href="'#' + h.id" :class="['toc-heading', 'depth-' + h.depth, { 'is-active': activeAnchor === h.id }]" :aria-current="activeAnchor === h.id ? 'location' : null" @click.prevent="jumpToAnchor(h.id)"><template v-for="(seg, si) in h.parts" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></a></template></nav>
+                <button type="button" class="btn btn-sm btn-ghost toc-menu-btn" :class="{ 'is-on': tocOpen }" aria-haspopup="true" :aria-expanded="tocOpen ? 'true' : 'false'" @click.stop="tocOpen = !tocOpen"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-outline"></use></svg><span class="toc-menu-label">In this gist</span><span class="toc-menu-current" v-if="gistToc()[activeFileIndex()]"><template v-for="(seg, si) in gistToc()[activeFileIndex()].parts" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></span><svg class="ui-icon toc-menu-chevron" aria-hidden="true"><use href="#ui-icon-chevron-down"></use></svg></button>
+                <nav class="toc-menu-pop toc-rail" v-if="tocOpen" aria-label="In this gist"><template v-for="f in gistToc()" :key="f.id"><a :href="'#' + f.id" class="toc-file" :class="{ 'is-current': activeFileIndex() === f.index, 'is-active': activeFileIndex() === f.index &amp;&amp; !f.headings.some(h => h.id === activeAnchor) }" :aria-current="activeFileIndex() === f.index ? 'location' : null" @click.prevent="jumpToAnchor(f.id)"><span class="toc-file-name"><template v-for="(seg, si) in f.parts" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></span><span class="toc-file-meta">{{ f.language }} · {{ f.lines != null ? fmt.plural(f.lines, {'one': '1 line', 'other': '{} lines'}) : fmt.humanFileSize(f.size || 0) }}</span></a><a v-for="h in f.headings" :key="h.id" :href="'#' + h.id" :class="['toc-heading', 'depth-' + h.depth, { 'is-active': activeAnchor === h.id }]" :aria-current="activeAnchor === h.id ? 'location' : null" @click.prevent="jumpToAnchor(h.id)"><template v-for="(seg, si) in h.parts" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></a></template></nav>
               </div>
             </div>
             <section class="gist-file-card" v-for="(file, index) in details?.files" :key="index" :id="gistFileId(index)" :aria-labelledby="gistFileId(index) + '-name'">
               <header class="gist-file-head">
                 <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-file"></use></svg>
-                <h2 class="gist-file-name" :id="gistFileId(index) + '-name'"><template v-for="(seg, si) in redactParts(file?.filename)" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></h2>
-                <span class="gist-file-meta">{{ gistToc()[index]?.language }}<span class="sep">·</span>{{ fmt.plural(gistToc()[index]?.lines, {'one': '1 line', 'other': '{} lines'}) }}</span>
+                <h2 class="gist-file-name" :id="gistFileId(index) + '-name'"><template v-for="(seg, si) in redactParts(file?.filename)" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></h2>
+                <span class="gist-file-meta">{{ gistToc()[index]?.language }}<span class="sep">·</span>{{ gistToc()[index]?.lines != null ? fmt.plural(gistToc()[index]?.lines, {'one': '1 line', 'other': '{} lines'}) : fmt.humanFileSize(file?.size || 0) }}</span>
+                <div class="gist-file-tools">
+                  <div class="seg-filter gist-view-toggle" role="radiogroup" :aria-label="'View of ' + file?.filename" v-if="gistHasRendered(index)"><button type="button" role="radio" class="seg-chip" :class="{ active: gistView(index) === 'rendered' }" :aria-checked="gistView(index) === 'rendered' ? 'true' : 'false'" @click="setGistView(index, 'rendered')">{{ gistKind(index) === 'csv' ? 'Table' : 'Preview' }}</button><button type="button" role="radio" class="seg-chip" :class="{ active: gistView(index) === 'raw' }" :aria-checked="gistView(index) === 'raw' ? 'true' : 'false'" @click="setGistView(index, 'raw')">Source</button></div>
+                  <div class="tb-file gist-file-actions" role="group" aria-label="File actions" v-if="!['too-large', 'hidden', 'empty'].includes(gistKind(index))">
+                    <a class="tb-seg-btn" :href="safeUrl(gistRawUrl(file))" target="_blank" rel="noopener" :title="file?.encoding === 'base64' ? 'Open the file' : 'Open the raw file'">Raw</a>
+                    <button type="button" class="tb-seg-btn tb-seg-icon" v-if="file?.encoding !== 'base64'" :aria-label="gistCopied === index ? 'Copied' : 'Copy file contents'" :title="gistCopied === index ? 'Copied' : 'Copy file contents'" @click="copyGistFile(index)"><svg class="ui-icon" aria-hidden="true"><use :href="gistCopied === index ? '#ui-icon-check' : '#project-icon-copy'"></use></svg></button>
+                    <a class="tb-seg-btn tb-seg-icon" :href="safeUrl(gistRawUrl(file))" :download="file?.filename" aria-label="Download file" title="Download file"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-download"></use></svg></a>
+                  </div>
+                </div>
               </header>
-              <div class="gist-file-body" :class="{ 'is-markdown': gistToc()[index]?.language === 'Markdown' }">
-                <gist-file :file="file" :reader="true" :id-prefix="gistFileId(index) + '-'" @outline="setFileOutline(index, $event)"></gist-file>
+              <div class="gist-file-body" :class="'is-' + (gistView(index) === 'raw' &amp;&amp; gistHasRendered(index) ? 'code' : gistKind(index))">
+                <gist-file v-if="gistKind(index) === 'markdown' &amp;&amp; gistView(index) === 'rendered'" :file="file" :reader="true" :id-prefix="gistFileId(index) + '-'" @outline="setFileOutline(index, $event)"></gist-file>
+                <gist-file v-else-if="gistKind(index) === 'code' || (gistHasRendered(index) &amp;&amp; gistView(index) === 'raw')" :file="gistSourceFile(index)" :reader="true"></gist-file>
+                <div class="notebook-body" v-else-if="gistKind(index) === 'notebook'"><notebook class="markdown-body" :content="file.content"></notebook></div>
+                <div class="csv-table-wrap" v-else-if="gistKind(index) === 'csv'" tabindex="0" role="region" :aria-label="'Table view of ' + file?.filename">
+                  <table class="csv-table">
+                    <thead><tr><th class="csv-rownum" scope="col"><span class="sr-only">Row</span></th><th scope="col" v-for="(cell, ci) in (gistCsvRows(file)[0] || [])" :key="ci" :class="{ 'is-num': gistCsvNumeric(file, ci) }"><template v-for="(seg, si) in redactParts(cell)" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></th></tr></thead>
+                    <tbody><tr v-for="(row, ri) in gistCsvRows(file).slice(1)" :key="ri"><td class="csv-rownum">{{ ri + 1 }}</td><td v-for="(cell, ci) in row" :key="ci" :class="{ 'is-num': gistCsvNumeric(file, ci) }"><template v-for="(seg, si) in redactParts(cell)" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></td></tr></tbody>
+                  </table>
+                </div>
+                <div class="media-stage" v-else-if="gistKind(index) === 'image' || gistKind(index) === 'svg'"><img class="image-content" :src="safeUrl(gistMediaUrl(file))" :alt="file?.filename"></div>
+                <div class="media-stage" v-else-if="gistKind(index) === 'video'"><video class="video-content" controls preload="metadata" playsinline :src="safeUrl(gistMediaUrl(file))"></video></div>
+                <div class="media-stage is-audio" v-else-if="gistKind(index) === 'audio'"><audio controls preload="metadata" :src="safeUrl(gistMediaUrl(file))"></audio></div>
+                <pdfviewer v-else-if="gistKind(index) === 'pdf'" :src="safeUrl(gistMediaUrl(file))"></pdfviewer>
+                <div class="file-state" v-else-if="gistKind(index) === 'binary'">
+                  <svg class="ui-icon file-state-icon" aria-hidden="true"><use href="#project-icon-file"></use></svg>
+                  <h3 class="file-state-title">No preview for this file</h3>
+                  <p class="file-state-msg">This is a binary file. Download it to open it on your computer.</p>
+                  <div class="file-state-actions"><a class="btn btn-primary" :href="safeUrl(gistRawUrl(file))" :download="file?.filename"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-download"></use></svg>Download file</a></div>
+                </div>
+                <div class="file-state" v-else-if="gistKind(index) === 'too-large'" role="note">
+                  <svg class="ui-icon file-state-icon" aria-hidden="true"><use href="#ui-icon-warning"></use></svg>
+                  <h3 class="file-state-title">This file is too large to preview</h3>
+                  <p class="file-state-msg">It is over the size limit for anonymized gist files, so it can't be shown or downloaded from this link.</p>
+                </div>
+                <div class="file-state" v-else-if="gistKind(index) === 'hidden'" role="note">
+                  <svg class="ui-icon file-state-icon" aria-hidden="true"><use href="#project-icon-file"></use></svg>
+                  <h3 class="file-state-title">Image not shown</h3>
+                  <p class="file-state-msg">The author chose not to display images in this anonymized gist.</p>
+                </div>
+                <div class="file-state" v-else>
+                  <svg class="ui-icon file-state-icon" aria-hidden="true"><use href="#project-icon-file"></use></svg>
+                  <h3 class="file-state-title">This file is empty</h3>
+                  <p class="file-state-msg">It has no content in this snapshot.</p>
+                </div>
               </div>
             </section>
             <div class="paper-table-empty" v-if="!details?.files?.length">
@@ -67,7 +108,7 @@
           </div>
           <aside class="page-toc" v-if="showGistToc()" aria-label="In this gist">
             <div class="page-toc-head">In this gist</div>
-            <nav class="toc-rail"><template v-for="f in gistToc()" :key="f.id"><a :href="'#' + f.id" class="toc-file" :class="{ 'is-current': activeFileIndex() === f.index, 'is-active': activeFileIndex() === f.index &amp;&amp; !f.headings.some(h => h.id === activeAnchor) }" :aria-current="activeFileIndex() === f.index ? 'location' : null" @click.prevent="jumpToAnchor(f.id)"><span class="toc-file-name"><template v-for="(seg, si) in f.parts" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></span><span class="toc-file-meta">{{ f.language }} · {{ fmt.plural(f.lines, {'one': '1 line', 'other': '{} lines'}) }}</span></a><a v-for="h in f.headings" :key="h.id" :href="'#' + h.id" :class="['toc-heading', 'depth-' + h.depth, { 'is-active': activeAnchor === h.id }]" :aria-current="activeAnchor === h.id ? 'location' : null" @click.prevent="jumpToAnchor(h.id)"><template v-for="(seg, si) in h.parts" :key="si"><mark v-if="seg.n" class="redact-chip" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></mark><template v-else>{{ seg.t }}</template></template></a></template></nav>
+            <nav class="toc-rail"><template v-for="f in gistToc()" :key="f.id"><a :href="'#' + f.id" class="toc-file" :class="{ 'is-current': activeFileIndex() === f.index, 'is-active': activeFileIndex() === f.index &amp;&amp; !f.headings.some(h => h.id === activeAnchor) }" :aria-current="activeFileIndex() === f.index ? 'location' : null" @click.prevent="jumpToAnchor(f.id)"><span class="toc-file-name"><template v-for="(seg, si) in f.parts" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></span><span class="toc-file-meta">{{ f.language }} · {{ f.lines != null ? fmt.plural(f.lines, {'one': '1 line', 'other': '{} lines'}) : fmt.humanFileSize(f.size || 0) }}</span></a><a v-for="h in f.headings" :key="h.id" :href="'#' + h.id" :class="['toc-heading', 'depth-' + h.depth, { 'is-active': activeAnchor === h.id }]" :aria-current="activeAnchor === h.id ? 'location' : null" @click.prevent="jumpToAnchor(h.id)"><template v-for="(seg, si) in h.parts" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></a></template></nav>
           </aside>
         </div>
       </div>

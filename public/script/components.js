@@ -79,9 +79,16 @@ const Markdown = {
   },
 };
 const slotted = (text) => redactParts(text).map((seg) => seg.n
-  ? h("mark", { class: "redact-chip", role: "img", "aria-label": "Redacted term " + seg.n }, h("i", seg.n))
+  ? h("span", { class: "redact-slot", role: "img", "aria-label": "Redacted term " + seg.n }, h("i", seg.n))
   : seg.t);
-// One pull request comment, or a review thread: the first comment, then its replies.
+const isRedactedName = (text) => /^XXXX-\d+$/.test(String(text || "").trim());
+// A comment author as one inline unit: a fully redacted login is its slot alone (no stray "@").
+export const authorTag = (author, fallback = "Reviewer") => !author
+  ? h("span", { class: "pr-author is-hidden" }, fallback)
+  : h("span", { class: ["pr-author", { "is-redacted": isRedactedName(author) }], title: isRedactedName(author) ? "Redacted author" : null },
+    isRedactedName(author) ? slotted(author) : ["@", ...slotted(author)]);
+// A pull request comment, or a review thread: comments stacked in one container,
+// divided by rules, replies at the same indent as the first comment (like GitHub).
 const PrThread = {
   props: ["comments", "fmt"],
   setup(props) {
@@ -89,10 +96,10 @@ const PrThread = {
       h("article", { class: ["pr-thread-comment", { "is-reply": i > 0 }], key: i }, [
         h("header", { class: "pr-thread-head" }, [
           h("span", { class: "pr-avatar", "aria-hidden": "true" }, h("svg", { class: "ui-icon" }, h("use", { href: "#ui-icon-user" }))),
-          comment.author ? h("span", { class: "pr-comment-author" }, ["@", ...slotted(comment.author)]) : h("span", { class: "pr-comment-author is-hidden" }, "Reviewer"),
-          comment.creationDate || comment.updatedDate ? h("time", { class: "pr-comment-date", datetime: comment.creationDate || comment.updatedDate }, props.fmt?.date(comment.creationDate || comment.updatedDate)) : null,
+          authorTag(comment.author),
+          comment.creationDate || comment.updatedDate ? h("time", { class: "pr-thread-date", datetime: comment.creationDate || comment.updatedDate }, props.fmt?.date(comment.creationDate || comment.updatedDate)) : null,
         ]),
-        comment.body ? h("div", { class: "pr-comment-body" }, h(Markdown, { content: comment.body, reader: true })) : null,
+        comment.body ? h("div", { class: "pr-thread-body" }, h(Markdown, { content: comment.body, reader: true })) : null,
       ])));
   },
 };

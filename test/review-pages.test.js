@@ -117,4 +117,30 @@ describe("Reviewer page outlines and diffs", function () {
     expect(state.showGistToc()).to.equal(false);
     scope.stop();
   });
+
+  it("chooses the explorer viewer for each gist file and a source language", () => {
+    const kind = (file) => pages.gistFileKind(file);
+    expect(kind({ filename: "a.md", content: "# x" })).to.equal("markdown");
+    expect(kind({ filename: "notes", language: "Markdown", content: "x" })).to.equal("markdown");
+    expect(kind({ filename: "a.ipynb", content: "{}" })).to.equal("notebook");
+    expect(kind({ filename: "a.tsv", content: "a\tb" })).to.equal("csv");
+    expect(kind({ filename: "a.csv", content: "x".repeat(1024 * 1024 + 1) })).to.equal("code");
+    expect(kind({ filename: "a.svg", content: "<svg/>" })).to.equal("svg");
+    expect(kind({ filename: "a.py", content: "x" })).to.equal("code");
+    expect(kind({ filename: "a.png", encoding: "base64", content: "AA==" })).to.equal("image");
+    expect(kind({ filename: "a.pdf", encoding: "base64", content: "AA==" })).to.equal("pdf");
+    expect(kind({ filename: "a.webm", encoding: "base64", content: "AA==" })).to.equal("video");
+    expect(kind({ filename: "a.mp3", encoding: "base64", content: "AA==" })).to.equal("audio");
+    expect(kind({ filename: "a.bin", encoding: "base64", content: "AA==" })).to.equal("binary");
+    expect(kind({ filename: "a.png", encoding: "base64", hidden: true })).to.equal("hidden");
+    expect(kind({ filename: "a.bin", encoding: "base64", tooLarge: true })).to.equal("too-large");
+    expect(kind({ filename: "a.txt", content: "" })).to.equal("empty");
+    expect(["markdown", "notebook", "csv", "svg", "code", "image"].map(pages.hasRenderedView)).to.deep.equal([true, true, true, true, false, false]);
+    expect(pages.gistSourceLanguage({ filename: "a.ipynb" }, "notebook")).to.equal("json");
+    expect(pages.gistSourceLanguage({ filename: "a.py", language: "Python" }, "code")).to.equal("Python");
+  });
+
+  it("parses quoted CSV cells with the explorer's parser", () => {
+    expect(formatters.parseDelimited('a,"b ""q"", c"\r\n1,2\n', ",")).to.deep.equal([["a", 'b "q", c'], ["1", "2"]]);
+  });
 });

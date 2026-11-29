@@ -1,8 +1,8 @@
 // Reviewer pages for an anonymized gist (/gist/:id) and pull request (/pr/:id):
 // outlines, scroll spy, the parsed diff and the conversation timeline.
-import { nextTick } from "vue";
+import { nextTick, onScopeDispose } from "vue";
 import { activeSection, jumpTo, redactParts } from "./outline.js";
-import { parseDiff, hangIndent } from "./formatters.js";
+import { parseDiff, hangIndent, parseDelimited } from "./formatters.js";
 import { createListeners } from "./state.js";
 
 export const lineCount = (text) => (text ? String(text).replace(/\n$/, "").split("\n").length : 0);
@@ -13,6 +13,7 @@ function setupOutline(state, anchors) {
   const listen = createListeners();
   state.redactParts = redactParts;
   state.hangIndent = hangIndent;
+  state.isRedactedName = (text) => /^XXXX-\d+$/.test(String(text || "").trim());
   state.tocOpen = false;
   state.activeAnchor = "";
   const update = () => {
@@ -33,7 +34,92 @@ function setupOutline(state, anchors) {
   return update;
 }
 
+const extension = (name) => (String(name || "").split(".").pop() || "").toLowerCase();
+const KIND_BY_EXTENSION = {
+  md: "markdown", markdown: "markdown", mdx: "markdown", ipynb: "notebook", csv: "csv", tsv: "csv", svg: "svg",
+  png: "image", jpg: "image", jpeg: "image", gif: "image", webp: "image", bmp: "image", ico: "image", avif: "image",
+  pdf: "pdf", mp4: "video", webm: "video", mov: "video", m4v: "video", ogv: "video",
+  mp3: "audio", wav: "audio", ogg: "audio", oga: "audio", m4a: "audio", flac: "audio", aac: "audio",
+};
+const MIME = {
+  svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp",
+  ico: "image/x-icon", avif: "image/avif", pdf: "application/pdf", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
+  m4v: "video/mp4", ogv: "video/ogg", mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg", m4a: "audio/mp4",
+  flac: "audio/flac", aac: "audio/aac",
+};
+const CSV_LIMIT = 1024 * 1024;
+// Which of the explorer's viewers shows a gist file. Binary files arrive as base64.
+export function gistFileKind(file) {
+  if (file?.tooLarge) return "too-large";
+  if (file?.hidden) return "hidden";
+  const kind = KIND_BY_EXTENSION[extension(file?.filename)] || (file?.language === "Markdown" ? "markdown" : null);
+  if (file?.encoding === "base64") return ["image", "pdf", "video", "audio"].includes(kind) && file.content ? kind : "binary";
+  if (!file?.content) return "empty";
+  if (kind === "csv" && file.content.length > CSV_LIMIT) return "code";
+  return ["markdown", "notebook", "csv", "svg"].includes(kind) ? kind : "code";
+}
+// Formats with a rendered view as well as their source.
+export const hasRenderedView = (kind) => ["markdown", "notebook", "csv", "svg"].includes(kind);
+const KIND_LABEL = { markdown: "Markdown", notebook: "Jupyter notebook", csv: "Table", svg: "SVG", image: "Image", pdf: "PDF", video: "Video", audio: "Audio", binary: "Binary", "too-large": "Too large", hidden: "Image" };
+// The Prism language of a file's source view.
+export function gistSourceLanguage(file, kind) {
+  if (kind === "markdown") return "markdown";
+  if (kind === "notebook") return "json";
+  if (kind === "svg") return "markup";
+  if (kind === "csv") return "none";
+  return file?.language || extension(file?.filename) || "none";
+}
+const decodeBase64 = (text) => {
+  const bin = window.atob(text || "");
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+};
+
 export function setupGistPage(state) {
+  // Rendered or raw, per file; the file's bytes as blob URLs for media, Raw and Download.
+  state.gistViews = {};
+  state.gistKind = (index) => gistFileKind(state.details?.files?.[index]);
+  state.gistHasRendered = (index) => hasRenderedView(state.gistKind(index));
+  state.gistView = (index) => (state.gistHasRendered(index) && state.gistViews[index] !== "raw" ? "rendered" : "raw");
+  state.setGistView = (index, view) => { state.gistViews = { ...state.gistViews, [index]: view }; };
+  state.gistSourceFile = (index) => {
+    const file = state.details?.files?.[index];
+    return { ...file, language: gistSourceLanguage(file, state.gistKind(index)), filename: "source.txt" };
+  };
+  const urls = new Map();
+  onScopeDispose(() => { urls.forEach((url) => window.URL.revokeObjectURL?.(url)); urls.clear(); });
+  const blobUrl = (file, raw) => {
+    if (!file || !window.URL?.createObjectURL) return null;
+    const binary = file.encoding === "base64";
+    const mime = !raw || binary ? MIME[extension(file.filename)] || (binary ? "application/octet-stream" : "text/plain") : "text/plain";
+    const key = (file.filename || "") + "\0" + mime + "\0" + (file.content || "").length;
+    if (!urls.has(key)) {
+      const body = binary ? decodeBase64(file.content) : file.content || "";
+      urls.set(key, window.URL.createObjectURL(new window.Blob([body], { type: mime + (binary ? "" : ";charset=utf-8") })));
+    }
+    return urls.get(key);
+  };
+  state.gistMediaUrl = (file) => blobUrl(file, false);
+  state.gistRawUrl = (file) => blobUrl(file, true);
+  let csvCache = { content: null, rows: [] };
+  state.gistCsvRows = (file) => {
+    if (csvCache.content !== file?.content) csvCache = { content: file?.content, rows: parseDelimited(file?.content || "", extension(file?.filename) === "tsv" ? "\t" : ",") };
+    return csvCache.rows;
+  };
+  state.gistCsvNumeric = (file, ci) => {
+    const values = state.gistCsvRows(file).slice(1).map((r) => r[ci]).filter((v) => v != null && String(v).trim() !== "");
+    return values.length > 0 && values.every((v) => /^\s*[-+]?(\d[\d,]*)?(\.\d+)?(e[-+]?\d+)?%?\s*$/i.test(v) && /\d/.test(v));
+  };
+  state.gistCopied = null;
+  state.copyGistFile = async (index) => {
+    const file = state.details?.files?.[index];
+    if (!file || file.encoding === "base64" || !window.navigator.clipboard?.writeText) return;
+    await window.navigator.clipboard.writeText(file.content || "");
+    state.gistCopied = index;
+    window.setTimeout(() => { if (state.gistCopied === index) state.gistCopied = null; }, 1600);
+  };
+
   state.fileOutlines = {};
   state.gistFileId = (index) => "file-" + (index + 1);
   state.setFileOutline = (index, list) => {
@@ -46,9 +132,11 @@ export function setupGistPage(state) {
     id: state.gistFileId(index),
     index,
     parts: redactParts(file.filename),
-    language: isMarkdownFile(file) ? "Markdown" : file.language || "Text",
-    lines: lineCount(file.content),
-    headings: isMarkdownFile(file) ? state.fileOutlines[index] || [] : [],
+    kind: gistFileKind(file),
+    language: KIND_LABEL[gistFileKind(file)] && gistFileKind(file) !== "csv" ? KIND_LABEL[gistFileKind(file)] : file.language || (gistFileKind(file) === "csv" ? "CSV" : "Text"),
+    lines: file.encoding === "base64" ? null : lineCount(file.content),
+    size: file.size,
+    headings: isMarkdownFile(file) && state.gistView(index) === "rendered" ? state.fileOutlines[index] || [] : [],
   }));
   const anchors = () => state.gistToc().flatMap((f) => [f.id, ...f.headings.map((h) => h.id)]);
   // Worth an outline from two files, or one Markdown file with three headings.
