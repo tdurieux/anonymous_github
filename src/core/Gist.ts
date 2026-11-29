@@ -15,7 +15,16 @@ import { IAnonymizedGistDocument } from "./model/anonymizedGists/anonymizedGists
 import AnonymizedGistModel from "./model/anonymizedGists/anonymizedGists.model";
 import config from "../config";
 import { octokit, ownerGitHubAccessRequired } from "./GitHubUtils";
-import { ContentAnonimizer } from "./anonymize-utils";
+import { ContentAnonimizer, classifyByName } from "./anonymize-utils";
+
+// Images are the only binary gist files kept: other binaries (PDF, Office,
+// archives) carry metadata the text anonymizer cannot reach, so they are
+// listed but never stored or served. The whole gist is one MongoDB document
+// (16 MB max, base64 adds a third), so images share one budget.
+const GIST_IMAGE_LIMIT = 4 * 1024 * 1024;
+const GIST_IMAGE_BUDGET = 8 * 1024 * 1024;
+const GIST_RAW_ORIGIN = "https://gist.githubusercontent.com/";
+const isImageFile = (name: string) => /\.(png|jpe?g|gif|webp|bmp|ico|avif|tiff?)$/i.test(name || "");
 import { createLogger } from "./logger";
 
 const logger = createLogger("gist");
@@ -32,6 +41,8 @@ type GistPayload = {
     language?: string;
     size: number;
     type?: string;
+    encoding?: "base64";
+    tooLarge?: boolean;
   }[];
   comments: {
     body: string;
@@ -107,9 +118,32 @@ export default class Gist {
       }),
     ]);
 
+    let imageBudget = GIST_IMAGE_BUDGET;
     const files = await Promise.all(Object.values(gistInfo.data.files || {})
       .filter((f): f is NonNullable<typeof f> => !!f)
       .map(async (f) => {
+        // Binary files cannot be anonymized as text, and UTF-8 decoding
+        // corrupts them: images keep their bytes as base64, others none.
+        if (f.filename && classifyByName(f.filename) === false) {
+          const size = f.size || 0;
+          const meta = { filename: f.filename, language: f.language || undefined, size, type: f.type || undefined, encoding: "base64" as const, content: "" };
+          if (!isImageFile(f.filename)) return meta;
+          // Reserve before the await so concurrent downloads share the budget.
+          if (size > GIST_IMAGE_LIMIT || size > imageBudget) return { ...meta, tooLarge: true };
+          imageBudget -= size;
+          if (!f.raw_url?.startsWith(GIST_RAW_ORIGIN)) return meta;
+          try {
+            const raw = await fetch(f.raw_url, { signal: AbortSignal.timeout(30000) });
+            if (!raw.ok) throw new Error(`status ${raw.status}`);
+            const bytes = Buffer.from(await raw.arrayBuffer());
+            if (bytes.length > GIST_IMAGE_LIMIT) return { ...meta, tooLarge: true };
+            return { ...meta, content: bytes.toString("base64") };
+          } catch (error) {
+            // One unreadable image must not make the whole gist unavailable.
+            logger.warn("gist image unavailable", { code: "gist_file_unavailable", errorType: error instanceof Error ? error.name : undefined });
+            return meta;
+          }
+        }
         let content = (f as typeof f & { encoding?: string }).encoding === "base64"
           ? Buffer.from(f.content || "", "base64").toString("utf8")
           : f.content || "";
@@ -335,13 +369,29 @@ export default class Gist {
       output.ownerLogin = anonymizer.anonymize(g?.ownerLogin || "");
     }
     if (this.options.content) {
-      output.files = (g?.files || []).map((f) => ({
-        filename: anonymizer.anonymize(f.filename),
-        content: anonymizer.anonymize(f.content),
-        language: f.language,
-        size: f.size,
-        type: f.type,
-      }));
+      output.files = (g?.files || []).map((f) => {
+        if (f.encoding !== "base64") return {
+          filename: anonymizer.anonymize(f.filename),
+          content: anonymizer.anonymize(f.content),
+          language: f.language,
+          size: f.size,
+          type: f.type,
+        };
+        // Images follow "Display images" as in repositories (off unless set);
+        // other binaries are never served, even if stored by an older version.
+        const image = isImageFile(f.filename);
+        const hidden = image && !this.options.image;
+        return {
+          filename: anonymizer.anonymize(f.filename),
+          content: f.tooLarge || hidden || !image || !f.content ? undefined : f.content,
+          language: f.language,
+          size: f.size,
+          type: f.type,
+          encoding: "base64",
+          tooLarge: f.tooLarge || undefined,
+          hidden: hidden || undefined,
+        };
+      });
     }
     if (this.options.comments) {
       output.comments = g?.comments?.map((comment) => {
@@ -417,6 +467,8 @@ export default class Gist {
               language: f.language,
               size: f.size,
               type: f.type,
+              encoding: f.encoding,
+              tooLarge: f.tooLarge,
             })),
             comments: (g.comments || []).map((c) => ({
               body: c.body,

@@ -1,6 +1,7 @@
 import { setupBilling, readBilling, isRepositoryAddon } from "./billing.js";
 import { reactive, nextTick, markRaw } from "vue";
 import { setupFileViewer } from "./file-viewer.js";
+import { setupGistPage, setupPullRequestPage, defaultPullRequestTab } from "./review-pages.js";
 import { loadEditor } from "./lazy-assets.js";
 import { createPageState, createTimers, createListeners } from "./state.js";
 import { formDraft } from "./drafts.js";
@@ -4165,7 +4166,7 @@ export const pullRequestController = function (state, http, location, params, ht
         http.get(`/api/pr/${state.pullRequestId}/content`).then(
           (res) => {
             state.details = res.data;
-            state.tabState = { active: res.data.diff ? "diff" : "comments" };
+            state.tabState = { active: defaultPullRequestTab(res.data) };
             if (callback) {
               callback(res.data);
             }
@@ -4180,6 +4181,8 @@ export const pullRequestController = function (state, http, location, params, ht
       function init() {
         state.pullRequestId = params.pullRequestId;
         state.type = "loading";
+        setupPullRequestPage(state);
+        installPrismRedactionSlots();
 
         getOption((_) => {
           getPullRequest();
@@ -4225,6 +4228,8 @@ export const gistController = function (state, http, location, params, html) {
       function init() {
         state.gistId = params.gistId;
         state.type = "loading";
+        setupGistPage(state);
+        installPrismRedactionSlots();
         getOption(() => { getGist(); });
       }
 

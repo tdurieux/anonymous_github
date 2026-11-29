@@ -2,7 +2,7 @@ import { ANONYMIZATION_ERRORS } from "./anonymization-errors";
 import { requestReproduction, safeReproductionPath } from "./log-reproduction";
 import { safeDiagnosticFields, errorDiagnostics } from "./log-diagnostics";
 import { LOG_ROUTES, LOG_THROWN_ERROR_CODES } from "./log-diagnostic-schema";
-import { LOG_MODULES, ERROR_CODES, LOG_EVENTS } from "./log-schema";
+import { LOG_MODULES, ERROR_CODES, LOG_EVENTS, UPSTREAM_ENDPOINT_SEGMENTS } from "./log-schema";
 import { randomUUID } from "crypto";
 import { logContext, logIdentity, validTraceId } from "./log-context";
 
@@ -25,6 +25,9 @@ export const LOG_ERROR_CODES: ReadonlySet<string> = new Set([
   "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "ENOTFOUND", "EPIPE", "ABORT_ERR",
   "upstream_error", "upstream_timeout", "invalid_signature", "webhook_processing_failed",
 ]);
+const UPSTREAM_HOSTS = ["github.com", "api.github.com", "codeload.github.com", "raw.githubusercontent.com", "media.githubusercontent.com",
+  "gist.githubusercontent.com", "objects.githubusercontent.com", "cdn.jsdelivr.net", "api.resend.com", "api.stripe.com", "storage"];
+const UPSTREAM_ENDPOINT = new RegExp(`^/(?:(?:${UPSTREAM_ENDPOINT_SEGMENTS.join("|")}|\\{owner\\}|\\{repo\\}|\\{id\\}|\\*)(?:/|$)){0,8}$`);
 export const LOG_NUMBERS = ["memoryUsedBytes", "memoryFileCacheBytes", "memoryWorkingSetBytes", "memoryWorkingSetRatio", "quotaUsedRepositories", "quotaRepositoryLimit", "quotaUsedBytes", "quotaRequestedBytes", "quotaProjectedBytes", "quotaStorageLimit", "restartMs", "exitCode","droppedLogsInterval","expectedBytes", "measuredMs", "unattributedMs", "overlapMs","status", "httpStatus", "ms", "firstByteMs", "responseMs", "bytes", "bytesPerSecond",
   "attempt", "rss", "memoryLimitBytes", "memoryRatio", "uptime", "activeRequests", "waiting", "active", "delayed", "failed",
   "oldestWaitingMs", "droppedLogs", "loopP95Ms", "upstreamStatus"];
@@ -33,7 +36,7 @@ export function logRecord(level: string, module: string, args: unknown[]) {
   const context = logContext.getStore() || {};
   const details: Record<string, unknown> = {};
   const keys = [...LOG_NUMBERS, "requestId", "jobId", "hopId", "parentHopId", "deploymentId", "deploymentOperation", "deploymentPhase", "deploymentOutcome", "cancellationOrigin", "cancellationEvidence", "endpointKind", "stageCounts", "stageOpen", "code", "message", "outcome", "method", "route", "queue",
-    "errorType", "errorStack", "causeType", "causeStack", "requestPath", "repoId", "stages", "reason", "phase", "event", "deliveryId", "hostname", "service"];
+    "errorType", "errorStack", "causeType", "causeStack", "requestPath", "repoId", "stages", "reason", "phase", "event", "deliveryId", "hostname", "service", "upstreamMethod", "upstreamEndpoint"];
   // Do not traverse arbitrary objects or invoke error getters while logging.
   for (const arg of args.slice(0, 8)) if (arg && typeof arg === "object") {
     for (const key of keys) {
@@ -64,12 +67,15 @@ export function logRecord(level: string, module: string, args: unknown[]) {
   if (allowed(["parse", "find_grant_owners", "reconcile_grant", "persist_installation_block", "reconcile_installation"], details.phase)) record.phase = details.phase;
   if (allowed(["github_app_authorization", "installation", "installation_repositories"], details.event)) record.webhookEvent = details.event;
   if (validTraceId(details.deliveryId)) record.deliveryId = details.deliveryId;
-  if (allowed(["github.com", "api.github.com", "codeload.github.com", "raw.githubusercontent.com", "media.githubusercontent.com"], details.hostname)) record.upstreamHost = details.hostname;
+  if (allowed(UPSTREAM_HOSTS, details.hostname)) record.upstreamHost = details.hostname;
   else if (details.hostname) record.upstreamHost = "other";
   for (const [key, values] of Object.entries({ deploymentOperation: ["deploy", "rollback"], deploymentPhase: ["start", "restart", "finish"], deploymentOutcome: ["started", "completed", "failed", "unchanged"], cancellationOrigin: ["unknown", "api", "streamer", "timeout", "upstream"],
     cancellationEvidence: ["response_close", "request_aborted", "upstream_error", "timeout", "local_abort"], endpointKind: ["public", "internal"] })) {
     if (allowed(values, details[key])) record[key] = details[key];
   }
+  if (allowed(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "OTHER"], details.upstreamMethod)) record.upstreamMethod = details.upstreamMethod;
+  // Built only from literal segments and placeholders (see githubEndpoint).
+  if (typeof details.upstreamEndpoint === "string" && UPSTREAM_ENDPOINT.test(details.upstreamEndpoint)) record.upstreamEndpoint = details.upstreamEndpoint;
   if (allowed(["completed", "interrupted"], details.outcome)) record.outcome = details.outcome;
   if (allowed(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "OTHER"], details.method)) record.method = details.method;
   // Only fixed route labels survive; never raw URLs or request parameters.
@@ -78,7 +84,7 @@ export function logRecord(level: string, module: string, args: unknown[]) {
   if (context.method && allowed(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "OTHER"], context.method)) record.method = context.method;
   Object.assign(record, safeDiagnosticFields(details));
   // Validated public project IDs, viewer role and, where allowed, the internal user _id.
-  Object.assign(record, logIdentity(context, details));
+  Object.assign(record, logIdentity(context, details, level));
   // Anonymous request paths are diagnostic fields, never metric labels.
   const requestPath = safeReproductionPath(context.requestPath || details.requestPath, record.method);
   if (requestPath) Object.assign(record, requestReproduction(requestPath, record.method));

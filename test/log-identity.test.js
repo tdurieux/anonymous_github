@@ -44,12 +44,19 @@ describe("log identity context", function () {
     expect(logIdentity({ route: "other", service: "api", userId: VISITOR })).to.deep.equal({});
     expect(logIdentity({ service: "streamer", userId: VISITOR })).to.deep.equal({});
     for (const viewer of ["owner", "coauthor", "admin"]) {
-      expect(logIdentity({ route, service: "api", repoId: "r123", userId: OWNER, viewer }))
+      expect(logIdentity({ route, service: "api", repoId: "r123", userId: OWNER, viewer }, {}, "warn"))
         .to.deep.equal({ repoId: "r123", userId: OWNER, viewer });
     }
     // Account routes record the signed-in user; jobs record the owner.
-    expect(logIdentity({ route: "/api/user/:action", service: "api", userId: OWNER })).to.deep.equal({ userId: OWNER });
-    expect(logIdentity({ route: "/api/billing/checkout", service: "api", userId: OWNER })).to.deep.equal({ userId: OWNER });
+    expect(logIdentity({ route: "/api/user/:action", service: "api", userId: OWNER }, {}, "error")).to.deep.equal({ userId: OWNER });
+    expect(logIdentity({ route: "/api/billing/checkout", service: "api", userId: OWNER }, {}, "warn")).to.deep.equal({ userId: OWNER });
+    // Routine request records never carry userId: the /api/user call on every
+    // page load would otherwise be matched by time to the repoId a reviewer opens.
+    for (const level of ["info", "debug", undefined]) {
+      expect(logIdentity({ route: "/api/user", service: "api", userId: OWNER }, {}, level)).to.deep.equal({});
+      expect(logIdentity({ route: "/api/repo/:repoId/files", service: "api", repoId: "r123", userId: OWNER, viewer: "owner" }, {}, level))
+        .to.deep.equal({ repoId: "r123", viewer: "owner" });
+    }
     expect(logIdentity({ service: "worker", userId: OWNER, repoId: "r123" })).to.deep.equal({ repoId: "r123", userId: OWNER });
     // Logger arguments cannot inject identities; only a repoId in a job or on an anonymized route.
     const injected = { userId: OWNER, gistId: "upstream-gist", viewer: "owner", repoId: "r999" };
@@ -66,7 +73,7 @@ describe("log identity context", function () {
         logRequestUser(req, {}, () => undefined);
         if (owner !== undefined) logProjectViewer(req, owner, coauthor);
       });
-      return logIdentity(store);
+      return logIdentity(store, {}, "warn");
     };
     expect(viewer({}, undefined)).to.deep.equal({ viewer: "anonymous" });
     expect(viewer(sessionReq(VISITOR), undefined)).to.deep.equal({ viewer: "visitor" });
@@ -77,7 +84,7 @@ describe("log identity context", function () {
     // Account routes get the user without a viewer label.
     const account = { route: "/dashboard", service: "api" };
     logContext.run(account, () => logRequestUser(sessionReq(OWNER), {}, () => undefined));
-    expect(logIdentity(account)).to.deep.equal({ userId: OWNER });
+    expect(logIdentity(account, {}, "warn")).to.deep.equal({ userId: OWNER });
   });
 
   it("puts identity set by a handler after next() on the request-completed record", async () => {
@@ -106,10 +113,11 @@ describe("log identity context", function () {
     } finally { server.close(); }
     const pick = (r) => ({ event: r.event, repoId: r.repoId, userId: r.userId, viewer: r.viewer });
     expect(records.map(pick)).to.deep.equal([
-      { event: "request_completed", repoId: "abc123", userId: OWNER, viewer: "owner" },
+      // Info records carry no userId, even for the owner (see logIdentity).
+      { event: "request_completed", repoId: "abc123", userId: undefined, viewer: "owner" },
       { event: "request_completed", repoId: "abc123", userId: undefined, viewer: "visitor" },
       { event: "request_completed", repoId: "abc123", userId: undefined, viewer: "anonymous" },
-      { event: "request_completed", repoId: undefined, userId: OWNER, viewer: undefined },
+      { event: "request_completed", repoId: undefined, userId: undefined, viewer: undefined },
     ]);
     expect(JSON.stringify(records[1])).not.to.include(VISITOR);
   });
@@ -182,7 +190,7 @@ describe("log identity context", function () {
       const image = fs.readFileSync(path.join(__dirname, "..", "deploy/logging/compose.yml"), "utf8").match(/image: (timberio\/vector:[^\s]+)/)[1];
       const probe = spawnSync("docker", ["image", "inspect", image.split("@")[0]], { stdio: "ignore" });
       if (probe.error || probe.status !== 0) this.skip();
-      const base = { timestamp: new Date().toISOString(), severity: "info", event: "request_completed", module: "requests", method: "GET" };
+      const base = { timestamp: new Date().toISOString(), severity: "warn", event: "request_completed", module: "requests", method: "GET" };
       const records = [
         { ...base, service: "api", route: "/api/repo/:repoId/files", repoId: "my-repo", viewer: "owner", userId: OWNER },
         { ...base, service: "api", route: "/api/repo/:repoId/files", repoId: "my-repo", viewer: "visitor", userId: VISITOR },
@@ -191,6 +199,8 @@ describe("log identity context", function () {
         { ...base, service: "worker", userId: OWNER, repoId: "bad/id", gistId: "g-123", viewer: "reviewer" },
         { ...base, service: "api", route: "other", userId: VISITOR },
         { ...base, service: "api", route: "/api/repo/:owner/:repo/readme", repoId: "private-owner", userId: OWNER },
+        { ...base, severity: "info", service: "api", route: "/api/user", userId: OWNER },
+        { ...base, severity: "info", service: "worker", userId: OWNER },
       ];
       const input = records.map((r) => JSON.stringify({ file: "/host/docker/x/log.json", message: JSON.stringify({ attrs: { tag: "api" }, log: JSON.stringify(r) }) })).join("\n") + "\n";
       const run = spawnSync("docker", ["run", "--rm", "-i", "--network", "none", "--memory", "256m", image.split("@")[0], "vrl", "-i", "/dev/stdin", vrl + "\nencode_json(.)"], { input, encoding: "utf8", timeout: 60000 });
@@ -203,6 +213,8 @@ describe("log identity context", function () {
         { repoId: "my-repo", gistId: undefined, userId: undefined, viewer: undefined },
         { repoId: undefined, gistId: undefined, userId: OWNER, viewer: undefined },
         { repoId: undefined, gistId: "g-123", userId: OWNER, viewer: undefined },
+        { repoId: undefined, gistId: undefined, userId: undefined, viewer: undefined },
+        { repoId: undefined, gistId: undefined, userId: OWNER, viewer: undefined },
         { repoId: undefined, gistId: undefined, userId: undefined, viewer: undefined },
         { repoId: undefined, gistId: undefined, userId: OWNER, viewer: undefined },
       ]);
