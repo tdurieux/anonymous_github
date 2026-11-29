@@ -51,8 +51,14 @@ export function setLogContext(fields: Pick<LogContext, "repoId" | "pullRequestId
  * the project's owner, a co-author or an admin. Visitors and anonymous readers
  * get a viewer label and no userId. Requests on any other route (assets,
  * "other", webhooks) get no userId.
+ *
+ * Requests carry userId on warn and error records only. The app calls
+ * /api/user on every page load, so a userId on routine info records would sit
+ * milliseconds before the repoId of the anonymized page a signed-in reviewer
+ * opens, and matching timestamps would tell who reviewed what. Jobs are the
+ * owner's own work and keep it at every level.
  */
-export function logIdentity(context: LogContext, details: Record<string, unknown> = {}) {
+export function logIdentity(context: LogContext, details: Record<string, unknown> = {}, level?: string) {
   const out: Record<string, string> = {};
   const { route, service, viewer, userId } = context;
   // Upstream lookups (/api/repo/:owner/:repo) put an owner name where a repoId would sit.
@@ -64,9 +70,9 @@ export function logIdentity(context: LogContext, details: Record<string, unknown
   if (validViewer(viewer)) out.viewer = viewer;
   if (validUserId(userId)) {
     const privileged = validViewer(viewer) && PRIVILEGED_VIEWERS.includes(viewer);
-    const visible = validViewer(viewer) || anonymizedRoute(route, service) ? privileged
-      : accountRoute(route) || (route === undefined && service === "worker");
-    if (visible) out.userId = userId;
+    const job = route === undefined && service === "worker";
+    const visible = validViewer(viewer) || anonymizedRoute(route, service) ? privileged : accountRoute(route) || job;
+    if (visible && (job || level === "warn" || level === "error")) out.userId = userId;
   }
   return out;
 }

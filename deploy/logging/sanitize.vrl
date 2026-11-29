@@ -82,7 +82,8 @@ if includes(["/", "other", "/dashboard", "/anonymize", "/healthcheck", "/api/hea
 }
 # Public anonymized project IDs, the viewer role and the internal user _id.
 # Same double-blind rule as src/core/log-context.ts logIdentity: on
-# anonymized-content routes userId is kept only for owner/coauthor/admin.
+# anonymized-content routes userId is kept only for owner/coauthor/admin, and
+# requests keep it on warn and error records only (jobs at every level).
 if includes(["api", "streamer"], service) {
   log_route = string(out.route) ?? ""
   # Upstream lookups (/api/repo/:owner/:repo) carry an owner name, never a repoId,
@@ -98,7 +99,9 @@ if includes(["api", "streamer"], service) {
     privileged = includes(["owner", "coauthor", "admin"], record.viewer)
     anonymized_route = service == "streamer" || match(log_route, r'^/(?:api/repo/:(?:repoId|id)(?:/|$)|r/|w/|viewer/|api/pr/|api/gist/)')
     account_route = includes(["/dashboard", "/anonymize", "/profile", "/api/repo", "/api/anonymize-preview", "/api/conferences/plans", "/conference/:id", "/github/:action"], log_route) || match(log_route, r'^/api/(?:user|billing|admin)(?:/|$)') || match(log_route, r'^/api/repo/:owner/:repo(?:/|$)')
-    keep_user = if has_viewer || anonymized_route { privileged } else { account_route || (log_route == "" && out.service == "worker") }
+    is_job = log_route == "" && out.service == "worker"
+    keep_user = if has_viewer || anonymized_route { privileged } else { account_route || is_job }
+    keep_user = keep_user && (is_job || includes(["warn", "error"], record.severity))
     if keep_user { out.userId = record.userId }
   }
 }

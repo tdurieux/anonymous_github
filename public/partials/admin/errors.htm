@@ -244,7 +244,7 @@
             </div>
             <div class="aside-block" v-if="row?._userId">
               <div class="aside-label">User<span class="aside-sub" v-if="row?._viewer"> · {{ row?._viewer }}</span></div>
-              <a class="aside-value mono" :href="safeUrl(&quot;/admin/users/&quot; + (row?._userId))">{{ row?._userId }}</a>
+              <a class="aside-value mono" :href="safeUrl(&quot;/admin/users/id:&quot; + (row?._userId))">{{ row?._userId }}</a>
             </div>
             <div class="aside-block" v-else-if="row?._viewer">
               <div class="aside-label">Viewer</div>

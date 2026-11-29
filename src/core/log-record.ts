@@ -78,7 +78,7 @@ export function logRecord(level: string, module: string, args: unknown[]) {
   if (context.method && allowed(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "OTHER"], context.method)) record.method = context.method;
   Object.assign(record, safeDiagnosticFields(details));
   // Validated public project IDs, viewer role and, where allowed, the internal user _id.
-  Object.assign(record, logIdentity(context, details));
+  Object.assign(record, logIdentity(context, details, level));
   // Anonymous request paths are diagnostic fields, never metric labels.
   const requestPath = safeReproductionPath(context.requestPath || details.requestPath, record.method);
   if (requestPath) Object.assign(record, requestReproduction(requestPath, record.method));
