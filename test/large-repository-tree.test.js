@@ -361,7 +361,9 @@ const uri = process.env.PERFORMANCE_MONGO_URI;
     expect(saved.githubAccess.revision).not.to.equal("old-access"); expect(saved.anonymizeDate.getTime()).to.be.greaterThan(1);
     expect(saved.options.terms).to.deep.equal(["after"]);
     expect(await File.countDocuments({ repoId: row.repoId })).to.equal(0); expect(await Path.countDocuments({ repoId: row.repoId })).to.equal(0);
-    expect(jobs).to.have.length(1); expect(jobs[0][1]).to.deep.equal({ repoId: row.repoId });
+    expect(jobs).to.have.length(1);
+    const { logJobId, ...jobData } = jobs[0][1];
+    expect(jobData).to.deep.equal({ repoId: row.repoId }); expect(logJobId).to.match(/^[a-f0-9-]{36}$/);
   });
 
   for (const [label, change] of [...changedSnapshots, ["settings revision", { settingsSavedAt: new Date(1) }]] ) {

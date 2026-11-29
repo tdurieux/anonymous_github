@@ -13668,6 +13668,7 @@ input[type="date"].form-control { font-family: var(--font-sans) !important; font
   .anonymize-page .anonymize-preview-col.reviewer-preview { border-left: 0; padding: 0 16px 20px !important; }
   .reviewer-preview .rp-caption { padding: 14px 0 10px; flex-wrap: wrap; row-gap: 4px; }
   .reviewer-preview .rp-open { display: none; }
+  .reviewer-preview .rp-open.rp-files { display: inline; }
   .reviewer-preview .rp-window { margin: 0; border: 1px solid var(--rp-line); border-radius: 10px; min-height: 64vh; }
   .reviewer-preview .rp-chrome { height: 30px; }
   .reviewer-preview .rp-url { font-size: 11px; margin-left: 6px; }
@@ -14893,3 +14894,6 @@ body.dark-mode .reviewer-preview .rp-preserved-tag { background: rgba(251, 191, 
 .anonymize-page .dated-options .hosting-property label,
 .anonymize-page .dated-options .hosting-date .paper-field-label { color: var(--ink-soft, var(--ink-muted)); }
 @media (max-width: 767px) { .anonymize-page .expiration-choice-row > .expiry-change { min-height: 44px; margin-top: 0; } }
+/* Below 992px the file tree sits off-screen; the caption's Files button is the
+   only way to open it when the preview shows no file (no README, loading, error). */
+@media (min-width: 992px) { .reviewer-preview .rp-open.rp-files { display: none; } }

@@ -1,7 +1,7 @@
 import { ANONYMIZATION_ERRORS } from "./anonymization-errors";
 import { requestReproduction, safeReproductionPath } from "./log-reproduction";
 import { safeDiagnosticFields, errorDiagnostics } from "./log-diagnostics";
-import { LOG_ROUTES } from "./log-diagnostic-schema";
+import { LOG_ROUTES, LOG_THROWN_ERROR_CODES } from "./log-diagnostic-schema";
 import { LOG_MODULES, ERROR_CODES, LOG_EVENTS } from "./log-schema";
 import { randomUUID } from "crypto";
 import { logContext, validTraceId } from "./log-context";
@@ -17,8 +17,9 @@ const events: Record<string, string> = {
   "process heartbeat": "process_heartbeat", "job started": "job_started", "job completed": "job_completed",
   "job failed": "job_failed", "job stalled": "job_stalled", "queue heartbeat": "queue_heartbeat",
 };
-const errorCodes = new Set([
-  ...ERROR_CODES, ...ANONYMIZATION_ERRORS, "zip_unsafe_entry_path",
+// LOG_THROWN_ERROR_CODES is generated from the codes the source throws.
+export const LOG_ERROR_CODES: ReadonlySet<string> = new Set([
+  ...ERROR_CODES, ...ANONYMIZATION_ERRORS, ...LOG_THROWN_ERROR_CODES, "zip_unsafe_entry_path",
   "repo_renamed", "preparation_interrupted", "commit_not_found", "zip_not_available", "token_refresh_failed", "quota_exceeded", "quota_repository_limit", "quota_storage_limit", "github_rate_limit_exceeded", "github_app_reconnect_required", "github_token_invalid",
   "repository_expired", "repository_not_ready", "repository_not_found", "repository_job_cancelled",
   "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "ENOTFOUND", "EPIPE", "ABORT_ERR",
@@ -57,7 +58,7 @@ export function logRecord(level: string, module: string, args: unknown[]) {
   }
   if (Number.isSafeInteger(context.attempt)) record.attempt = context.attempt;
   for (const key of LOG_NUMBERS) if (typeof details[key] === "number" && Number.isFinite(details[key])) record[key] = details[key];
-  const code = [details.code, details.message].find(value => typeof value === "string" && errorCodes.has(value));
+  const code = [details.code, details.message].find(value => typeof value === "string" && LOG_ERROR_CODES.has(value));
   if (code) record.errorCode = code;
   if (allowed(["protocol", "credentials", "port", "host"], details.reason)) record.reason = details.reason;
   if (allowed(["parse", "find_grant_owners", "reconcile_grant", "persist_installation_block", "reconcile_installation"], details.phase)) record.phase = details.phase;

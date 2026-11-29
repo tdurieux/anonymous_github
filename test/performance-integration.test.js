@@ -996,13 +996,14 @@ const uri = process.env.PERFORMANCE_MONGO_URI;
     const row = await Repo.create({ repoId: "active-staged", status: "ready", statusDate: new Date(), lastView: new Date(),
       treeGeneration: "old", source: { type: "GitHubStream" }, options: { expirationMode: "never" } });
     await File.create({ repoId: row.repoId, treeGeneration: "old", path: "", name: "old.txt" });
-    const repo = new Repository(row), updateMany = File.updateMany;
+    // Completion clears markers through the driver collection (clearStagedRowsInBatches).
+    const repo = new Repository(row), updateMany = File.collection.updateMany;
     Object.defineProperty(repo, "source", { get: () => ({ getFiles: async () => [{ path: "", name: "active.txt", size: 1 }] }) });
-    File.updateMany = function (filter, ...args) {
-      if (filter.treeStaged) return { exec: async () => { throw Error("marker cleanup interrupted"); } };
+    File.collection.updateMany = function (filter, ...args) {
+      if (filter.treeStaged) return Promise.reject(Error("marker cleanup interrupted"));
       return updateMany.call(this, filter, ...args);
     };
-    try { await repo.files({ force: true }); } finally { File.updateMany = updateMany; }
+    try { await repo.files({ force: true }); } finally { File.collection.updateMany = updateMany; }
     expect(await File.countDocuments({ treeStaged: true })).to.equal(1);
     await require("../src/server/schedule").runRepositoryStatusCheck();
     expect((await File.find({ repoId: row.repoId })).map(file => file.name)).to.deep.equal(["active.txt"]);
