@@ -89,6 +89,8 @@
     </div>
   </div>
 
+  <partial-view name="partials/admin/entityErrors.htm" :state="viewState"></partial-view>
+
   <div class="admin-section-header" v-if="userInfo &amp;&amp; userInfo?.isAdmin &amp;&amp; user &amp;&amp; user?.username == userInfo?.username">
     <h2><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-key"></use></svg> API tokens</h2>
     <span class="section-count">{{ tokens?.length }}</span>

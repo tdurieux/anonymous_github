@@ -5,6 +5,7 @@ import { render as signinTemplate } from "../partials/signin.htm";
 import { render as template0 } from "../partials/404.htm";
 import { render as template1 } from "../partials/admin/conferences.htm";
 import { render as template2 } from "../partials/admin/errors.htm";
+import { render as adminEntityErrorsTemplate } from "../partials/admin/entityErrors.htm";
 import { render as template3 } from "../partials/admin/overview.htm";
 import { render as template4 } from "../partials/admin/queues.htm";
 import { render as template5 } from "../partials/admin/repositories.htm";
@@ -39,6 +40,7 @@ export const templates = {
   "partials/admin/emails.htm": adminEmailsTemplate,
   "partials/admin/conferences.htm": template1,
   "partials/admin/errors.htm": template2,
+  "partials/admin/entityErrors.htm": adminEntityErrorsTemplate,
   "partials/admin/overview.htm": template3,
   "partials/admin/queues.htm": template4,
   "partials/admin/repositories.htm": template5,

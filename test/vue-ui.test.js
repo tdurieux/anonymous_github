@@ -81,361 +81,216 @@ describe("Vue 3 UI", function () {
   let ui;
   afterEach(() => ui?.close());
 
-  it("renders useful history occurrences with visible times and selected tabs", async () => {
-    const entries=[0,2,1].map(n=>({ts:new Date(Date.UTC(2026,10,14,12,n)).toISOString(),level:'error',module:'route',message:'application_log',raw:[{event:'application_log',service:'api',httpStatus:500,...(n===2?{method:'GET',route:'/api/repo/:repoId/file/:path'}:{})}]}));
-    ui=await browser('/',{'/api/user':{username:'admin',isAdmin:true,status:'ready'},'/api/admin/errors':{available:true,total:3,entries},'/api/admin/errors/investigation':{state:'disabled',groups:[]}});
-    await ui.go('/admin/errors'); const doc=ui.window.document;
-    doc.querySelector('#error-source-history').click();await delay(20);
-    doc.querySelector('button.errors-row-main').click();await delay(20);
-    const tab=[...doc.querySelectorAll('.history-source .detail-tabs button')].find(b=>b.textContent.startsWith('Occurrences'));
-    tab.click();await delay(20);
-    expect(tab.getAttribute('aria-pressed')).equal('true');expect(tab.classList.contains('active')).equal(true);
-    const items=[...doc.querySelectorAll('.history-occurrence-list li')];expect(items).length(3);
-    expect(items.map(item=>item.querySelector('time').getAttribute('datetime'))).deep.equal([entries[1].ts,entries[2].ts,entries[0].ts]);
-    expect(items[0].textContent).include('GET /api/repo/:repoId/file/:path');
-    expect(items[1].textContent).include('Request route was not captured.').and.include('Exception frames were not captured.');
-    expect(items[0].querySelector('time').classList.contains('when-abs')).equal(false);
-    const record=items[0].querySelector('details');record.querySelector('summary').click();expect(record.open).equal(true);
-    expect(record.querySelector('.history-occurrence-record pre').textContent).include('application_log');expect(ui.errors).deep.equal([]);
-  });
-
-  it("shows normalized request routes and exception frames in both admin sources", async () => {
-    const now=new Date().toISOString(), requestId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-    const sample={event:'application_log',service:'api',module:'route',severity:'error',httpStatus:500,method:'GET',route:'/api/repo/:repoId/file/:path',repoId:'demo-123',requestPath:'/api/repo/demo-123/file/docs/reproduce%20issue.md',errorType:'TypeError',errorStack:'at printError (build/server/routes/route-utils.js:200:7)',causeType:'RangeError',causeStack:'at <anonymous> (build/core/repository.js:410:9)',requestId};
-    ui=await browser('/',{
-      '/api/user':{username:'admin',isAdmin:true,status:'ready'},
-      '/api/admin/errors/investigation':{state:'ready',window:'1h',groups:[{fingerprint:'diagnostic',count:1,sample,first:now,last:now}]},
-      '/api/admin/errors/correlation':{state:'ready',events:[{...sample,timestamp:now}]},
-      '/api/admin/errors':{available:true,total:1,entries:[{ts:now,level:'error',module:'route',message:'TypeError',raw:[sample]}]},
-    });
-    await ui.go('/admin/errors');const doc=ui.window.document;
-    doc.querySelector('.log-event-button').click();await delay(30);
-    expect(doc.querySelector('#log-detail-title').textContent).equal('TypeError');
-    expect(doc.querySelector('.log-timeline .log-request-route').textContent).include('GET '+sample.requestPath);
-    expect(doc.querySelector('.log-reproduction').textContent).include('demo-123').and.include(sample.requestPath);
-    let copiedPath;Object.defineProperty(ui.window.navigator,'clipboard',{configurable:true,value:{writeText:async value=>{copiedPath=value;}}});
-    doc.querySelector('.log-reproduction button').click();await delay(10);expect(copiedPath).equal(sample.requestPath);
-    const frames=doc.querySelector('.log-timeline .log-error-stack');expect(frames.open).equal(false);
-    frames.querySelector('summary').click();expect(frames.open).equal(true);
-    expect(frames.textContent).include(sample.errorStack).and.include('RangeError').and.include(sample.causeStack);
-    doc.querySelector('#error-source-history').click();await delay(20);
-    doc.querySelector('button.errors-row-main').click();await delay(20);
-    expect(doc.querySelector('.history-source .log-request-route').textContent).include(sample.route);
-    [...doc.querySelectorAll('.history-source .detail-tabs button')].find(b=>b.textContent==='Stack').click();await delay(20);
-    expect(doc.querySelector('.stack-pre').textContent).include(sample.errorStack).and.include(sample.causeStack);
-    expect(ui.errors).deep.equal([]);
-  });
-
-  it("investigates grouped admin logs with bounded filters and a safe correlated timeline", async () => {
-    const requestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  // ---- Admin › Errors: one list of issues, issue page, request view ----
+  const ERR_REQ = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const errIssue = (extra = {}) => {
     const now = new Date().toISOString();
-    ui = await browser("/", {
-      "/api/user": {username:"admin",isAdmin:true,status:"ready"},
-      "/api/admin/errors": {entries:[],available:true,redisCollecting:false,total:0},
-      "/api/admin/errors/investigation": {state:"partial",window:"1h",start:now,end:now,captured:3,groups:[{fingerprint:"fixture",count:3,first:now,last:now,sample:{service:"worker",release:"abcdef1",event:"job_failed",severity:"error",module:"queue",errorCode:"<img src=x onerror=evil>",requestId}}],telemetry:{missing:["streamers"],partial:true,instances:[],collector:{state:"unreachable",dropped:null}}},
-      "/api/admin/errors/correlation": {state:"ready",start:now,end:now,events:[{timestamp:now,service:"api",event:"request_completed",requestId},{timestamp:now,service:"worker",event:"job_failed",requestId,ms:25}]},
-    });
+    return { id: "issue-1", title: "GitHub returned an error", code: "upstream_error", errorCode: "upstream_error", status: 502, service: "api", route: "/api/repo/:repoId/file/:path", method: "GET",
+      count: 3, requests: 3, jobs: 0, repoCount: 1, repos: [{ id: "repo-one", count: 3, last: now }], userCount: 1, users: [{ id: "65f0c0de0000000000000001", count: 1, last: now }],
+      viewers: { signedIn: 1, visitors: 2, anonymous: 0, notRecorded: 0 }, first: now, last: now, firstRelease: "abcdef1", newInRelease: null, failingNow: true, trend: [0, 1, 2],
+      routeCount: 2, routes: [{ route: "/api/repo/:repoId/file/:path", method: "GET", count: 2, last: now }, { route: "/api/repo/:repoId/zip", method: "GET", count: 1, last: now }], routeKnown: 3,
+      cause: { source: "github", label: "GitHub", summary: "GitHub answered 502 on GET /repos/{owner}/{repo}/contents/* in 3 of 3 failures.", detail: "", evidence: [] },
+      occurrences: [{ timestamp: now, requestId: ERR_REQ, repoId: "repo-one", viewer: "visitor", requestPath: "/api/repo/repo-one/file/a.py", method: "GET", route: "/api/repo/:repoId/file/:path", status: 502, service: "api" },
+        { timestamp: now, repoId: "repo-one", viewer: "owner", userId: "65f0c0de0000000000000001", status: 502, service: "api" }],
+      sample: { timestamp: now, service: "api", errorCode: "upstream_error", status: 502, requestId: ERR_REQ }, ...extra };
+  };
+  const errData = (extra = {}) => ({ source: "central", state: "ready", centralState: "ready", window: "24h", start: new Date(Date.now() - 86400000).toISOString(), end: new Date().toISOString(),
+    filters: { service: "", repoId: "", userId: "" }, captured: 9, redisCollecting: true, issues: [errIssue()],
+    expected: { count: 4, groups: [{ code: "file_not_found", status: 404, count: 4, last: new Date().toISOString() }] }, excluded: { slow: 7, interrupted: 2 },
+    summary: { issues: 1, failingNow: 1, failedRecords: 3, repositories: 1, users: 1, upstreamShare: 100 },
+    names: { repos: { "repo-one": { ownerId: "65f0c0de0000000000000001", owner: "alice", source: "alice/private-source" } }, users: { "65f0c0de0000000000000001": "alice" } }, ...extra });
+  const admin = { username: "admin", isAdmin: true, status: "ready" };
+
+  it("lists issues with impact, cause and the noise kept out, without rendering markup", async () => {
+    const evil = errIssue({ id: "evil", title: "<img src=x onerror=evil>", code: "<img src=x onerror=evil>", failingNow: false });
+    ui = await browser("/", { "/api/user": admin, "/api/admin/errors/issues": errData({ issues: [errIssue(), evil] }) });
     await ui.go("/admin/errors");
     const doc = ui.window.document;
-    expect(doc.body.textContent).to.include("Partial results").and.include("Collection is off").and.include("dropped events since collector start: unknown");
-    expect(doc.querySelector(".log-table img")).to.equal(null);
-    doc.querySelector(".log-event-button").click(); await delay(20);
-    await delay(50);
-    expect(doc.querySelectorAll(".log-events li")).to.have.length(2);
-    expect(doc.activeElement.id).to.equal("log-detail-title");
-    expect(ui.requests.filter(r=>r.url.pathname==="/api/admin/errors/correlation")).to.have.length(1);
-    const request = ui.requests.find(r=>r.url.pathname==="/api/admin/errors/correlation");
-    expect(request.url.searchParams.get("id")).to.equal(requestId);
-    expect(request.url.searchParams.get("kind")).to.equal("requestId");
-    await ui.input("#log-service","worker","change");
-    await ui.input("#log-window","6h","change");
-    doc.querySelector(".log-filters").dispatchEvent(new ui.window.Event("submit",{bubbles:true,cancelable:true})); await delay(40);
-    const last = ui.requests.filter(r=>r.url.pathname==="/api/admin/errors/investigation").at(-1);
-    expect(last.url.searchParams.get("service")).to.equal("worker"); expect(last.url.searchParams.get("window")).to.equal("6h");
+    const rows = doc.querySelectorAll(".errs-row:not(.errs-row-skeleton)");
+    expect(rows).to.have.length(2);
+    expect(doc.querySelector(".errs-table img")).to.equal(null);
+    expect(rows[0].querySelector("a.errs-title").getAttribute("href")).to.equal("/admin/errors?issue=issue-1");
+    expect(rows[0].querySelector(".errs-more-routes").textContent).to.equal("+1 route");
+    expect(rows[0].textContent).to.include("GitHub returned an error").and.include("502").and.include("Cause: GitHub").and.include("1 repository").and.include("Now");
+    expect(doc.querySelector(".errs-summary").textContent).to.include("100%").and.include("failing now (last 15 min)");
+    expect(doc.querySelector(".errs-source").textContent).to.include("From central logs · last 24 h");
+    expect(doc.querySelector(".errs-noise").textContent).to.include("9").and.include("slow or interrupted");
+    expect(doc.querySelector(".errs-noise a").getAttribute("href")).to.equal("/admin/#performance");
+    expect(doc.querySelector(".errs-expected").open).to.equal(false);
+    expect(doc.querySelector(".errs-expected").textContent).to.include("file_not_found");
+    expect(doc.body.textContent).not.to.include("private-source/");
+    const request = ui.requests.find(r => r.url.pathname === "/api/admin/errors/issues");
+    expect(request.url.searchParams.get("window")).to.equal("24h");
+    await ui.input("#errs-search", "upstream");
+    expect(doc.querySelectorAll(".errs-row")).to.have.length(1);
+    await ui.input("#errs-search", "nothing-like-this");
+    expect(doc.querySelector(".errs-list").textContent).to.include("No issue matches");
     expect(ui.errors).to.deep.equal([]);
   });
 
-  it("filters returned groups without hiding edge 5xx and restores investigation focus", async () => {
-    const requestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-    const now = new Date().toISOString();
-    const historySample = {requestId, jobId:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", service:"worker", event:"job_failed", severity:"error", status:502};
-    const historyEntry = {ts:now,level:"error",module:"queue",message:"history_only",raw:[historySample]};
-    ui = await browser("/", {
-      "/api/user": {username:"admin",isAdmin:true,status:"ready"},
-      "/api/admin/errors": {entries:[historyEntry],available:true,total:1},
-      "/api/admin/errors/investigation": {state:"ready",window:"1h",captured:12,end:now,groups:[
-        {fingerprint:"edge",count:9,last:now,first:now,sample:{event:"http_access",service:"nginx",severity:"info",status:504,requestId}},
-        {fingerprint:"warn",count:3,last:now,first:now,sample:{event:"retry",service:"worker",severity:"warn"}},
-      ]},
-      "/api/admin/errors/correlation": {state:"empty",events:[]},
-    });
+  it("sends repo: and user: searches and the window to the server as validated filters", async () => {
+    ui = await browser("/", { "/api/user": admin, "/api/admin/errors/issues": request => errData({ filters: { service: "", repoId: request.url.searchParams.get("repoId") || "", userId: request.url.searchParams.get("userId") || "" } }) });
     await ui.go("/admin/errors");
     const doc = ui.window.document;
-    expect(doc.querySelector('.history-source').style.display).to.equal('none');
-    await ui.input('.log-local-filters select', 'error', 'change');
-    expect(doc.querySelectorAll('.log-table tbody tr')).to.have.length(1);
-    expect(doc.querySelector('.log-table').textContent).to.include('http_access').and.include('Failure');
-    expect(doc.querySelector('.log-local-filters + p').textContent).to.include('1 of 2 returned groups');
-    await ui.input('.log-search input', 'absent');
-    expect(doc.querySelector('.log-results').textContent).to.include('No returned groups match');
-    doc.querySelector('.log-results button').click(); await delay(30);
-    const detail = doc.querySelector('.log-event-button'); detail.focus(); detail.click(); await delay(30);
-    expect(doc.activeElement.id).to.equal('log-detail-title');
-    expect(doc.querySelector('.log-detail').textContent).to.include(requestId).and.include('info');
-    expect(doc.querySelector('.log-list-view').style.display).to.equal('none');
-    expect(doc.querySelector('#log-detail-title').textContent).to.equal('http_access');
-    expect(doc.querySelector('.log-sample-panel').textContent).to.include('http_access').and.include('nginx');
-    expect(doc.querySelector('#trace-selector-requestId').getAttribute('aria-pressed')).to.equal('true');
-    const identifier = doc.querySelector('.log-detail .log-value-reveal');
-    expect(identifier.open).to.equal(false);
-    expect(identifier.querySelector('summary').textContent).not.to.include(requestId);
-    expect(identifier.querySelector('span').textContent).to.equal(requestId);
-    let copiedIdentifier;
-    Object.defineProperty(ui.window.navigator, 'clipboard', {configurable:true,value:{writeText:async value => { copiedIdentifier = value; }}});
-    doc.querySelector('.log-detail .log-copy-value').click(); await delay(30);
-    expect(copiedIdentifier).to.equal(requestId);
-    expect(doc.querySelector(".log-table").textContent).not.to.include("aaaaaaaa");
-    doc.querySelector('.log-back').click(); await delay(30);
-    expect(doc.activeElement).to.equal(detail);
-    expect(doc.querySelector('.log-list-view').style.display).not.to.equal('none');
-    detail.click(); await delay(30);
-    const trigger = doc.querySelector('.log-trace-button'); trigger.focus(); trigger.click(); await delay(30);
-    expect(doc.activeElement.id).to.equal('log-timeline-title');
-    expect(doc.querySelector('#log-timeline-title').textContent).to.equal('Related events');
-    doc.querySelector('.log-timeline button').click(); await delay(30);
-    expect(doc.activeElement).to.equal(trigger);
-    doc.querySelector('#error-source-history').click(); await delay(30);
-    const row = doc.querySelector('button.errors-row-main');
-    expect(row.getAttribute('aria-expanded')).to.equal('false'); row.click(); await delay(30);
-    expect(row.getAttribute('aria-expanded')).to.equal('true');
-    expect(doc.getElementById(row.getAttribute('aria-controls'))).not.to.equal(null);
-    expect(doc.querySelector('.history-fields')).not.to.equal(null);
-    expect(doc.querySelector('.detail-main pre')).to.equal(null);
-    [...doc.querySelectorAll('.detail-tabs button')].find(button => button.textContent === 'Raw').click(); await delay(30);
-    expect(JSON.parse(doc.querySelector('.detail-main pre').textContent)).to.deep.equal(historyEntry);
-    [...doc.querySelectorAll('.detail-actions button')].find(button => button.textContent.includes('Copy JSON')).click(); await delay(30);
-    expect(JSON.parse(copiedIdentifier)).to.deep.equal(historyEntry);
-    expect(doc.querySelector('.history-management').open).to.equal(false);
-    expect(ui.requests.filter(r=>r.url.pathname==='/api/admin/errors/investigation')).to.have.length(1);
+    await ui.input("#errs-search", "repo:repo-one user:65f0c0de0000000000000001 upstream"); await delay(400);
+    const last = () => ui.requests.filter(r => r.url.pathname === "/api/admin/errors/issues").at(-1);
+    expect(last().url.searchParams.get("repoId")).to.equal("repo-one");
+    expect(last().url.searchParams.get("userId")).to.equal("65f0c0de0000000000000001");
+    expect(doc.querySelector(".errs-search-hint").textContent).to.include("repository repo-one").and.include("alice");
+    await ui.input("#errs-search", "user:alice"); await delay(400);
+    expect(doc.querySelector(".errs-search-hint").textContent).to.include("not a repository ID or a 24-character user ID");
+    expect(last().url.searchParams.get("userId")).to.equal(null);
+    await ui.input("#errs-window", "6h", "change"); await delay(40);
+    expect(last().url.searchParams.get("window")).to.equal("6h");
     expect(ui.errors).to.deep.equal([]);
   });
 
-  it("ignores superseded central requests and closed timeline responses", async () => {
+  it("opens an issue from its link, moves focus to the heading and back to the row", async () => {
+    const many = errIssue();
+    many.occurrences = Array.from({ length: 12 }, (_, i) => ({ ...many.occurrences[0], timestamp: new Date(Date.now() - i * 60000).toISOString() }));
+    ui = await browser("/", { "/api/user": admin, "/api/admin/errors/issues": errData({ issues: [many] }) });
+    await ui.go("/admin/errors");
+    const doc = ui.window.document;
+    doc.querySelector("a.errs-title").click(); await delay(60);
+    const routes = [...doc.querySelectorAll(".errs-routes li")];
+    expect(routes.map(li => [li.querySelector("code").textContent, li.querySelector(".errs-num").textContent])).to.deep.equal([["GET /api/repo/:repoId/file/:path", "2 failures"], ["GET /api/repo/:repoId/zip", "1 failures"]]);
+    expect(doc.querySelectorAll(".errs-occurrences li")).to.have.length(10);
+    doc.querySelector(".errs-show-all").click(); await delay(20);
+    expect(doc.querySelectorAll(".errs-occurrences li")).to.have.length(12);
+    expect(doc.querySelector(".errs-show-all")).to.equal(null);
+    expect(ui.window.location.search).to.equal("?issue=issue-1");
+    expect(doc.activeElement.id).to.equal("errs-detail-title");
+    expect(doc.activeElement.textContent).to.equal("GitHub returned an error");
+    expect(doc.querySelector(".errs-cause").textContent).to.include("Likely cause: GitHub").and.include("in 3 of 3 failures");
+    const repoLink = doc.querySelector(".errs-repos a[href='/admin/repositories?search=repo-one']");
+    expect(repoLink).to.not.equal(null);
+    expect(doc.querySelector(".errs-repos a[href='/admin/users/id:65f0c0de0000000000000001']").textContent).to.equal("@alice");
+    expect(doc.querySelector(".errs-who").textContent).to.include("1 by owners, coauthors or admins").and.include("2 by signed-in visitors").and.include("0 not signed in");
+    expect(doc.querySelector(".errs-list").style.display).to.equal("none");
+    [...doc.querySelectorAll(".errs-detail a.btn")].find(a => a.textContent.includes("All errors")).click(); await delay(60);
+    expect(doc.activeElement.getAttribute("data-issue-link")).to.equal("issue-1");
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("shows one occurrence as a request waterfall with keyboard-operable tabs and not-recorded placeholders", async () => {
+    const now = Date.now(), iso = ms => new Date(now - ms).toISOString();
+    ui = await browser("/", {
+      "/api/user": admin, "/api/admin/errors/issues": errData(),
+      "/api/admin/errors/correlation": { state: "ready", events: [
+        { timestamp: iso(0), service: "nginx", event: "edge_request", status: 502, ms: 2400, requestId: ERR_REQ },
+        { timestamp: iso(900), service: "api", event: "external_request", upstreamHost: "api.github.com", upstreamMethod: "GET", upstreamEndpoint: "/repos/{owner}/{repo}/contents/*", upstreamStatus: 502, ms: 600, requestId: ERR_REQ },
+        { timestamp: iso(5), service: "api", event: "application_log", errorCode: "upstream_error", status: 502, requestId: ERR_REQ, errorType: "AnonymousError", errorStack: "at get (build/core/source/GitHubStream.js:10:2)" },
+      ] },
+    });
+    await ui.go("/admin/errors?issue=issue-1&occurrence=0"); await delay(60);
+    const doc = ui.window.document;
+    const trace = ui.requests.find(r => r.url.pathname === "/api/admin/errors/correlation");
+    expect(trace.url.searchParams.get("kind")).to.equal("requestId");
+    expect(trace.url.searchParams.get("id")).to.equal(ERR_REQ);
+    expect(trace.url.searchParams.get("window")).to.equal("24h");
+    expect(doc.querySelector("#errs-detail-title").textContent).to.equal("GET /api/repo/repo-one/file/a.py");
+    expect(doc.querySelector(".errs-chips").textContent).to.include("Viewer: signed-in visitor").and.include("repo-one").and.include("@alice");
+    const steps = [...doc.querySelectorAll(".errs-waterfall li")];
+    expect(steps.map(li => li.querySelector("strong").textContent)).to.deep.equal(["edge request", "GitHub · GET", "upstream_error"]);
+    expect(steps[1].classList.contains("k-external")).to.equal(true);
+    expect(steps[2].classList.contains("is-failure")).to.equal(true);
+    const step = steps[2].querySelector("button");
+    expect(step.getAttribute("aria-expanded")).to.equal("false");
+    step.click(); await delay(20);
+    expect(doc.querySelector(".errs-step-detail").textContent).to.include("GitHubStream.js:10");
+    const tab = doc.querySelector("#errs-tab-timeline");
+    expect(tab.getAttribute("aria-selected")).to.equal("true");
+    tab.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await delay(30);
+    expect(doc.activeElement.id).to.equal("errs-tab-request");
+    expect(doc.querySelector("#errs-panel-request").textContent).to.include("excluded: query strings are never logged").and.include("/api/repo/repo-one/file/a.py");
+    doc.querySelector("#errs-tab-exception").click(); await delay(20);
+    expect(doc.querySelector("#errs-panel-exception").textContent).to.include("AnonymousError");
+    doc.querySelector("#errs-tab-fields").click(); await delay(20);
+    let copied; Object.defineProperty(ui.window.navigator, "clipboard", { configurable: true, value: { writeText: async value => { copied = value; } } });
+    doc.querySelector("#errs-panel-fields button").click(); await delay(20);
+    expect(JSON.parse(copied)).to.include({ errorCode: "upstream_error", requestId: ERR_REQ });
+    // The second occurrence has no request ID, path or exception: quiet placeholders, no lookup.
+    [...doc.querySelectorAll(".errs-pager a")].find(a => a.textContent === "Older").click(); await delay(60);
+    expect(ui.requests.filter(r => r.url.pathname === "/api/admin/errors/correlation")).to.have.length(1);
+    doc.querySelector("#errs-tab-timeline").click(); await delay(20);
+    expect(doc.querySelector("#errs-panel-timeline").textContent).to.include("no request or job ID");
+    doc.querySelector("#errs-tab-request").click(); await delay(20);
+    expect(doc.querySelectorAll("#errs-panel-request .errs-placeholder").length).to.be.greaterThan(2);
+    expect(doc.querySelector(".errs-chips").textContent).to.include("Viewer: owner");
+    expect(doc.querySelectorAll(".errs-chips a[href='/admin/users/id:65f0c0de0000000000000001']")).to.have.length(1);
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("falls back to the application history and lets the admin choose it", async () => {
+    ui = await browser("/", { "/api/user": admin, "/api/admin/errors/issues": request => errData(request.url.searchParams.get("source") === "history"
+      ? { source: "history", centralState: "skipped" } : { source: "history", centralState: "unreachable" }) });
+    await ui.go("/admin/errors");
+    const doc = ui.window.document;
+    expect(doc.querySelector(".errs-source").textContent).to.include("From application history (Redis)").and.include("Central logs did not answer");
+    doc.querySelector("details.errs-settings").open = true;
+    [...doc.querySelectorAll(".errs-settings .seg-chip")].find(b => b.textContent.includes("history only")).click(); await delay(40);
+    expect(ui.requests.filter(r => r.url.pathname === "/api/admin/errors/issues").at(-1).url.searchParams.get("source")).to.equal("history");
+    expect(doc.querySelector(".errs-source").textContent).to.include("not used while this switch is on");
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("ignores superseded list responses and timelines that arrive after leaving the request", async () => {
     const pending = [], traces = [];
-    ui = await browser("/", {
-      "/api/user": {username:"admin",isAdmin:true,status:"ready"},
-      "/api/admin/errors/investigation": () => new Promise(resolve => pending.push(resolve)),
-      "/api/admin/errors/correlation": () => new Promise(resolve => traces.push(resolve)),
-    });
+    ui = await browser("/", { "/api/user": admin, "/api/admin/errors/issues": () => new Promise(resolve => pending.push(resolve)), "/api/admin/errors/correlation": () => new Promise(resolve => traces.push(resolve)) });
     await ui.go("/admin/errors");
     const doc = ui.window.document;
-    doc.querySelector('.log-filters').dispatchEvent(new ui.window.Event('submit', {bubbles:true,cancelable:true}));
-    await delay(20);
-    const sample = {event:'latest_event',severity:'error',requestId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'};
-    pending[1]({state:'ready',groups:[{fingerprint:'latest',sample,count:1}]}); await delay(30);
-    pending[0]({state:'disabled',groups:[]}); await delay(30);
-    expect(doc.querySelector('.log-results').textContent).to.include('latest_event');
-    doc.querySelector('.log-event-button').click(); await delay(20);
+    expect(doc.querySelector(".errs-list").getAttribute("aria-busy")).to.equal("true");
+    expect(doc.querySelectorAll(".errs-row-skeleton").length).to.be.greaterThan(0);
+    await ui.input("#errs-window", "1h", "change"); await delay(30);
+    pending[1](errData({ window: "1h", issues: [errIssue({ title: "latest_issue" })] })); await delay(30);
+    pending[0](errData({ issues: [errIssue({ title: "obsolete_issue" })] })); await delay(30);
+    expect(doc.querySelector(".errs-table").textContent).to.include("latest_issue").and.not.include("obsolete_issue");
+    await ui.go("/admin/errors?issue=issue-1&occurrence=0"); await delay(30);
     expect(traces).to.have.length(1);
-    doc.querySelector('.log-timeline button').click(); await delay(30);
-    traces[0]({state:'ready',events:[{event:'late_event'}]}); await delay(30);
-    expect(doc.querySelector('.log-timeline')).to.equal(null);
+    await ui.go("/admin/errors?issue=issue-1"); await delay(30);
+    traces[0]({ state: "ready", events: [{ timestamp: new Date().toISOString(), event: "late_event" }] }); await delay(30);
+    await ui.go("/admin/errors?issue=issue-1&occurrence=1"); await delay(30);
+    expect(doc.body.textContent).not.to.include("late_event");
     expect(ui.errors).to.deep.equal([]);
   });
 
-  it("automatically follows one sample ID and isolates late events across inspectors", async () => {
-    const requestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", jobId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-    const traces = [];
-    ui = await browser("/", {
-      "/api/user": {username:"admin",isAdmin:true,status:"ready"},
-      "/api/admin/errors/investigation": {state:"ready",window:"6h",groups:[
-        {fingerprint:"both",count:1,sample:{event:"both_ids",requestId,jobId,severity:"error"}},
-        {fingerprint:"job",count:1,sample:{event:"job_only",jobId,severity:"error"}},
-        {fingerprint:"none",count:1,sample:{event:"no_id",service:"nginx",status:504,severity:"info"}},
-      ]},
-      "/api/admin/errors/correlation": request => new Promise(resolve => traces.push({request,resolve})),
-    });
-    await ui.go('/admin/errors');
-    const doc=ui.window.document, open=index=>doc.querySelectorAll('.log-event-button')[index].click();
-    open(0); await delay(30);
-    expect(traces).to.have.length(1);
-    expect(traces[0].request.url.searchParams.get('kind')).to.equal('requestId');
-    expect(traces[0].request.url.searchParams.get('id')).to.equal(requestId);
-    expect(traces[0].request.url.searchParams.get('window')).to.equal('6h');
-    doc.querySelector('.log-all-fields summary').click();
-    doc.querySelector('.log-value-reveal summary').click(); await delay(30);
-    expect(traces).to.have.length(1); // Native disclosure must never trigger another lookup.
-    doc.querySelector('.log-back').click(); await delay(20);
-    open(1); await delay(30);
-    expect(traces).to.have.length(2);
-    expect(traces[1].request.url.searchParams.get('kind')).to.equal('jobId');
-    expect(traces[1].request.url.searchParams.get('id')).to.equal(jobId);
-    traces[1].resolve({state:'ready',events:[{event:'current_job_event'}]}); await delay(30);
-    traces[0].resolve({state:'ready',events:[{event:'obsolete_request_event'}]}); await delay(30);
-    expect(doc.querySelector('.log-events').textContent).to.include('current_job_event').and.not.include('obsolete_request_event');
-    doc.querySelector('.log-back').click(); await delay(20);
-    open(2); await delay(30);
-    expect(traces).to.have.length(2);
-    expect(doc.querySelector('.log-no-trace').textContent).to.include('no correlation ID').and.include('HTTP 504').and.include('recorded');
-    expect(doc.querySelector('.log-sample-panel').textContent).to.include('nginx');
-    expect(doc.querySelector('.log-timeline')).to.equal(null);
-    doc.querySelector('.log-back').click(); await delay(20);
-    open(0); await delay(30);
-    doc.querySelector('#error-source-history').click(); await delay(20);
-    traces[2].resolve({state:'ready',events:[{event:'obsolete_source_event'}]}); await delay(30);
-    expect(doc.querySelector('.log-inspector')).to.equal(null);
-    expect(doc.querySelector('.log-events')).to.equal(null);
-    expect(ui.errors).to.deep.equal([]);
-  });
-
-  it("keeps Redis history usable when admin central lookup is disabled or unreachable", async () => {
-    let state = "disabled";
-    ui = await browser("/", {
-      "/api/user": {username:"admin",isAdmin:true,status:"ready"},
-      "/api/admin/errors": {entries:[{ts:new Date().toISOString(),level:"error",module:"queue",message:"upstream_error",raw:[{code:"upstream_error",status:502}]}],available:true,redisCollecting:true,total:1},
-      "/api/admin/errors/investigation": () => ({state,groups:[]}),
-    });
-    await ui.go("/admin/errors");
-    expect(ui.window.document.body.textContent).to.include("Central lookup is not configured").and.include("upstream_error");
-    state = "unreachable";
-    ui.window.document.querySelector(".log-filters").dispatchEvent(new ui.window.Event("submit",{bubbles:true,cancelable:true})); await delay(40);
-    expect(ui.window.document.body.textContent).to.include("Central logging is unreachable");
-    ui.window.document.querySelector('#error-source-history').click(); await delay(30);
-    expect(ui.window.document.querySelector('.log-state').textContent).to.include("Redis history is reachable");
-    expect(ui.window.document.querySelector('.error-health-strip button').textContent).to.equal("Refresh history");
-    expect(ui.errors).to.deep.equal([]);
-  });
-
-  it("loads older safe Redis records when a whole page was rejected", async () => {
-    ui = await browser("/", {
-      "/api/user": {username:"admin",isAdmin:true,status:"ready"},
-      "/api/admin/errors/investigation": {state:"disabled",groups:[]},
-      "/api/admin/errors": request => request.url.searchParams.get("offset") === "250" || Number(request.url.searchParams.get("limit")) >= 251
-        ? {entries:[{ts:new Date().toISOString(),level:"error",module:"queue",message:"upstream_error",raw:[{code:"upstream_error",status:502}]}],available:true,total:251,nextOffset:251}
-        : {entries:[],available:true,total:251,nextOffset:250,redactedEntries:250},
-    });
-    await ui.go("/admin/errors");
-    const button=ui.window.document.querySelector(".errors-pager button");
-    expect(button).not.to.equal(null); button.click(); await delay(40);
-    expect(ui.window.document.body.textContent).to.include("upstream_error").and.include("invalid legacy records were omitted");
-    ui.window.document.querySelector('#error-source-history').click(); await delay(30);
-    ui.window.document.querySelector('.error-health-strip button').click(); await delay(40);
-    expect(ui.requests.filter(r => r.url.pathname === "/api/admin/errors").at(-1).url.searchParams.get("limit")).to.equal("251");
-    expect(ui.window.document.body.textContent).to.include("upstream_error");
-    expect(ui.errors).to.deep.equal([]);
-  });
-
-  it("preserves inspector list filters and clears details on source change and refresh", async () => {
-    const now = new Date().toISOString(), requestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-    const row = {ts:now,level:"error",module:"queue",message:"history_failure",raw:[{requestId,status:502}]};
-    ui = await browser("/", {
-      "/api/user": {username:"admin",isAdmin:true,status:"ready"},
-      "/api/admin/errors": {entries:[row],available:true,total:1},
-      "/api/admin/errors/investigation": {state:"ready",groups:[{fingerprint:"one",sample:{event:"job_failed",errorCode:"fixture_failure",severity:"error",requestId},count:2,first:now,last:now}]},
-      "/api/admin/errors/correlation": {state:"empty",events:[]},
-    });
-    await ui.go('/admin/errors');
-    const doc=ui.window.document;
-    await ui.input('.log-search input','fixture');
-    const open=doc.querySelector('.log-event-button'); open.click(); await delay(20);
-    expect(doc.querySelector('.log-list-view').style.display).to.equal('none');
-    expect(doc.querySelector('.log-all-fields').open).to.equal(false);
-    doc.querySelector('.log-back').click(); await delay(20);
-    expect(doc.activeElement).to.equal(open);
-    expect(doc.querySelector('.log-search input').value).to.equal('fixture');
-    open.click(); await delay(20);
-    doc.querySelector('#error-source-history').click(); await delay(20);
-    expect(doc.querySelector('.log-inspector')).to.equal(null);
-    doc.querySelector('button.errors-row-main').click(); await delay(20);
-    expect(doc.activeElement.id).to.equal('history-inspector-title');
-    doc.querySelector('.history-source .log-back').click(); await delay(20);
-    expect(doc.activeElement.matches('button.errors-row-main')).to.equal(true);
-    doc.querySelector('button.errors-row-main').click(); await delay(20);
-    doc.querySelector('.error-health-strip button').click(); await delay(30);
-    expect(doc.querySelector('#history-inspector-title')).to.equal(null);
-    doc.querySelector('#error-source-central').click(); await delay(20);
-    doc.querySelector('.log-event-button').click(); await delay(20);
-    doc.querySelector('.error-health-strip button').click(); await delay(30);
-    expect(doc.querySelector('#log-detail-title')).to.equal(null);
-    expect(ui.errors).to.deep.equal([]);
-  });
-
-  it("lets slow Redis history finish across polls and protects pending older pages", async () => {
-    const pending = [], polls = [];
-    ui = await browser("/", {
-      "/api/user": {username:"admin",isAdmin:true,status:"ready"},
-      "/api/admin/errors": request => new Promise(resolve => pending.push({request,resolve})),
-      "/api/admin/errors/investigation": {state:"disabled",groups:[]},
-    });
-    const nativeInterval = ui.window.setInterval.bind(ui.window);
-    ui.window.setInterval = (callback, ms) => ms === 15000 ? (polls.push(callback), -polls.length) : nativeInterval(callback, ms);
+  it("shows offline and empty states and loads diagnostics only when opened", async () => {
+    let fail = true;
+    ui = await browser("/", { "/api/user": admin,
+      "/api/admin/errors/issues": () => fail ? { __status: 503, body: {} } : errData({ issues: [], expected: { count: 0, groups: [] }, excluded: { slow: 0, interrupted: 0 }, redisCollecting: false, summary: { issues: 0, failingNow: 0, failedRecords: 0, repositories: 0, users: 0, upstreamShare: 0 } }),
+      "/api/admin/errors/stats": { available: true, last24h: 7, severity: { error: 1, warn: 6, info: 0 }, buckets: [{ hour: Date.now(), error: 1, warn: 6, info: 0 }], dropped: 0 },
+      "/api/admin/errors/investigation": { state: "stale", telemetry: { missing: ["streamers"], instances: [], collector: { state: "unreachable", dropped: null } } } });
     await ui.go("/admin/errors");
     const doc = ui.window.document;
-    doc.querySelector('#error-source-history').click(); await delay(10);
-    const poll = async () => { polls.forEach(callback => callback()); await delay(20); };
-    expect(polls).to.have.length(2); // History polling and central snapshot freshness.
-    await poll(); await poll(); await poll(); // 15s, 30s, 45s, while request is pending.
-    expect(pending).to.have.length(1);
-    expect(doc.querySelector('.error-health-strip button').disabled).to.equal(true);
-    expect(ui.requests.filter(r=>r.url.pathname==='/api/admin/errors/stats')).to.have.length(4);
-    const entry = message => ({ts:new Date().toISOString(),level:"error",module:"queue",message,raw:[{status:502}]});
-    pending[0].resolve({entries:[entry('slow_success')],available:true,total:251,nextOffset:250}); await delay(30);
-    expect(doc.querySelector('.history-source').textContent).to.include('slow_success');
-    expect(doc.querySelector('.error-health-strip button').disabled).to.equal(false);
-    await poll();
-    expect(pending).to.have.length(2);
-    pending[1].resolve({entries:[entry('next_poll_success')],available:true,total:251,nextOffset:250}); await delay(30);
-    doc.querySelector('.errors-pager button').click(); await delay(20);
-    expect(pending[2].request.url.searchParams.get('offset')).to.equal('250');
-    await poll(); await poll();
-    expect(pending).to.have.length(3);
-    pending[2].resolve({entries:[entry('older_success')],available:true,total:251,nextOffset:251}); await delay(30);
-    expect(doc.querySelector('.history-source').textContent).to.include('next_poll_success').and.include('older_success');
-    await poll();
-    expect(pending).to.have.length(4);
-    expect(pending[3].request.url.searchParams.get('limit')).to.equal('251');
-    await ui.go('/');
-    pending[3].resolve({entries:[entry('disposed_response')],available:true,total:1}); await delay(30);
-    expect(doc.body.textContent).not.to.include('disposed_response');
+    expect(doc.querySelector(".errs-state-error").textContent).to.include("Could not load errors");
+    expect(ui.requests.some(r => r.url.pathname === "/api/admin/errors/stats")).to.equal(false);
+    fail = false;
+    doc.querySelector(".errs-state-error button").click(); await delay(40);
+    expect(doc.querySelector(".errs-state-empty").textContent).to.include("No errors in the last 24 h");
+    const settings = doc.querySelector("details.errs-settings");
+    settings.open = true; settings.dispatchEvent(new ui.window.Event("toggle")); await delay(40);
+    expect(settings.textContent).to.include("Collection is off").and.include("Missing or stale: streamers").and.include("dropped events since collector start: unknown");
+    expect(settings.querySelector(".errs-counters").textContent).to.include("7");
     expect(ui.errors).to.deep.equal([]);
   });
 
-  it("lets slow statistics finish independently and discover older history failures", async () => {
-    const pending = [], polls = [];
-    const entry = (message,status) => ({ts:new Date().toISOString(),level:status>=500?"error":"warn",module:"queue",message,raw:[{status}]});
-    ui = await browser("/", {
-      "/api/user": {username:"admin",isAdmin:true,status:"ready"},
-      "/api/admin/errors/investigation": {state:"disabled",groups:[]},
-      "/api/admin/errors/stats": () => new Promise(resolve=>pending.push(resolve)),
-      "/api/admin/errors": request => ({entries:[entry(request.url.searchParams.get('offset')==='250'?'older_failure':'recent_warning',request.url.searchParams.get('offset')==='250'?502:400)],available:true,total:251,nextOffset:request.url.searchParams.get('offset')==='250'?251:250}),
-    });
-    const nativeInterval=ui.window.setInterval.bind(ui.window);
-    ui.window.setInterval=(callback,ms)=>ms===15000?(polls.push(callback),-polls.length):nativeInterval(callback,ms);
-    await ui.go('/admin/errors');
-    const poll=async()=>{polls.forEach(callback=>callback());await delay(25);};
-    await poll();await poll();await poll();
-    expect(pending).to.have.length(1);
-    expect(ui.requests.filter(r=>r.url.pathname==='/api/admin/errors')).to.have.length(4);
-    pending[0]({available:true,last24h:7,severity:{error:1,warn:6,info:0}});await delay(40);
-    expect(ui.window.document.querySelector('.history-source').textContent).to.include('older_failure');
-    expect(ui.window.document.querySelector('.kpi-value').textContent).to.equal('7');
-    await poll();
-    expect(pending).to.have.length(2);
-    pending[1]({__status:503,body:{}});await delay(25);
-    expect(ui.window.document.querySelector('.history-management').textContent).to.include('Redis counters are unavailable');
-    await poll();expect(pending).to.have.length(3);
-    pending[2]({available:true,last24h:9,severity:{error:1,warn:8,info:0}});await delay(30);
-    expect(ui.window.document.querySelector('.kpi-value').textContent).to.equal('9');
-    expect(ui.errors).to.deep.equal([]);
-  });
-
-  it("marks an old central health snapshot stale without claiming current health", async () => {
-    ui = await browser("/", {
-      "/api/user": {username:"admin",isAdmin:true,status:"ready"},
-      "/api/admin/errors/investigation": {state:"ready",end:new Date(Date.now()-120000).toISOString(),groups:[]},
-    });
-    await ui.go("/admin/errors");
-    expect(ui.window.document.querySelector(".log-state").textContent).to.include("snapshot is stale");
+  it("shows a repository's and a user's issues on their admin pages", async () => {
+    const issues = request => errData({ filters: { service: "", repoId: request.url.searchParams.get("repoId") || "", userId: request.url.searchParams.get("userId") || "" } });
+    ui = await browser("/", { "/api/user": admin, "/api/admin/errors/issues": issues,
+      "/api/admin/repos": { total: 1, results: [{ repoId: "repo-one", status: "ready", source: { repositoryName: "alice/repo" }, options: {} }], statusCounts: [] } });
+    await ui.go("/admin/repositories?search=repo-one"); await delay(60);
+    const doc = ui.window.document;
+    const req = ui.requests.filter(r => r.url.pathname === "/api/admin/errors/issues").at(-1);
+    expect(req.url.searchParams.get("repoId")).to.equal("repo-one");
+    expect(doc.querySelector(".errs-entity-banner").textContent).to.include("Failing now").and.include("GitHub returned an error");
+    expect(doc.querySelector(".errs-entity-list a").getAttribute("href")).to.equal("/admin/errors?issue=issue-1");
+    expect(doc.querySelector(".errs-entity-list").textContent).to.include("file_not_found").and.include("expected");
+    ui.close();
+    ui = await browser("/", { "/api/user": admin, "/api/admin/errors/issues": issues, "/api/admin/users/alice": { _id: "65f0c0de0000000000000001", username: "alice", status: "active", repositories: [] } });
+    await ui.go("/admin/users/alice"); await delay(60);
+    const userReq = ui.requests.filter(r => r.url.pathname === "/api/admin/errors/issues").at(-1);
+    expect(userReq.url.searchParams.get("userId")).to.equal("65f0c0de0000000000000001");
+    expect(ui.window.document.querySelector(".errs-entity").textContent).to.include("GitHub returned an error");
     expect(ui.errors).to.deep.equal([]);
   });
 

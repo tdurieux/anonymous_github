@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
 import { logRecord, LOG_NUMBERS, LOG_STAGES } from "../core/log-record";
-import { LogContext, logContext, validTraceId } from "../core/log-context";
+import { LogContext, logContext, validProjectId, validTraceId, validUserId } from "../core/log-context";
 import { LOG_EVENTS } from "../core/log-schema";
 import { LOG_ROUTES } from "../core/log-diagnostic-schema";
 
@@ -10,7 +10,7 @@ const windows: Record<string, number> = { "15m": 15, "1h": 60, "6h": 360, "24h":
 let active = 0;
 export class InvalidLogQuery extends Error {}
 export function logOptions(query: Record<string, unknown>, correlation = false) {
-  const permitted = correlation ? ["window", "kind", "id"] : ["window", "service", "release"];
+  const permitted = correlation ? ["window", "kind", "id"] : ["window", "service", "release", "repoId", "userId"];
   if (Object.keys(query).some(key => !permitted.includes(key)) || Object.values(query).some(value => typeof value !== "string")) throw new InvalidLogQuery();
   const window = (query.window as string) || "1h";
   if (!Object.hasOwn(windows, window)) throw new InvalidLogQuery();
@@ -19,9 +19,11 @@ export function logOptions(query: Record<string, unknown>, correlation = false) 
   if (service && !services.includes(service)) throw new InvalidLogQuery();
   if (release && !/^(?:[a-f0-9]{7,40}|unknown)$/.test(release)) throw new InvalidLogQuery();
   if (correlation && (!validTraceId(query.id) || !["requestId", "jobId"].includes(String(query.kind)))) throw new InvalidLogQuery();
+  const repoId = (query.repoId as string) || "", userId = (query.userId as string) || "";
+  if ((repoId && !validProjectId(repoId)) || (userId && !validUserId(userId))) throw new InvalidLogQuery();
   const end = new Date().toISOString();
   const start = new Date(Date.now() - windows[window] * 60000).toISOString();
-  return { window, start, end, service, release, id: query.id as string, kind: query.kind as "requestId" | "jobId" };
+  return { window, start, end, service, release, repoId, userId, id: query.id as string, kind: query.kind as "requestId" | "jobId" };
 }
 type Options = ReturnType<typeof logOptions>;
 type Row = Record<string, string | number>;
@@ -52,7 +54,8 @@ function safeRow(input: Record<string, unknown>): Row | null {
   if (typeof time !== "string" || !Number.isFinite(Date.parse(time))) return null;
   // Reuse the application's reviewed projection. Never return raw backend data.
   const numeric = [...LOG_NUMBERS, ...LOG_STAGES.flatMap(stage => [`stage_${stage}_ms`, `stage_${stage}_count`, `stage_${stage}_open`])];
-  const data: Record<string, unknown> = { ...input, code: input.errorCode };
+  // #990 stores the external host as upstreamHost; logRecord revalidates it from hostname.
+  const data: Record<string, unknown> = { ...input, code: input.errorCode, hostname: input.upstreamHost };
   for (const key of numeric) if (typeof input[key] === "string" && /^-?\d+(?:\.\d+)?$/.test(input[key] as string)) data[key] = Number(input[key]);
   for (const [field, suffix] of [["stages", "ms"], ["stageCounts", "count"], ["stageOpen", "open"]]) {
     data[field] = Object.fromEntries(LOG_STAGES.map(stage => [stage, data[`stage_${stage}_${suffix}`]]));
@@ -65,7 +68,7 @@ function safeRow(input: Record<string, unknown>): Row | null {
   for (const key of keys) if (typeof input[key] === "string") (identity as Record<string, unknown>)[key] = input[key];
   const projected = logContext.run(identity, () => logRecord(["error", "warn", "info", "debug"].includes(String(input.severity)) ? String(input.severity) : "info", String(input.module || "application"), ["", data]));
   const result: Row = { timestamp: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(time) ? time : new Date(time).toISOString(), severity: String(projected.severity), service: services.includes(String(input.service)) ? String(input.service) : "unknown", event: events.has(String(input.event)) ? String(input.event) : "application_log", module: String(projected.module), release: /^(?:[a-f0-9]{7,40}|unknown)$/.test(String(input.release)) ? String(input.release) : "unknown" };
-  for (const key of [...numeric, "deploymentId", "deploymentOperation", "deploymentPhase", "deploymentOutcome", "outcome", "endpointKind", "cancellationOrigin", "cancellationEvidence", "hopId", "parentHopId", "errorCode", "requestId", "jobId", "queue", "route", "method", "errorType", "errorStack", "causeType", "causeStack", "repoId", "pullRequestId", "gistId", "userId", "viewer", "requestPath"]) if (typeof projected[key] === "string" || typeof projected[key] === "number") result[key] = projected[key] as string | number;
+  for (const key of [...numeric, "deploymentId", "deploymentOperation", "deploymentPhase", "deploymentOutcome", "outcome", "endpointKind", "cancellationOrigin", "cancellationEvidence", "hopId", "parentHopId", "errorCode", "requestId", "jobId", "queue", "route", "method", "errorType", "errorStack", "causeType", "causeStack", "repoId", "pullRequestId", "gistId", "userId", "viewer", "requestPath", "upstreamHost", "upstreamMethod", "upstreamEndpoint"]) if (typeof projected[key] === "string" || typeof projected[key] === "number") result[key] = projected[key] as string | number;
   if (validTraceId(input.instance)) result.instance = input.instance;
   return result;
 }
@@ -86,6 +89,8 @@ async function rows(base: string, query: string, limit: number, signal: AbortSig
   return { records, partial: lines.length >= limit || rejected > 0 };
 }
 const range = (o: Options) => `_time:[${o.start}, ${o.end}]`;
+// Values are validated (validProjectId / validUserId) before they reach a query.
+const identity = (o: { repoId?: string; userId?: string }) => `${o.repoId ? ` repoId:"${o.repoId}"` : ""}${o.userId ? ` userId:"${o.userId}"` : ""}`;
 function grafana(o: Options) {
   try {
     const value = process.env.ADMIN_LOG_GRAFANA_URL;
@@ -171,7 +176,7 @@ export async function investigateLogs(options: Options, correlation = false) {
     }
     // Historical collector output omits unknown releases and keeps edge 5xx at info.
     const release = options.release === "unknown" ? ' (release:unknown OR release:"")' : options.release ? ` release:${options.release}` : "";
-    const filter = `${range(options)} (severity:error OR severity:warn OR (service:nginx event:edge_request status:>=500 status:<600))${options.service ? ` service:${options.service}` : ""}${release}`;
+    const filter = `${range(options)} (severity:error OR severity:warn OR (service:nginx event:edge_request status:>=500 status:<600))${options.service ? ` service:${options.service}` : ""}${release}${identity(options)}`;
     const baselineStart = new Date(Date.parse(options.start) - 24 * 60 * 60 * 1000).toISOString();
     const compareRelease = options.release && options.release !== "unknown";
     const [errors, heartbeat, drops, baseline] = await Promise.all([
@@ -193,5 +198,61 @@ export async function investigateLogs(options: Options, correlation = false) {
     return { ...common, state: errors.partial || heartbeat.partial ? "partial" : missing.length ? "stale" : records.length ? "ready" : "empty", groups: incidentGroups(records, baseline), baseline: baseline ? { start: baselineStart, end: options.start, captured: baseline.records.length,
       partial: baseline.partial, comparison: "other_releases_previous_24h" } : null, captured: records.length, limit: 1000, telemetry: { missing, streamers, queues, partial: heartbeat.partial, instances: [...latest.values()].map(row => ({ service: row.service, instance: row.instance, last: row.timestamp, dropped: row.droppedLogs ?? null })), collector: drops } };
   } catch { return { ...common, state: "unreachable", groups: [], events: [] }; }
+  finally { controller.abort(); clearTimeout(timer); active--; }
+}
+
+type IssueSource = { window: string; start: string; end: string; service: string; repoId: string; userId: string };
+const FAULTS = "(severity:error OR severity:warn OR (service:nginx event:edge_request status:>=500 status:<600))";
+async function noiseCounts(base: string, query: string, signal: AbortSignal) {
+  const text = await read(base + "/select/logsql/query", signal, new URLSearchParams({ query }));
+  const counts = { slow: 0, interrupted: 0 };
+  for (const line of text.split("\n").filter(Boolean).slice(0, 10)) {
+    try {
+      const row = JSON.parse(line); const n = Number(row.n);
+      if (Number.isSafeInteger(n) && n >= 0) { if (row.event === "request_slow") counts.slow = n; if (row.event === "request_cancelled") counts.interrupted = n; }
+    } catch { /* A malformed stats line only loses the count. */ }
+  }
+  return counts;
+}
+/**
+ * Records for the admin issue list: faults (slow and interrupted requests excluded
+ * and only counted), expected responses logged at info, and failed external calls
+ * that explain them. Same bounds and projection as investigateLogs.
+ */
+export async function issueRecords(options: IssueSource) {
+  const o = { ...options, release: "", id: "", kind: "requestId" as const };
+  const common = { source: "central", window: o.window, start: o.start, end: o.end, grafanaUrl: grafana(o) };
+  let base: string | null;
+  try { base = endpoint(process.env.ADMIN_LOG_URL); } catch { return { ...common, state: "misconfigured", records: [], external: [], noise: null }; }
+  if (!base) return { ...common, state: "disabled", records: [], external: [], noise: null };
+  if (active >= 2) return { ...common, state: "busy", records: [], external: [], noise: null };
+  active++;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000); timer.unref();
+  try {
+    const scope = `${range(o)}${o.service ? ` service:${o.service}` : ""}${identity(o)}`;
+    const noise = "(event:request_slow OR event:request_cancelled)";
+    const failedCalls = `${range(o)} event:external_request (upstreamStatus:>=400 OR errorCode:*)`;
+    const filtered = Boolean(o.service || o.repoId || o.userId);
+    const [faults, expected, unscoped, counts] = await Promise.all([
+      rows(base, `${scope} ${FAULTS} NOT ${noise} NOT event:external_request | sort by (_time) desc`, 2001, controller.signal),
+      rows(base, `${scope} severity:info errorCode:* NOT event:external_request | sort by (_time) desc`, 501, controller.signal),
+      filtered ? Promise.resolve(null) : rows(base, `${failedCalls} | sort by (_time) desc`, 2001, controller.signal).catch(() => ({ records: [], partial: true })),
+      noiseCounts(base, `${scope} ${noise} | stats by (event) count() n`, controller.signal).catch(() => null),
+    ]);
+    // With a filter, the newest 2000 failed calls overall can miss the ones behind
+    // the filtered faults: external calls carry no user and often no repository,
+    // so look them up by the faults' request IDs instead.
+    let external = unscoped;
+    if (!external) {
+      const ids = [...new Set(faults.records.map(row => row.requestId).filter(validTraceId))].slice(0, 200);
+      external = ids.length
+        ? await rows(base, `${failedCalls} requestId:in(${ids.map(id => `"${id}"`).join(",")}) | sort by (_time) desc`, 2001, controller.signal).catch(() => ({ records: [], partial: true }))
+        : { records: [], partial: false };
+    }
+    const records = [...faults.records.slice(0, 2000), ...expected.records.slice(0, 500)];
+    return { ...common, state: faults.partial || expected.partial ? "partial" : records.length ? "ready" : "empty", records, external: external.records.slice(0, 2000),
+      externalPartial: external.partial, noise: counts, captured: records.length, limit: 2500, faultLimit: 2000, faultLimitReached: faults.records.length >= 2000 };
+  } catch { return { ...common, state: "unreachable", records: [], external: [], noise: null }; }
   finally { controller.abort(); clearTimeout(timer); active--; }
 }
