@@ -270,7 +270,10 @@ export default async function start() {
   apiRouter.use("/pr", speedLimiter, router.pullRequestPrivate);
   apiRouter.use("/gist", speedLimiter, router.gistPublic);
   apiRouter.use("/gist", speedLimiter, router.gistPrivate);
-  apiRouter.use("/anonymize-preview", speedLimiter, router.anonymizePreview);
+  // The form previews on every edit, and slowing it down after 50 calls made
+  // typing feel broken. It only runs the anonymizer on posted text, never
+  // GitHub, so the shared API rate limit is enough.
+  apiRouter.use("/anonymize-preview", router.anonymizePreview);
 
   // Cache message.txt presence so /api/message doesn't hit the filesystem
   // synchronously on every request. Re-checked on a 60s interval — the file
