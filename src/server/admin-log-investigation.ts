@@ -5,7 +5,7 @@ import { LOG_EVENTS } from "../core/log-schema";
 import { LOG_ROUTES } from "../core/log-diagnostic-schema";
 
 const services = ["api", "streamer", "worker", "nginx", "mongodb", "redis", "backup"];
-const events = new Set([...Object.values(LOG_EVENTS), "deployment", "application_log", "webhook_log", "request_completed", "request_slow", "request_cancelled", "process_fatal_error", "process_started", "process_heartbeat", "job_started", "job_completed", "job_failed", "job_stalled", "queue_heartbeat", "edge_request", "infrastructure_log"]);
+const events = new Set([...Object.values(LOG_EVENTS), "deployment", "application_log", "webhook_log", "request_completed", "request_slow", "request_cancelled", "process_fatal_error", "process_started", "process_heartbeat", "job_started", "job_completed", "job_failed", "job_stalled", "queue_heartbeat", "edge_request", "infrastructure_log", "external_request"]);
 const windows: Record<string, number> = { "15m": 15, "1h": 60, "6h": 360, "24h": 1440 };
 let active = 0;
 export class InvalidLogQuery extends Error {}
