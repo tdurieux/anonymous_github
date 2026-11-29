@@ -2445,7 +2445,7 @@ export const anonymizeController = function (state, http, html, params, location
               }
               selectedSourceKey = sourceKey(parseGithubUrl(state.sourceUrl));
               if (await restoreGitHubDraft()) return;
-              await Promise.all([getRepoDetails(), getReadme()]);
+              await Promise.all([getRepoDetails(), getReadme().then(anonymizeReadme)]);
               anonymizeReadme();
 
             },
@@ -2583,7 +2583,9 @@ export const anonymizeController = function (state, http, html, params, location
           } else {
             state.detectedType = "repo";
             void findPreviousConfigurations();
-            await Promise.all([getRepoDetails(), getReadme()]);
+            // Preview the README as soon as it arrives instead of after the
+            // details and branch list; rerun once those fill in the options.
+            await Promise.all([getRepoDetails(), getReadme().then(anonymizeReadme)]);
             anonymizeReadme();
           }
         } catch (_) { /* Source errors are displayed by the request handlers. */ }
@@ -2610,7 +2612,7 @@ export const anonymizeController = function (state, http, html, params, location
         if (!keepSavedCommit && !(state._preservingDraft && state.source.commit)) {
           state.source.commit = selected.commit;
         }
-        state.readme = selected.readme;
+        useBranchReadme(selected);
         await getReadme();
         anonymizeReadme();
 
@@ -2647,7 +2649,7 @@ export const anonymizeController = function (state, http, html, params, location
             if (!keepSavedCommit && !(state._preservingDraft && state.source.commit)) {
               state.source.commit = selected[0].commit;
             }
-            state.readme = selected[0].readme;
+            useBranchReadme(selected[0]);
             await getReadme(force);
           }
         } catch (error) {
@@ -2691,17 +2693,34 @@ export const anonymizeController = function (state, http, html, params, location
         } finally { finishSourceRequest(request); }
       }
 
+      // Branch the loaded README belongs to; "" is the default branch, asked
+      // for before the branch list names it.
+      let readmeBranch = null;
+      const readmeMatches = (branch) => readmeBranch !== null
+        && (readmeBranch === branch || (readmeBranch === "" && !!branch && branch === state.details?.defaultBranch));
+      // Selecting a branch used to blank the README and fetch it again even
+      // when the default-branch README was already loaded.
+      function useBranchReadme(branch) {
+        if (state.readme && readmeMatches(branch.name)) return;
+        state.readme = branch.readme;
+        readmeBranch = branch.readme ? branch.name : null;
+      }
       async function getReadme(force) {
         if (state.readme && !force) return state.readme;
         const o = parseGithubUrl(state.sourceUrl);
         const request = beginSourceRequest();
+        // A README asked for the default branch stays valid once the branch
+        // list selects that branch.
+        const stillWanted = () => isCurrentSource(request)
+          && (request.branch === state.source.branch
+            || (!request.branch && state.source.branch === state.details?.defaultBranch));
         try {
           const res = await http.get(`/api/repo/${o.owner}/${o.repo}/readme`, {
-            params: { reconnect: state.reconnectingSource ? "1" : undefined, anonymizedRepoId: state.isUpdate && params.repoId && parseRepoFullName(state.sourceUrl) === state._originalFullName ? params.repoId : undefined, connection: state.githubConnection, force: force === true ? "1" : "0", branch: state.source.branch, repositoryID: sourceRepositoryID() },
+            params: { reconnect: state.reconnectingSource ? "1" : undefined, anonymizedRepoId: state.isUpdate && params.repoId && parseRepoFullName(state.sourceUrl) === state._originalFullName ? params.repoId : undefined, connection: state.githubConnection, force: force === true ? "1" : "0", branch: request.branch, repositoryID: sourceRepositoryID() },
           });
-          if (isCurrentSource(request, true)) state.readme = res.data;
+          if (stillWanted()) { state.readme = res.data; readmeBranch = request.branch; }
         } catch (error) {
-          if (isCurrentSource(request, true)) state.readme = "";
+          if (stillWanted()) { state.readme = ""; readmeBranch = null; }
         } finally { finishSourceRequest(request); }
       }
 
@@ -2952,9 +2971,9 @@ export const anonymizeController = function (state, http, html, params, location
           link: !!state.options.link,
           repoId: state.repoId,
         };
-        if (state.source && state.source.branch) {
-          opts.branchName = state.source.branch;
-        }
+        // Before the branch list loads, the README is the default branch's.
+        const branch = state.source?.branch || state.details?.defaultBranch;
+        if (branch) opts.branchName = branch;
         try {
           const o = parseGithubUrl(state.sourceUrl);
           opts.repoName = `${o.owner}/${o.repo}`;
@@ -2966,6 +2985,7 @@ export const anonymizeController = function (state, http, html, params, location
       function makePreviewBatcher(kind, buildBody, applyResult) {
         let pendingTimer = null;
         let generation = 0;
+        let shownKey = null;
         const schedule = () => {
           if (state.detectedType !== kind) return;
           if (pendingTimer) timeout.cancel(pendingTimer);
@@ -2975,9 +2995,14 @@ export const anonymizeController = function (state, http, html, params, location
             pendingTimer = null;
             const body = buildBody();
             if (!body) { state.previewStatus = "idle"; return; }
+            if (body.wait) { state.previewStatus = state.sourceLoading ? "loading" : "idle"; return; }
+            const key = JSON.stringify(body);
+            if (key === shownKey) { state.previewStatus = "ready"; return; }
+            shownKey = null;
             http.post("/api/anonymize-preview", body).then(res => {
               if (current !== generation) return;
               applyResult(res.data, body);
+              shownKey = key;
               state.previewStatus = "ready";
             }).catch(() => {
               if (current === generation) state.previewStatus = "error";
@@ -2986,6 +3011,7 @@ export const anonymizeController = function (state, http, html, params, location
         };
         schedule.cancel = () => {
           generation++;
+          shownKey = null;
           if (pendingTimer) timeout.cancel(pendingTimer);
           pendingTimer = null;
         };
@@ -3141,7 +3167,12 @@ export const anonymizeController = function (state, http, html, params, location
             return { content: fileRaw, options: previewOptions() };
           }
           if (!state.readme) return null;
-          return { content: state.readme, options: previewOptions() };
+          const options = previewOptions();
+          // Self-links are rewritten only once the branch and repository ID
+          // are known; until the details load, keep the README hidden rather
+          // than show its GitHub links.
+          if (!options.branchName || !options.repoId) return { wait: true };
+          return { content: state.readme, options };
         },
         (data) => {
           if (typeof data?.content !== "string") throw Error("Invalid preview response");
@@ -3218,6 +3249,10 @@ export const anonymizeController = function (state, http, html, params, location
 
       function anonymizeReadme() {
         if (!state.anonymize || !state.anonymize.terms) return;
+        // Wait for the details (branch and repository ID) before the first
+        // render; the details watcher schedules it once they arrive.
+        const options = previewOptions();
+        if (!options.branchName || !options.repoId) return;
         // The "regex characters detected" hint is informational, not a blocker
         // — IP addresses, escaped chars, etc. are all legitimate terms (#430).
         scheduleRepoPreview();
@@ -3676,6 +3711,7 @@ export const anonymizeController = function (state, http, html, params, location
         if (state.detectedType === "gist") refreshGistPreview();
       });
       state.watch("details", () => {
+        if (state.detectedType === "repo") anonymizeReadme();
         if (state.detectedType === "pr") refreshPrPreview();
         if (state.detectedType === "gist") refreshGistPreview();
       }, true);
