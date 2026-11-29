@@ -1,5 +1,6 @@
 import { installDatabaseTiming } from "../core/database-timing";
 import InstallationModel from "../core/model/github-installation";
+import { UserRepositoryModel, UserRepositorySyncModel } from "../core/model/user-repositories";
 import { credentialCipher } from "../core/credentials";
 import CredentialModel from "../core/model/credentials/credentials.model";
 import mongoose, { ConnectOptions } from "mongoose";
@@ -37,6 +38,8 @@ export async function connect(overrides: Pick<ConnectOptions, "appName" | "maxPo
   await mongoose.connect(getMongoUrl(), options);
   await CredentialModel.createIndexes();
   if (config.GITHUB_APP_ENABLED) await InstallationModel.createIndexes();
+  await UserRepositoryModel.createIndexes();
+  await UserRepositorySyncModel.createIndexes();
   await initializeOwnerAccessAlerts();
   isConnected = true;
 

@@ -40,8 +40,14 @@
           <div class="repo-picker-title">
             <h2 id="repo-picker-title">Your repositories</h2>
             <span class="repo-picker-count" role="status" v-if="userReposStatus === 'loading'">{{ userRepoFilter.trim() ? 'Searching repositories…' : 'Loading repositories…' }}</span>
+            <span class="repo-picker-count repo-picker-updated" role="status" v-else-if="userReposStatus === 'ready' &amp;&amp; userReposUpdatedLabel()" :title="userReposUpdatedTitle()">{{ userReposUpdatedLabel() }}</span>
           </div>
-          <input type="search" class="form-control repo-picker-filter" placeholder="Search repositories…" aria-label="Search your repositories" autocomplete="off" maxlength="200" v-model="userRepoFilter">
+          <div class="repo-picker-tools">
+            <input type="search" class="form-control repo-picker-filter" placeholder="Search repositories…" aria-label="Search your repositories" autocomplete="off" maxlength="200" v-model="userRepoFilter">
+            <button type="button" class="btn btn-icon repo-picker-refresh" v-if="userReposStatus === 'ready'" :class="{ 'is-busy': userReposSyncing }" :aria-busy="userReposSyncing ? 'true' : null" @click="refreshUserRepos()" :title="userReposWebhooks ? 'Refresh from GitHub' : 'Refresh from GitHub to see new repositories'" aria-label="Refresh your repositories from GitHub">
+              <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-refresh"></use></svg>
+            </button>
+          </div>
         </div>
         <ul class="repo-picker-list" v-if="userReposStatus === 'loading' || userReposStatus === 'idle'" aria-busy="true" aria-label="Loading your repositories">
           <template v-for="(i, index) in [1, 2, 3, 4]"><li class="repo-picker-row is-skeleton" aria-hidden="true"><span class="skeleton skeleton-line" :style="{ width: (34 + i * 9) + '%' }"></span></li></template>

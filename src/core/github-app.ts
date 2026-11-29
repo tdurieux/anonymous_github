@@ -6,6 +6,7 @@ import AnonymousError from "./AnonymousError";
 import CredentialModel from "./model/credentials/credentials.model";
 import InstallationModel from "./model/github-installation";
 import UserModel from "./model/users/users.model";
+import { UserRepositorySyncModel } from "./model/user-repositories";
 import { credentialCipher, getCredentialToken } from "./credentials";
 import { RepositoryAccess } from "./repository-access.types";
 
@@ -84,6 +85,8 @@ export async function saveAppGrant(ownerId: string, data: AppTokenResponse) {
     $set: tokenFields(ownerId, data), $unset: { refreshLock: "", refreshLockUntil: "" },
   }, { upsert: true, runValidators: true });
   await UserModel.updateOne({ _id: ownerId }, { $set: { repositories: [] } });
+  // A new grant may see other installations: refresh the stored picker list.
+  await UserRepositorySyncModel.updateOne({ ownerId, connection: "github-app" }, { $set: { needsSyncAt: new Date() } });
 }
 
 export async function appUserToken(ownerId: string): Promise<string> {
