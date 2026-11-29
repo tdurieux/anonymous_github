@@ -3131,10 +3131,133 @@ describe("Vue 3 UI", function () {
     expect(doc.querySelector(".page-toc .toc-heading")).to.equal(null);
     preview.click(); await delay(60);
     expect(body(0).querySelector("markdown h1")).to.not.equal(null);
-    doc.querySelectorAll(".gist-file-card")[1].querySelectorAll(".gist-view-toggle .seg-chip")[1].click(); await delay(40);
+    // CSV: Table, Chart and Source.
+    const csvChips = () => doc.querySelectorAll(".gist-file-card")[1].querySelectorAll(".gist-view-toggle .seg-chip");
+    expect([...csvChips()].map((c) => c.textContent)).to.deep.equal(["Table", "Chart", "Source"]);
+    csvChips()[1].click(); await delay(40);
+    expect(body(1).querySelector(".dt-chart")).to.not.equal(null);
+    expect(body(1).querySelector(".csv-table")).to.equal(null);
+    csvChips()[2].click(); await delay(40);
     expect(body(1).querySelector(".csv-table")).to.equal(null);
     expect(body(1).querySelector("pre code").textContent).to.equal(files[1].content);
     expect(ui.errors).to.deep.equal([]);
+  });
+  describe("table analysis", function () {
+    const CSV = "model,seed,accuracy\nBaseline,1,71.0\nBaseline,2,71.4\nOurs,1,78.7\nOurs,2,79.1\nXXXX-2,1,\n";
+    const open = async (hash = "") => {
+      const page = await browser("/r/test/results.csv" + hash, {
+        "/api/repo/test/files/": [{ name: "results.csv", path: "", sha: "1", size: CSV.length }],
+        "/api/repo/test/file/results.csv": CSV,
+      });
+      await delay(120);
+      return page;
+    };
+    const cells = (doc, col) => [...doc.querySelectorAll(".dt-table tbody tr")].map((tr) => tr.cells[col].textContent);
+    const sortButton = (doc, name) => [...doc.querySelectorAll(".dt-sort")].find((b) => b.textContent.trim() === name);
+
+    it("sorts by a header, shows the summary row and keeps redaction slots", async function () {
+      ui = await open();
+      const doc = ui.window.document;
+      expect(cells(doc, 1)).to.deep.equal(["Baseline", "Baseline", "Ours", "Ours", "2"]);
+      expect(doc.querySelector(".dt-table tbody .redact-slot").textContent).to.equal("2");
+      // Σ, distinct count for text, nothing for the seed (an identifier), "Avg ▾ value" per measure.
+      const cellsOf = () => [...doc.querySelectorAll(".dt-summary td")];
+      expect(cellsOf()[0].textContent.trim()).to.match(/^Σ/);
+      expect(cellsOf()[1].textContent.trim()).to.equal("3 distinct");
+      expect(cellsOf()[2].textContent.trim()).to.equal("");
+      expect(doc.querySelectorAll(".dt-summary select")).to.have.length(1);
+      expect(doc.querySelector(".dt-sum-fn-label").textContent).to.equal("Avg");
+      const foot = () => [...doc.querySelectorAll(".dt-sum-value")].map((b) => b.textContent);
+      expect(foot()).to.deep.equal(["75.1"]);
+      sortButton(doc, "accuracy").click(); await delay(30);
+      expect(cells(doc, 3)).to.deep.equal(["71.0", "71.4", "78.7", "79.1", ""]);
+      sortButton(doc, "accuracy").click(); await delay(30);
+      expect(cells(doc, 3)).to.deep.equal(["79.1", "78.7", "71.4", "71.0", ""]);
+      expect(doc.querySelector("th[aria-sort=descending]").textContent).to.contain("accuracy");
+      sortButton(doc, "accuracy").click(); await delay(30);
+      expect(cells(doc, 3)).to.deep.equal(["71.0", "71.4", "78.7", "79.1", ""]);
+      expect(doc.querySelector("th[aria-sort=ascending], th[aria-sort=descending]")).to.equal(null);
+      const select = doc.querySelector(".dt-summary select");
+      select.value = "max"; select.dispatchEvent(new ui.window.Event("change")); await delay(30);
+      expect(foot()).to.deep.equal(["79.1"]);
+      expect(doc.querySelector(".dt-sum-fn-label").textContent).to.equal("Max");
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("filters rows, groups them and stores the view in the link", async function () {
+      ui = await open();
+      const doc = ui.window.document;
+      await ui.input(".dt-search-input", "ours");
+      expect(cells(doc, 1)).to.deep.equal(["Ours", "Ours"]);
+      expect(doc.querySelector(".dt-count").textContent).to.equal("2 of 5 rows");
+      expect([...doc.querySelectorAll(".dt-sum-value")].at(-1).textContent).to.equal("78.9");
+      await ui.input(".dt-search-input", "");
+      const group = doc.querySelector(".dt-tools .dt-select select");
+      group.value = "model"; group.dispatchEvent(new ui.window.Event("change")); await delay(30);
+      expect(cells(doc, 0)).to.deep.equal(["Baseline", "Ours", "2"]);
+      expect(doc.querySelector(".dt-table tbody tr:last-child .redact-slot")).to.not.equal(null);
+      expect(cells(doc, 2)).to.deep.equal(["71.2", "78.9", "—"]);
+      expect(doc.querySelector(".dt-count").textContent).to.equal("3 groups · 5 rows");
+      await delay(300);
+      expect(ui.window.location.hash).to.equal("#table:group=model");
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("opens a shared link on the grouped chart, with a tooltip on hover", async function () {
+      ui = await open("#table:view=chart&group=model");
+      const doc = ui.window.document;
+      expect(doc.querySelector(".csv-toggle .seg-chip.active").textContent).to.equal("Chart");
+      // jsdom has no layout: give the chart a width.
+      Object.defineProperty(ui.window.HTMLElement.prototype, "clientWidth", { configurable: true, get() { return this.classList.contains("dt-chart") ? 600 : 0; } });
+      doc.querySelector(".csv-toggle .seg-chip").click(); await delay(30);
+      doc.querySelectorAll(".csv-toggle .seg-chip")[1].click(); await delay(60);
+      const svg = doc.querySelector(".dt-svg");
+      expect(svg.getAttribute("aria-label")).to.equal("Bar chart of accuracy by model");
+      expect([...doc.querySelectorAll(".dt-cat")].map((t) => t.textContent)).to.deep.equal(["Baseline", "Ours", "XXXX-2"]);
+      svg.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); await delay(30);
+      expect(doc.querySelector(".dt-tip b").textContent).to.equal("71.2");
+      expect(doc.querySelector(".dt-tip-title").textContent).to.equal("Baseline");
+      delete ui.window.HTMLElement.prototype.clientWidth;
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("copies the current view as Markdown", async function () {
+      ui = await open("#table:group=model&sort=accuracy:desc");
+      const copied = [];
+      Object.defineProperty(ui.window.navigator, "clipboard", { value: { writeText: async (text) => copied.push(text) }, configurable: true });
+      const doc = ui.window.document;
+      doc.querySelector(".dt-copy-btn").click(); await delay(20);
+      [...doc.querySelectorAll(".dt-copy-menu button")].find((b) => /Markdown/.test(b.textContent)).click(); await delay(30);
+      expect(copied[0].split("\n").slice(0, 4)).to.deep.equal(["| model | Rows | accuracy |", "| --- | ---: | ---: |", "| Ours | 2 | 78.9 |", "| Baseline | 2 | 71.2 |"]);
+      expect(ui.errors).to.deep.equal([]);
+    });
+
+    it("sorts a Markdown table, adds a summary row and opens it as a table", async function () {
+      const md = "# Results\n\n| Model | Accuracy |\n| --- | ---: |\n| Baseline | 71.2 |\n| XXXX-3 | 77.5 |\n| Ours | 78.9 |\n";
+      ui = await browser("/r/test/README.md", {
+        "/api/repo/test/files/": [{ name: "README.md", path: "", sha: "1", size: md.length }],
+        "/api/repo/test/file/README.md": md,
+      });
+      await delay(200);
+      const doc = ui.window.document;
+      const table = doc.querySelector(".markdown-body table");
+      expect(table.closest(".md-table")).to.not.equal(null);
+      const firstCol = () => [...table.querySelectorAll("tbody tr")].map((tr) => tr.cells[0].textContent.trim());
+      table.querySelectorAll("th")[1].click(); table.querySelectorAll("th")[1].click(); await delay(20);
+      expect(firstCol()).to.deep.equal(["Ours", "3", "Baseline"]);
+      expect(table.querySelector("tbody .redact-chip, tbody .redact-slot")).to.not.equal(null);
+      doc.querySelector(".md-sigma").click(); await delay(20);
+      expect(table.querySelector("tfoot td").textContent).to.match(/^Σ/);
+      expect(table.querySelector("tfoot .dt-sum-fn-label").textContent).to.equal("Avg");
+      expect(table.querySelector("tfoot .dt-sum-value").textContent).to.equal("75.9");
+      doc.querySelector(".md-open").click(); await delay(60);
+      const dialog = doc.querySelector(".dt-dialog");
+      expect(dialog.querySelector(".dt-dialog-title").textContent).to.equal("Table · Results");
+      expect([...dialog.querySelectorAll(".dt-table tbody tr")].map((tr) => tr.cells[1].textContent)).to.deep.equal(["Baseline", "3", "Ours"]);
+      dialog.querySelector(".dt-dialog-close").click(); await delay(20);
+      expect(doc.querySelector(".dt-dialog")).to.equal(null);
+      expect(ui.errors).to.deep.equal([]);
+    });
   });
 
   describe("workspace polish (r19)", () => {

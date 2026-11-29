@@ -6,6 +6,8 @@ import { slotRedactions } from "./app.js";
 import { headingOutline, redactParts } from "./outline.js";
 import { hangIndent } from "./formatters.js";
 import { render as quotaUsageTemplate } from "../partials/quotaUsage.htm";
+import { DataTable } from "./data-table.js";
+import { enhanceTables } from "./table-enhance.js";
 
 const QuotaUsage = {
   props: ["quota", "fmt"],
@@ -73,6 +75,7 @@ const Markdown = {
           heading.id = id;
         });
       }
+      enhanceTables(host.value);
       props.onOutline?.(headingOutline(host.value));
     };
     onMounted(() => { render(); watch(() => [props.content, props.terms, props.options], render, { deep: true }); });
@@ -201,6 +204,7 @@ const Notebook = {
         host.value.innerHTML = slotRedactions(DOMPurify.sanitize(nb.parse(json).render()));
         host.value.querySelectorAll("pre code").forEach(el => window.Prism?.highlightElement(el));
         markScrollableCode(host.value);
+        enhanceTables(host.value);
       } catch (error) { if (current === generation && error.name !== "AbortError") host.value.textContent = "Unable to render the notebook."; }
     };
     onMounted(() => { render(); watch(() => [props.file, props.content], render); });
@@ -218,7 +222,7 @@ const Loc = {
     };
   },
 };
-export const components = { Markdown, GistFile, PrThread, DiffTable, Notebook, Loc, HtmlDoc, QuotaUsage, Pdfviewer: defineAsyncComponent(async () => {
+export const components = { Markdown, GistFile, PrThread, DiffTable, Notebook, Loc, HtmlDoc, QuotaUsage, DataTable, Pdfviewer: defineAsyncComponent(async () => {
   await loadLibrary("pdf");
   pdfjsLib.GlobalWorkerOptions.workerSrc = "/script/external/pdf.worker.js";
   return PdfViewer;

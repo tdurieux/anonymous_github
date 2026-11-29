@@ -32,7 +32,7 @@ function harness(date) {
   context.nextTick = fn => Promise.resolve().then(fn);
   context.window.document = context.document;
   // Modules the controllers import: outline helpers, the diff parser and the reviewer pages.
-  for (const name of ["outline.js", "formatters.js", "review-pages.js"]) {
+  for (const name of ["outline.js", "formatters.js", "table-analysis.js", "review-pages.js"]) {
     const moduleSource = fs.readFileSync(path.join(__dirname, "../public/script", name), "utf8");
     vm.runInNewContext(moduleSource.replace(/^import .*;$/gm, "").replace(/export function/g, "function").replace(/export const/g, "var"), context);
   }

@@ -15,6 +15,7 @@ import translations from "../i18n/locale-en.json";
 import { components, codeEditor, paperScrollspy } from "./components.js";
 import Tree from "./tree.js";
 import { fieldDirective, formDirective, submitForm } from "./forms.js";
+import { dataTablesDirective } from "./table-enhance.js";
 
 const sessionKey = Symbol("session");
 export const serverPaths = /^\/(w|api|github)(\/|$)/;
@@ -133,6 +134,7 @@ export function mountApplication(target = "#app", options = {}) {
   app.directive("form", formDirective);
   app.directive("code-editor", codeEditor);
   app.directive("paper-scrollspy", paperScrollspy);
+  app.directive("data-tables", dataTablesDirective);
   app.use(router);
   router.beforeEach(async to => {
     if ((to.path === "/review-link" && !isolatedConsent) || (isolatedConsent && to.path !== "/review-link")) {
