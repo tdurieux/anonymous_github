@@ -12,6 +12,10 @@ export default class AnonymousError extends CustomError {
   value?: unknown;
   httpStatus?: number;
   cause?: Error;
+  /** Status of the internal service response this error relays. */
+  upstreamStatus?: number;
+  /** The internal service that answered already logged this failure. */
+  upstreamLogged?: boolean;
   private explicitUrl?: string;
 
   constructor(

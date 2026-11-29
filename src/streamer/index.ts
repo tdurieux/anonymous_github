@@ -43,7 +43,8 @@ app.get("/healthcheck", async (_, res) => {
 
 app.all("/{*path}", (req, res) => {
   handleError(
-    new AnonymousError("file_not_found", {
+    // Callers only use known routes; reaching here is a misconfiguration.
+    new AnonymousError("streamer_route_not_found", {
       httpStatus: 404,
       url: req.originalUrl,
     }),
