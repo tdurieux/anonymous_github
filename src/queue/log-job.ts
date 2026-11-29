@@ -4,8 +4,11 @@ import { SandboxedJob } from "bullmq";
 import { logContext, validTraceId } from "../core/log-context";
 import { createLogger, reportOutputDrops } from "../core/logger";
 import type { RepoJobData } from "./index";
+import { installExternalRequestLogging } from "../core/external-request-logging";
 const logger = createLogger("queue");
 export function loggedJob(queue: "download" | "remove" | "cache", work: (job: SandboxedJob<RepoJobData, void>) => Promise<void>) {
+  // Sandboxed processors run in their own process.
+  installExternalRequestLogging();
   return (job: SandboxedJob<RepoJobData, void>) => logContext.run({
     service: "worker", jobId: validTraceId(job.data.logJobId) ? job.data.logJobId : randomUUID(),
     requestId: validTraceId(job.data.requestId) ? job.data.requestId : undefined,
