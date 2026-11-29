@@ -9,6 +9,7 @@
   },
   "ERRORS": {
     "cache_busy": "Downloads are busy. Please try again shortly.",
+    "cache_miss": "This file is not cached yet. Please try again.",
     "invalid_sort": "The selected sort order is invalid.",
     "invalid_cursor": "This project page is no longer valid. Reload the list.",
     "repository_changed": "The repository changed while processing. Please retry.",
@@ -143,6 +144,8 @@
     "storage_write_size_mismatch": "The downloaded file was smaller than expected. The upstream source may have returned an incomplete response — please try again.",
     "storage_read_error": "An error occurred while reading the file from storage — please try again.",
     "upstream_error": "A temporary error occurred while fetching from GitHub — please try again.",
+    "streamer_upstream_error": "The file server received an unexpected response — please try again.",
+    "streamer_unreachable": "The file server is temporarily unreachable — please try again.",
     "token_expired": "The repository owner needs to renew their GitHub connection before this content can be loaded.",
     "job_is_active": "This job is currently running — wait for it to finish or remove it first.",
     "github_app_access_required": "Allow this repository on GitHub using the read-only access button, then retry. Organization access may require administrator approval.",
