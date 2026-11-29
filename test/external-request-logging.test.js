@@ -6,7 +6,7 @@ const { Agent } = require("undici");
 const got = require("got");
 require("ts-node/register/transpile-only");
 const { logContext } = require("../src/core/log-context");
-const { installExternalRequestLogging, githubEndpoint } = require("../src/core/external-request-logging");
+const { installExternalRequestLogging, githubEndpoint, externalErrorCode } = require("../src/core/external-request-logging");
 
 const localAgent = new http.Agent({ lookup: (host, options, callback) => lookup(host, options, callback) });
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -41,6 +41,9 @@ describe("external request logging", function () {
     server = http.createServer((req, res) => {
       req.resume();
       if (req.url.startsWith("/login/oauth")) { res.writeHead(200, { "content-type": "application/json" }); res.end("{}"); return; }
+      if (req.url.startsWith("/slow")) return; // never answers
+      if (req.url.startsWith("/reset")) { req.socket.destroy(); return; }
+      if (req.url.startsWith("/cut")) { res.writeHead(200, { "content-length": "100" }); res.write("partial"); setTimeout(() => req.socket.destroy(), 20); return; }
       res.writeHead(404, { "content-type": "application/json" });
       res.end(JSON.stringify({ message: "Not Found" }));
     });
@@ -122,6 +125,36 @@ describe("external request logging", function () {
     assert.equal(records[0].errorCode, "ECONNREFUSED");
     assert.equal(records[0].upstreamStatus, undefined);
     assert.equal(records[0].upstreamEndpoint, undefined);
+  });
+
+  it("logs our own cancellation as ABORT_ERR, not a reset by GitHub", async () => {
+    const records = await captureLogs(async () => {
+      const stream = got.stream(`http://api.github.com:${port}/slow`, { agent: { http: localAgent }, retry: 0 });
+      stream.on("error", () => {});
+      await wait(50);
+      stream.destroy();
+    });
+    assert.equal(records.length, 1, JSON.stringify(records));
+    assert.equal(records[0].errorCode, "ABORT_ERR");
+  });
+
+  it("keeps a code for undici socket errors", async () => {
+    const records = await captureLogs(() => globalThis.fetch(`http://api.github.com:${port}/reset`,
+      { dispatcher: new Agent({ connect: { lookup } }) }).catch(() => undefined));
+    assert.equal(records.length, 1, JSON.stringify(records));
+    assert.equal(records[0].errorCode, "ECONNRESET");
+    assert.equal(externalErrorCode({ code: "UND_ERR_HEADERS_TIMEOUT" }), "ETIMEDOUT");
+    assert.equal(externalErrorCode({ code: "EAI_AGAIN" }), "ENOTFOUND");
+    assert.equal(externalErrorCode({ code: "SOMETHING_NEW" }), "upstream_error");
+    assert.equal(externalErrorCode({ name: "AbortError" }), "ABORT_ERR");
+  });
+
+  it("reports a body cut after its headers as a failure, not a 200", async () => {
+    const records = await captureLogs(() => got(`http://codeload.github.com:${port}/cut`,
+      { agent: { http: localAgent }, retry: 0 }).catch(() => undefined));
+    assert.equal(records.length, 1, JSON.stringify(records));
+    assert.equal(records[0].upstreamStatus, 200);
+    assert.equal(records[0].errorCode, "ECONNRESET");
   });
 
   it("skips internal hops such as the streamer", async () => {
