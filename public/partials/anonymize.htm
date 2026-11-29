@@ -532,7 +532,7 @@
       <div id="workspace-preview" :role="mobileWorkspace ? 'tabpanel' : null" :aria-labelledby="mobileWorkspace ? 'workspace-preview-tab' : null" class="anonymize-preview-col reviewer-preview" v-if="detectedType">
         <div class="rp-caption">
           <span class="rp-title">What reviewers will see</span>
-          <button type="button" class="rp-open rp-files" v-if="detectedType === 'repo' &amp;&amp; details" @click="previewViewer.sidebarCollapsed = !previewViewer.sidebarCollapsed" :aria-expanded="!previewViewer.sidebarCollapsed" aria-controls="preview-file-tree">Files</button>
+          <button type="button" class="rp-open rp-files" v-if="detectedType === 'repo' &amp;&amp; details &amp;&amp; previewStatus !== 'ready'" @click="previewViewer.sidebarCollapsed = !previewViewer.sidebarCollapsed" :aria-expanded="!previewViewer.sidebarCollapsed" aria-controls="preview-file-tree">Files</button>
           <span class="rp-count" v-if="previewStatus === 'ready' &amp;&amp; previewRedactions() &gt; 0" :title="previewRedactions() + ' redacted terms in this preview'"><span class="redact-slot" aria-hidden="true"><i>{{ previewRedactions() }}</i></span> redacted</span>
           <button type="button" class="rp-count rp-status-empty" v-else-if="previewStatus === 'ready' &amp;&amp; !String(terms || '').trim()" @click="focusTerms()">Nothing redacted yet: <span class="rp-status-action">add terms</span></button>
           <button type="button" class="rp-count rp-count-none" v-else-if="previewStatus === 'ready' &amp;&amp; previewPreserved()" @click="openPreserveFiles()" title="Change it in Leave files unredacted">{{ previewName(previewFile ? previewFile.slice(previewFile.lastIndexOf('/') + 1) : readmeName()) }} left unredacted</button>
