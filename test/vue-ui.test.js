@@ -3152,11 +3152,15 @@ describe("Vue 3 UI", function () {
       const doc = ui.window.document;
       expect(cells(doc, 1)).to.deep.equal(["Baseline", "Baseline", "Ours", "Ours", "2"]);
       expect(doc.querySelector(".dt-table tbody .redact-slot").textContent).to.equal("2");
-      // One "Average" select in the first column; text and the seed (an identifier) stay empty.
-      const foot = () => [...doc.querySelectorAll(".dt-summary td")].slice(2).map((td) => td.textContent.trim());
+      // Σ, distinct count for text, nothing for the seed (an identifier), "Avg ▾ value" per measure.
+      const cellsOf = () => [...doc.querySelectorAll(".dt-summary td")];
+      expect(cellsOf()[0].textContent.trim()).to.match(/^Σ/);
+      expect(cellsOf()[1].textContent.trim()).to.equal("3 distinct");
+      expect(cellsOf()[2].textContent.trim()).to.equal("");
       expect(doc.querySelectorAll(".dt-summary select")).to.have.length(1);
-      expect(doc.querySelector(".dt-summary td:nth-child(2) select").value).to.equal("mean");
-      expect(foot()).to.deep.equal(["", "75.1"]);
+      expect(doc.querySelector(".dt-sum-fn-label").textContent).to.equal("Avg");
+      const foot = () => [...doc.querySelectorAll(".dt-sum-value")].map((b) => b.textContent);
+      expect(foot()).to.deep.equal(["75.1"]);
       sortButton(doc, "accuracy").click(); await delay(30);
       expect(cells(doc, 3)).to.deep.equal(["71.0", "71.4", "78.7", "79.1", ""]);
       sortButton(doc, "accuracy").click(); await delay(30);
@@ -3167,7 +3171,8 @@ describe("Vue 3 UI", function () {
       expect(doc.querySelector("th[aria-sort=ascending], th[aria-sort=descending]")).to.equal(null);
       const select = doc.querySelector(".dt-summary select");
       select.value = "max"; select.dispatchEvent(new ui.window.Event("change")); await delay(30);
-      expect(foot()).to.deep.equal(["", "79.1"]);
+      expect(foot()).to.deep.equal(["79.1"]);
+      expect(doc.querySelector(".dt-sum-fn-label").textContent).to.equal("Max");
       expect(ui.errors).to.deep.equal([]);
     });
 
@@ -3177,7 +3182,7 @@ describe("Vue 3 UI", function () {
       await ui.input(".dt-search-input", "ours");
       expect(cells(doc, 1)).to.deep.equal(["Ours", "Ours"]);
       expect(doc.querySelector(".dt-count").textContent).to.equal("2 of 5 rows");
-      expect([...doc.querySelectorAll(".dt-summary td")].at(-1).textContent.trim()).to.equal("78.9");
+      expect([...doc.querySelectorAll(".dt-sum-value")].at(-1).textContent).to.equal("78.9");
       await ui.input(".dt-search-input", "");
       const group = doc.querySelector(".dt-tools .dt-select select");
       group.value = "model"; group.dispatchEvent(new ui.window.Event("change")); await delay(30);
@@ -3234,8 +3239,9 @@ describe("Vue 3 UI", function () {
       expect(firstCol()).to.deep.equal(["Ours", "3", "Baseline"]);
       expect(table.querySelector("tbody .redact-chip, tbody .redact-slot")).to.not.equal(null);
       doc.querySelector(".md-sigma").click(); await delay(20);
-      expect(table.querySelector("tfoot td select").value).to.equal("mean");
-      expect(table.querySelectorAll("tfoot td")[1].textContent).to.equal("75.9");
+      expect(table.querySelector("tfoot td").textContent).to.match(/^Σ/);
+      expect(table.querySelector("tfoot .dt-sum-fn-label").textContent).to.equal("Avg");
+      expect(table.querySelector("tfoot .dt-sum-value").textContent).to.equal("75.9");
       doc.querySelector(".md-open").click(); await delay(60);
       const dialog = doc.querySelector(".dt-dialog");
       expect(dialog.querySelector(".dt-dialog-title").textContent).to.equal("Table · Results");

@@ -79,8 +79,8 @@ describe("Table analysis", function () {
       expect(T.summarize(t.columns[3], all(t), "mean").text).to.equal("443.8");
       expect(T.summarize(t.columns[3], all(t), "count").text).to.equal("5");
       expect(T.summarize(t.columns[3], all(t), "sum").text).to.equal("2,219");
-      // Text and identifier columns stay empty in the summary row.
-      expect(T.summarize(t.columns[0], all(t))).to.deep.equal({ kind: "none", text: "" });
+      // Text columns count distinct values; identifier columns stay empty.
+      expect(T.summarize(t.columns[0], all(t)).text).to.equal("3 distinct");
       expect(T.summarize(t.columns[1], all(t), "mean").kind).to.equal("none");
       expect(T.summarize(t.columns[1], all(t), "mean", () => true).text).to.equal("1.5");
     });

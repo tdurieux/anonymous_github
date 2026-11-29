@@ -48,13 +48,8 @@ export const DataTable = {
     const sortColumn = computed(() => (s.sort ? byName(table.value, s.sort.column) : null));
     const sorted = computed(() => (sortColumn.value ? sortIndices(table.value, rowsInView.value, sortColumn.value.index, s.sort.dir) : rowsInView.value));
     const visible = computed(() => sorted.value.slice(0, s.limit));
-    // One aggregate for the whole summary row; a column can override it from its menu.
+    // Each numeric column picks its aggregate in its summary cell (Average by default).
     const summary = computed(() => table.value.columns.map((c) => summarize(c, rowsInView.value, s.sums[c.name] || s.sum, isMeasure)));
-    const sumOverride = (c) => (s.sums[c.name] && s.sums[c.name] !== s.sum ? s.sums[c.name] : null);
-    // The row's single "Average ▾" goes in the first column when it holds no
-    // value (a name, a group), else in the row-number column.
-    const sumInFirst = computed(() => !!groupColumn.value || !isMeasure(table.value.columns[0] || {}));
-    const hasSummary = computed(() => summary.value.some((x) => x.kind === "number"));
     const numericColumns = computed(() => table.value.columns.filter((c) => isMeasure(c)));
 
     // ---- Sorting: ascending, descending, then the file's order ----
@@ -123,7 +118,6 @@ export const DataTable = {
       if (!fn || fn === s.sum) delete sums[column.name]; else sums[column.name] = fn;
       s.sums = sums;
     };
-    const setRowSum = (fn) => { s.sum = fn; };
     const treatAsNumber = (column, on) => {
       const list = new Set(s.numeric);
       if (on) list.add(column.name); else list.delete(column.name);
@@ -342,7 +336,7 @@ export const DataTable = {
     return {
       s, props, base, table, sorted, visible, summary, numericColumns, filtered, groupColumn, rowsInView,
       redactParts, cycleSort, setSort, sortState, ariaSort, setRange, rangeValue, chipValues, chipOn, toggleChip,
-      activeFilters, clearFilters, filtering, groupable, setGroup, setAgg, setSum, setRowSum, treatAsNumber, isMeasure, sumOverride, sumInFirst, hasSummary,
+      activeFilters, clearFilters, filtering, groupable, setGroup, setAgg, setSum, treatAsNumber, isMeasure,
       AGGREGATES, AGGREGATE_LABEL, aggregateShort,
       menuColumn, menuStats, openMenu, closeMenus, sourceColumn, copyAs, download, isChanged, bodyHtml, rowCountText,
       chart, chartSpec, chartHost, setChartType, setX, yOn, toggleY, seriesIndex, pointerAt, keyStep, tipStyle, chartSummary,

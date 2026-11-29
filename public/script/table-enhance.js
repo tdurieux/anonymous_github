@@ -3,7 +3,7 @@
 // summary row, and "Open as table" for the full analysis view. Redaction slots
 // stay in place (rows are moved, never re-rendered); sorting and the exported
 // data use the anonymized text (XXXX-n).
-import { analyzeTable, sortIndices, summarize, AGGREGATES } from "./table-analysis.js";
+import { analyzeTable, sortIndices, summarize, AGGREGATES, aggregateShort } from "./table-analysis.js";
 
 // "Open as table" opens the full viewer; data-table.js registers it (kept out of
 // this module so the extraction can be tested without the compiled template).
@@ -99,20 +99,38 @@ function enhance(table) {
   });
   apply();
 
-  // Σ: a footer row like the table viewer's: one aggregate for every measure,
-  // chosen with a single select in the first column (or beside Σ when the
-  // first column holds a value). Text and identifier columns stay empty.
+  // Σ: a footer row like the table viewer's: each measure with its own small
+  // aggregate select (Average first), distinct counts under text columns,
+  // nothing under identifiers. A first text column carries the Σ mark.
   const measure = (c) => c.type === "number" && !c.identifier;
   const numeric = model.columns.some(measure);
-  const labelInFirst = model.columns.length > 1 && !measure(model.columns[0]);
+  const markFirst = model.columns.length > 1 && model.columns[0].type !== "number";
   const tools = doc.createElement("div");
   tools.className = "md-table-tools";
-  let foot = null, fn = "mean";
-  const select = doc.createElement("select");
-  select.className = "md-table-agg";
-  select.setAttribute("aria-label", "Summary row");
-  AGGREGATES.forEach(([k, text]) => { const o = doc.createElement("option"); o.value = k; o.textContent = text; select.appendChild(o); });
-  select.addEventListener("change", () => { fn = select.value; renderFoot(); });
+  let foot = null;
+  const fns = model.columns.map(() => "mean");
+  const aggCell = (c, i, all) => {
+    const wrap = doc.createElement("span");
+    wrap.className = "dt-sum";
+    const label = doc.createElement("label");
+    label.className = "dt-sum-fn";
+    const select = doc.createElement("select");
+    select.setAttribute("aria-label", "Summary of " + (c.name || "column " + (i + 1)));
+    AGGREGATES.forEach(([k, text]) => { const o = doc.createElement("option"); o.value = k; o.textContent = text; select.appendChild(o); });
+    select.value = fns[i];
+    select.addEventListener("change", () => { fns[i] = select.value; renderFoot(); });
+    const short = doc.createElement("span");
+    short.className = "dt-sum-fn-label";
+    short.setAttribute("aria-hidden", "true");
+    short.textContent = aggregateShort(fns[i]);
+    label.append(select, short);
+    label.insertAdjacentHTML("beforeend", '<svg class="ui-icon dt-sum-caret" aria-hidden="true"><use href="#ui-icon-chevron-down"></use></svg>');
+    const value = doc.createElement("b");
+    value.className = "dt-sum-value";
+    value.textContent = summarize(c, all, fns[i]).text;
+    wrap.append(label, value);
+    return wrap;
+  };
   const renderFoot = () => {
     if (!foot) return;
     const all = original.map((_, i) => i);
@@ -120,10 +138,9 @@ function enhance(table) {
     tr.textContent = "";
     model.columns.forEach((c, i) => {
       const td = doc.createElement("td");
-      const align = data.headerCells[i]?.getAttribute("align") || data.headerCells[i]?.style.textAlign;
-      if (align) td.style.textAlign = align;
-      if (i === 0 && labelInFirst) { td.className = "md-summary-label"; td.appendChild(select); }
-      else if (measure(c)) { td.className = "is-num"; td.textContent = summarize(c, all, fn).text; }
+      if (i === 0 && markFirst) { td.className = "md-summary-label"; td.innerHTML = '<span aria-hidden="true">Σ</span><span class="sr-only">Summary</span>'; }
+      else if (measure(c)) { td.className = "is-num"; td.appendChild(aggCell(c, i, all)); }
+      else if (c.type !== "number") { td.className = "is-muted"; td.textContent = summarize(c, all).text; }
       tr.appendChild(td);
     });
   };
@@ -134,12 +151,10 @@ function enhance(table) {
     sigma.setAttribute("aria-pressed", "false");
     sigma.title = "Show a summary row";
     sigma.innerHTML = '<span aria-hidden="true">Σ</span><span class="md-table-btn-text">Summary</span>';
-    if (!labelInFirst) select.hidden = true;
     sigma.addEventListener("click", () => {
       const on = !foot;
       sigma.setAttribute("aria-pressed", on ? "true" : "false");
       sigma.classList.toggle("is-on", on);
-      if (!labelInFirst) select.hidden = !on;
       if (on) {
         foot = doc.createElement("tfoot");
         foot.className = "md-summary";
@@ -149,7 +164,6 @@ function enhance(table) {
       } else { foot.remove(); foot = null; }
     });
     tools.appendChild(sigma);
-    if (!labelInFirst) tools.appendChild(select);
   }
   const open = doc.createElement("button");
   open.type = "button";

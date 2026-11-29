@@ -100,7 +100,8 @@
     </figure>
   </template>
 
-  <div class="csv-table-wrap dt-wrap" v-else tabindex="0" role="region" :aria-label="'Table view of ' + (label || name || 'table')">
+  <template v-else>
+  <div class="csv-table-wrap dt-wrap" tabindex="0" role="region" :aria-label="'Table view of ' + (label || name || 'table')">
     <table class="csv-table dt-table">
       <thead><tr>
         <th class="csv-rownum" scope="col" v-if="!groupColumn"><span class="sr-only">Row</span></th>
@@ -110,22 +111,23 @@
       </tr></thead>
       <tbody v-if="sorted.length" v-html="bodyHtml"></tbody>
       <tbody v-else><tr class="dt-empty-row"><td :colspan="table.columns.length + (groupColumn ? 0 : 1)">No rows match. <button type="button" class="dt-link" @click="clearFilters()">Clear the filters</button></td></tr></tbody>
-      <tfoot v-if="sorted.length &amp;&amp; hasSummary">
+      <tfoot v-if="sorted.length">
         <tr class="dt-summary">
-          <td class="csv-rownum" v-if="!groupColumn"><label class="dt-row-fn" v-if="!sumInFirst"><span class="sr-only">Summary row</span><select :value="s.sum" @change="setRowSum($event.target.value)"><option v-for="[fn, text] in AGGREGATES" :key="fn" :value="fn">{{ text }}</option></select><svg class="ui-icon dt-caret" aria-hidden="true"><use href="#ui-icon-chevron-down"></use></svg></label></td>
+          <td class="csv-rownum" v-if="!groupColumn"><span aria-hidden="true">Σ</span><span class="sr-only">Summary</span></td>
           <td v-for="(c, ci) in table.columns" :key="c.index" :class="{ 'is-num': summary[ci].kind === 'number' }">
-            <label class="dt-row-fn" v-if="ci === 0 &amp;&amp; sumInFirst"><span class="sr-only">Summary row</span><select :value="s.sum" @change="setRowSum($event.target.value)"><option v-for="[fn, text] in AGGREGATES" :key="fn" :value="fn">{{ text }}</option></select><svg class="ui-icon dt-caret" aria-hidden="true"><use href="#ui-icon-chevron-down"></use></svg></label>
-            <template v-else-if="summary[ci].kind === 'number'"><span class="dt-sum-own" v-if="sumOverride(c)" :title="AGGREGATE_LABEL[sumOverride(c)] + ' (set in the column menu)'">{{ aggregateShort(sumOverride(c)) }}</span>{{ summary[ci].text }}</template>
+            <span class="dt-sum" v-if="summary[ci].kind === 'number'"><label class="dt-sum-fn"><span class="sr-only">Summary of {{ c.name }}</span><select :value="summary[ci].fn" @change="setSum(c, $event.target.value)"><option v-for="[fn, text] in AGGREGATES" :key="fn" :value="fn">{{ text }}</option></select><span class="dt-sum-fn-label" aria-hidden="true">{{ aggregateShort(summary[ci].fn) }}</span><svg class="ui-icon dt-sum-caret" aria-hidden="true"><use href="#ui-icon-chevron-down"></use></svg></label><b class="dt-sum-value">{{ summary[ci].text }}</b></span>
+            <span class="dt-sum is-text" v-else-if="summary[ci].kind === 'distinct'">{{ summary[ci].text }}</span>
           </td>
         </tr>
       </tfoot>
     </table>
-    <div class="dt-more" v-if="sorted.length &gt; visible.length">
+  </div>
+  <div class="dt-more" v-if="sorted.length &gt; visible.length">
       <span>Showing {{ formatNumber(visible.length) }} of {{ formatNumber(sorted.length) }} rows. Sums, filters and charts use all of them.</span>
       <button type="button" class="btn btn-sm" @click="showMore()">Show {{ formatNumber(Math.min(PAGE_SIZE, sorted.length - visible.length)) }} more</button>
       <button type="button" class="dt-link" @click="showAll()">Show all</button>
-    </div>
   </div>
+  </template>
 
   <div class="dt-menu" v-if="s.menu &amp;&amp; menuColumn &amp;&amp; menuStats" role="dialog" tabindex="-1" :aria-label="'Column ' + menuColumn.name" :style="{ left: s.menu.left + 'px', top: s.menu.top + 'px' }" @click.stop>
     <div class="dt-menu-head"><b><template v-for="(seg, si) in redactParts(menuColumn.name)" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></b><span>{{ menuStats.typeLabel }}</span></div>
@@ -135,10 +137,6 @@
       <figcaption><span>{{ menuStats.histFrom }}</span><span>{{ menuStats.histTo }}</span></figcaption>
     </figure>
     <ul class="dt-top" v-if="menuStats.top &amp;&amp; menuStats.top.length"><li v-for="t in menuStats.top" :key="t.value"><span class="dt-top-name"><template v-for="(seg, si) in redactParts(t.value)" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></span><span class="dt-top-bar" :style="{ width: Math.max(4, t.share) + '%' }"></span><span class="dt-top-n">{{ t.count }}</span></li></ul>
-    <div class="dt-menu-sec dt-menu-row" v-if="isMeasure(menuColumn)">
-      <span class="dt-menu-label">Summary row</span>
-      <label class="dt-select"><span class="sr-only">Summary of {{ menuColumn.name }}</span><select :value="s.sums[menuColumn.name] || s.sum" @change="setSum(menuColumn, $event.target.value)"><option v-for="[fn, text] in AGGREGATES" :key="fn" :value="fn">{{ text }}{{ fn === s.sum ? ' (row)' : '' }}</option></select><svg class="ui-icon dt-caret" aria-hidden="true"><use href="#ui-icon-chevron-down"></use></svg></label>
-    </div>
     <div class="dt-menu-sec" v-if="!groupColumn &amp;&amp; menuColumn.identifier">
       <button type="button" class="dt-menu-action" role="switch" :aria-checked="isMeasure(menuColumn) ? 'true' : 'false'" @click="treatAsNumber(menuColumn, !isMeasure(menuColumn))"><svg class="ui-icon" aria-hidden="true"><use :href="isMeasure(menuColumn) ? '#ui-icon-check' : '#ui-icon-list'"></use></svg>{{ isMeasure(menuColumn) ? 'Treated as a number · undo' : 'Treat as number' }}</button>
       <p class="dt-menu-hint" v-if="!isMeasure(menuColumn)">Looks like an identifier, so it is left out of the summary row and group averages.</p>

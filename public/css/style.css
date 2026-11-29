@@ -15126,9 +15126,15 @@ body { --dt-series-1: #2a78d6; --dt-series-2: #eb6834; --dt-series-3: #1baf7a; -
 .dt-menu-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; padding: 6px 10px; font-size: 13px; color: var(--ink-soft); }
 .dt-menu-field select { max-width: 130px; height: 30px; border: 1px solid var(--border-color); border-radius: var(--radius-control); background: var(--input-bg); color: var(--color); font: 13px var(--font-sans); }
 /* No vertical padding on the scroller: the sticky header and summary row meet its edges, so no rows peek past them. */
-.dt .csv-table-wrap { padding-top: 0 !important; padding-bottom: 0 !important; margin: 12px 0 24px; }
-@media (max-width: 767px) { .dt .csv-table-wrap { margin-bottom: 16px; } .dt .dt-wrap { max-height: calc(100dvh - 210px); } }
-.dt-wrap { max-height: calc(100vh - 150px); }
+/* The scroll box is the table's rounded frame: it clips the sticky header and
+   summary row to its corners and ends at the summary row, so no row shows past
+   it. The table inside draws no outer border of its own. */
+.dt .dt-wrap { width: fit-content; max-width: calc(100% - 48px); max-height: calc(100vh - 190px); margin: 12px 24px 24px; padding: 0 !important; overflow: auto; border: 1px solid var(--border-color); border-radius: 8px; background: var(--paper-card) !important; }
+.dark-mode .dt .dt-wrap { background: var(--canvas-bg-color) !important; }
+.dt .dt-wrap .dt-table { border: 0 !important; border-radius: 0 !important; background: transparent !important; }
+.dt .dt-wrap .dt-table thead th { border-radius: 0 !important; }
+.dt .dt-wrap .dt-table tbody tr:last-child td { border-radius: 0 !important; }
+@media (max-width: 767px) { .dt .dt-wrap { max-width: calc(100% - 32px); max-height: calc(100dvh - 210px); margin: 12px 16px 16px; } }
 
 /* Header: the name sorts; the chevron opens stats and filters. */
 .dt-table thead th { padding: 0 !important; }
@@ -15157,26 +15163,26 @@ th:hover .dt-col-btn, .dt-col-btn:focus-visible, .dt-col-btn.is-on { opacity: 1;
   .dt-col-btn { margin: 0 2px; }
 }
 
-/* Summary row: the table's last row. A 2px rule and the header's solid fill, square
-   edges, the column grid of the body; it stays at the bottom of the scroll area. */
-.dt-table tfoot td { position: sticky; bottom: 0; z-index: 1; padding-top: 8px; padding-bottom: 8px; border-top: 2px solid var(--border-color); border-bottom: 0; border-radius: 0 !important; box-shadow: none; background: var(--paper-bg-alt) !important; font-size: 13px; font-weight: 600; color: var(--color); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Summary row: the table's last row, on the column grid. A 2px rule and a solid
+   fill; it sticks to the bottom of the scroll box, which ends at its edge. Each
+   numeric cell has its own small aggregate select. */
+.dt-table tfoot td { position: sticky; bottom: 0; z-index: 1; padding-top: 8px; padding-bottom: 8px; border-top: 2px solid var(--border-color); border-bottom: 0; box-shadow: none; background: var(--paper-bg-alt) !important; font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dark-mode .dt-table tfoot td { background: var(--paper-card) !important; }
-.dt-table:has(> tfoot) { border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important; }
 .dt-table:has(> tfoot) tbody tr:last-child td { border-bottom: 0 !important; border-radius: 0 !important; }
-.dt-table tfoot .csv-rownum { padding-left: 8px; padding-right: 8px; }
-.dt-row-fn { position: relative; display: inline-flex; align-items: center; margin: 0; padding-right: 15px; font-weight: 500; font-size: 12.5px; color: var(--ink-soft); cursor: pointer; }
-.dt-row-fn select { appearance: none; -webkit-appearance: none; border: 0; padding: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; }
-.dt-row-fn select:focus { outline: none; }
-.dt-row-fn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
-.dt-row-fn:hover { color: var(--color); }
-.dt-row-fn .dt-caret { position: absolute; right: 0; width: 11px; height: 11px; color: var(--ink-muted); pointer-events: none; }
-.dark-mode .dt-row-fn select option { background: var(--paper-card); color: var(--color); }
-.dt-sum-own { margin-right: 6px; font-size: 11px; font-weight: 500; color: var(--ink-muted); }
+.dt-table tfoot .csv-rownum { color: var(--ink-muted); font-size: 13px; }
+.dt-sum { display: inline-flex; align-items: baseline; gap: 6px; }
+.dt-sum.is-text { color: var(--ink-muted); }
+.dt-sum-value { font-weight: 600; color: var(--color); font-size: 13px; }
+.dt-sum-fn { position: relative; display: inline-flex; align-items: center; gap: 1px; margin: 0; color: var(--ink-muted); font-size: 11.5px; cursor: pointer; }
+.dt-sum-fn select { position: absolute; inset: -4px -6px; width: calc(100% + 12px); opacity: 0; cursor: pointer; font-size: 16px; }
+.dt-sum-caret { width: 10px; height: 10px; color: var(--ink-faint); }
+.dt-sum-fn:hover, .dt-sum-fn:hover .dt-sum-caret { color: var(--color); }
+.dt-sum-fn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 .dt-menu-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.dt-menu-row .dt-menu-label { margin: 0; white-space: nowrap; }
 .dt-menu-hint { margin: 4px 8px 0; font-size: 12px; color: var(--ink-muted); line-height: 1.45; }
 .dt-empty-row td { padding: 28px 22px !important; color: var(--ink-muted); text-align: center !important; white-space: normal !important; }
-.dt-more { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 14px 2px 0; font-size: 12.5px; color: var(--ink-muted); }
+.dt-more { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-top: -10px; padding: 0 24px 24px; font-size: 12.5px; color: var(--ink-muted); }
+@media (max-width: 767px) { .dt-more { margin-top: -6px; padding: 0 16px 16px; } }
 .dt.is-grouped .dt-table tbody td:first-child { font-weight: 500; }
 
 /* Column menu: stats, histogram, sort, filter, group. */
@@ -15261,7 +15267,8 @@ th:hover .dt-col-btn, .dt-col-btn:focus-visible, .dt-col-btn.is-on { opacity: 1;
 /* Gist cards and the dialog: same toolbar, tighter gutters. */
 .gist-file-body.is-csv .dt-toolbar, .gist-file-body.is-csv .dt-chart-controls { padding-left: 20px; padding-right: 20px; }
 .gist-file-body.is-csv .dt-chart { margin: 14px 20px 20px; }
-.gist-file-body.is-csv .dt-wrap { max-height: 520px; }
+.gist-file-body.is-csv .dt .dt-wrap { max-height: 520px; max-width: calc(100% - 40px); margin: 12px 20px 20px; border: 1px solid var(--border-color); border-radius: 8px; }
+@media (max-width: 767px) { .gist-file-body.is-csv .dt .dt-wrap { max-width: calc(100% - 32px); margin: 12px 16px 16px; } }
 
 @media (max-width: 767px) {
   .dt-toolbar { padding: 12px 16px 0; gap: 6px; flex-wrap: nowrap; }
@@ -15285,21 +15292,18 @@ th:hover .dt-col-btn, .dt-col-btn:focus-visible, .dt-col-btn.is-on { opacity: 1;
 .md-sort .dt-sort-icon { opacity: .35; }
 .md-sortable:hover .md-sort .dt-sort-icon { opacity: .9; }
 .md-sort .dt-sort-icon.is-asc, .md-sort .dt-sort-icon.is-desc { opacity: 1; }
-.markdown-body table tfoot.md-summary td, notebook table.dataframe tfoot.md-summary td { border-top: 2px solid var(--border-color) !important; background: var(--paper-bg-alt) !important; font-weight: 600; font-variant-numeric: tabular-nums; }
+.markdown-body table tfoot.md-summary td, notebook table.dataframe tfoot.md-summary td { border-top: 2px solid var(--border-color) !important; background: var(--paper-bg-alt) !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dark-mode .markdown-body table tfoot.md-summary td, .dark-mode notebook table.dataframe tfoot.md-summary td { background: var(--paper-card) !important; }
-.markdown-body table tfoot.md-summary td.is-num { text-align: right; }
-.markdown-body table tfoot.md-summary td.md-summary-label { padding-top: 4px; padding-bottom: 4px; font-weight: 500; }
-.md-summary-label .md-table-agg { height: 26px; border: 0; padding-left: 0; background-color: transparent; font-weight: 500; color: var(--ink-soft); }
+.markdown-body table tfoot.md-summary td.is-num, .markdown-body table tfoot.md-summary td.is-muted, .markdown-body table tfoot.md-summary td.md-summary-label, notebook table.dataframe tfoot.md-summary td.is-muted, notebook table.dataframe tfoot.md-summary td.md-summary-label { color: var(--ink-muted); font-size: .9em; }
+.markdown-body tfoot.md-summary .dt-sum-value, notebook tfoot.md-summary .dt-sum-value { font-size: inherit; }
 .md-table-tools { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 6px; }
 .md-table-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 0; border-radius: var(--radius-control); background: none; font: 12.5px var(--font-sans); color: var(--ink-muted); cursor: pointer; }
 .md-table-btn:hover { background: var(--hover-bg-color); color: var(--color); }
 .md-table-btn .ui-icon { width: 14px; height: 14px; }
 .md-sigma > span[aria-hidden] { font-size: 14px; line-height: 1; }
 .md-sigma.is-on { color: var(--color); background: var(--accent-soft); }
-.md-table-agg { height: 26px; padding: 0 6px; border: 1px solid var(--border-color); border-radius: var(--radius-control); background: var(--input-bg); color: var(--color); font: 12.5px var(--font-sans); }
-.md-table-btn:focus-visible, .md-table-agg:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.md-table-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .notebook-body .md-table, notebook .md-table { margin-bottom: 4px; }
-notebook table.dataframe tfoot.md-summary td.is-num { text-align: right; }
 
 /* Open as table: the full viewer in a dialog. */
 .dt-dialog-backdrop { position: fixed; inset: 0; z-index: 1050; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 24px 24px; background: rgba(26, 24, 21, .36); }
@@ -15310,13 +15314,12 @@ notebook table.dataframe tfoot.md-summary td.is-num { text-align: right; }
 .dt-dialog .dt-view-toggle { padding: 2px; }
 .dt-dialog .dt-view-toggle .seg-chip { height: 26px; padding: 0 10px; font-size: 12.5px; }
 .dt-dialog .dt { overflow: auto; }
-.dt-dialog .dt .dt-wrap { max-height: none; overflow: visible; }
+.dt-dialog .dt .dt-wrap { max-height: none; }
 @media (max-width: 767px) {
   .dt-dialog-backdrop { padding: 0; }
   .dt-dialog { max-height: 100dvh; height: 100dvh; border-radius: 0; border: 0; }
   .dt-dialog-head { padding: 10px 10px 10px 16px; }
 }
 .dt-th-agg { font-weight: 400; font-size: 11.5px; color: var(--ink-muted); }
-.md-table-agg { appearance: none; -webkit-appearance: none; padding: 0 24px 0 8px; background: var(--input-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%238A857C' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 6px center / 12px; cursor: pointer; }
 .dt-menu-note { padding: 4px 10px 2px; font-size: 12px; color: var(--ink-muted); }
 .dt-dialog:focus { outline: none; }

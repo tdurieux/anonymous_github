@@ -269,10 +269,14 @@ export function formatKey(column, key, fn) {
 }
 
 // The summary cell of a column over the given rows: the selected aggregate for
-// measures; nothing for text, dates and identifiers (their distinct counts are
-// in the column stats).
+// measures, the count of distinct values for text and dates, nothing for
+// identifiers (seed, run...: an average of them means nothing).
 export function summarize(column, indices, fn = "mean", isMeasure = (c) => !c.identifier) {
-  if (column.type !== "number" || !isMeasure(column)) return { kind: "none", text: "" };
+  if (column.type !== "number") {
+    const distinct = distinctValues(column, indices).size;
+    return { kind: "distinct", value: distinct, text: distinct === 1 ? "1 distinct" : formatNumber(distinct) + " distinct" };
+  }
+  if (!isMeasure(column)) return { kind: "none", text: "" };
   const value = aggregate(column.keys, indices, fn);
   return { kind: "number", fn, value, text: formatKey(column, value, fn) };
 }
