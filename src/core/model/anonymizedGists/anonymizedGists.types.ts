@@ -42,6 +42,8 @@ export interface IAnonymizedGist {
       language?: string;
       size?: number;
       type?: string;
+      encoding?: "base64";
+      tooLarge?: boolean;
     }[];
     comments?: {
       body: string;

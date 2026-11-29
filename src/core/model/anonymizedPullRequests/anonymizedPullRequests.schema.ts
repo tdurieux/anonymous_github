@@ -59,6 +59,32 @@ const AnonymizedPullRequestSchema = new Schema({
     state: String,
     baseRepositoryFullName: String,
     headRepositoryFullName: String,
+    author: String,
+    baseRef: String,
+    headRef: String,
+    commits: [
+      {
+        _id: false,
+        message: String,
+        author: String,
+        date: Date,
+      },
+    ],
+    reviewComments: [
+      {
+        _id: false,
+        commentId: Number,
+        inReplyTo: Number,
+        path: String,
+        line: Number,
+        /** LEFT: a removed line (old numbering); RIGHT: an added or context line. */
+        side: String,
+        body: String,
+        author: String,
+        creationDate: Date,
+        updatedDate: Date,
+      },
+    ],
     comments: [
       {
         body: String,

@@ -54,12 +54,12 @@
       <a :target="preview ? '_blank' : '_self'" class="tb-seg-btn tb-seg-icon" aria-label="Download file" title="Download file" :href="safeUrl(downloadUrl())" :download="preview ? paths[paths.length - 1] : null"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-download"></use></svg></a>
     </div>
     <button type="button" class="btn btn-sm btn-icon-only btn-ghost tb-copy-m" v-if="typeof content === 'string'" :aria-label="contentCopied ? 'Copied' : 'Copy file contents'" @click="copyContent()"><svg class="ui-icon" aria-hidden="true"><use :href="contentCopied ? '#ui-icon-check' : '#project-icon-copy'"></use></svg></button>
-    <div class="tb-toc-m" v-if="type == 'html' &amp;&amp; readmeToc().length &gt;= 3">
+    <div class="tb-toc-m" v-if="type == 'html' &amp;&amp; tocCount() &gt;= 3">
       <button type="button" class="btn btn-sm btn-icon-only btn-ghost tb-toc-btn" :class="{ 'is-on': tocOpen }" aria-label="On this page" title="On this page" aria-haspopup="true" :aria-expanded="tocOpen ? 'true' : 'false'" @click.stop="tocOpen = !tocOpen; moreOpen = false"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-outline"></use></svg></button>
       <div class="tb-menu tb-toc-menu" v-if="tocOpen" role="menu" @click="tocOpen = false">
         <div class="tb-menu-label">On this page</div>
-        <button type="button" role="menuitem" :class="['tb-menu-toc', 'lvl-2', { 'is-active': !activeHeading }]" @click="scrollToHeading(null)">Introduction</button>
-        <button type="button" role="menuitem" v-for="h in readmeToc()" :key="'m-' + h.id" :class="['tb-menu-toc', 'lvl-' + h.level, { 'is-active': activeHeading === h.id }]" @click="scrollToHeading(h.id)">{{ h.text }}</button>
+        <button type="button" role="menuitem" :class="['tb-menu-toc', 'lvl-2', 'toc-title', { 'is-active': !activeHeading || activeHeading === tocTitle()?.id }]" @click="scrollToHeading(null)"><template v-if="tocTitle()"><template v-for="(seg, si) in tocTitle().parts" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></template><template v-else>Introduction</template></button>
+        <button type="button" role="menuitem" v-for="h in readmeToc()" :key="'m-' + h.id" :class="['tb-menu-toc', 'lvl-' + (h.depth + 2), { 'is-active': activeHeading === h.id }]" :aria-current="activeHeading === h.id ? 'location' : null" @click="scrollToHeading(h.id)"><template v-for="(seg, si) in h.parts" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></button>
       </div>
     </div>
     <div class="tb-more">
@@ -110,9 +110,9 @@
   </div>
   <div class="reading-layout" v-if="type == 'html'">
     <div class="file-content markdown-body" v-html="renderReadme(sanitize(content))"></div>
-    <aside class="readme-toc" v-if="readmeToc().length &gt;= 3" aria-label="On this page">
+    <aside class="readme-toc" v-if="tocCount() &gt;= 3" aria-label="On this page">
       <div class="readme-toc-head">On this page</div>
-      <nav class="toc-rail"><a href="#" class="lvl-2 toc-top" :class="{ 'is-active': !activeHeading }" @click.prevent="scrollToHeading(null)">Introduction</a><a v-for="(h, i) in readmeToc()" :key="h.id" :href="'#' + h.id" :class="['lvl-' + h.level, { 'is-active': activeHeading === h.id }]" @click.prevent="scrollToHeading(h.id)">{{ h.text }}</a></nav>
+      <nav class="toc-rail"><a href="#" class="lvl-2 toc-top" :class="{ 'is-active': !activeHeading || activeHeading === tocTitle()?.id }" @click.prevent="scrollToHeading(null)"><template v-if="tocTitle()"><template v-for="(seg, si) in tocTitle().parts" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></template><template v-else>Introduction</template></a><a v-for="(h, i) in readmeToc()" :key="h.id" :href="'#' + h.id" :class="['lvl-' + (h.depth + 2), { 'is-active': activeHeading === h.id }]" :aria-current="activeHeading === h.id ? 'location' : null" @click.prevent="scrollToHeading(h.id)"><template v-for="(seg, si) in h.parts" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></a></nav>
     </aside>
   </div>
 </section>

@@ -14823,6 +14823,269 @@ body.dark-mode .reviewer-preview .rp-preserved-tag { background: rgba(251, 191, 
 .repo-picker-list > .repo-picker-row { border-bottom: 0; border-top: 1px solid var(--border-soft, var(--border-color)); }
 .repo-picker-list > .repo-picker-row:first-child { border-top: 0; }
 
+/* ===== Round 19: outlines (Markdown, gists) and the pull request page ===== */
+/* R19.1 Markdown outline: h1-h3 (a third level indents once more), redaction chips, and the
+   "On this page" menu from 768 to 1199px too, where the rail does not fit. */
+.readme-toc a.lvl-4 { padding-left: 45px !important; font-size: 12.5px !important; }
+.tb-toc-menu > button.tb-menu-toc.lvl-4 { padding-left: 48px !important; }
+@media (min-width: 768px) and (max-width: 1199px) {
+  .tb-toc-m { display: inline-flex; }
+  .tb-toc-m .tb-menu { min-width: 280px; right: 0 !important; left: auto !important; }
+}
+
+/* R19.2 Reviewer pages with an outline: content + sticky rail (right for gists, left file list
+   for a pull request's changes); below 1100px the rail becomes a sticky "On this page" menu. */
+.review-page .pr-page-inner { max-width: 1240px; }
+.toc-layout { display: block; }
+.page-toc { display: none; }
+@media (min-width: 1100px) {
+  .toc-layout.has-toc { display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: 40px; align-items: start; }
+  .toc-layout.has-toc.is-left { grid-template-columns: 264px minmax(0, 1fr); gap: 28px; }
+  .toc-layout.has-toc > .page-toc { display: block; position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow: auto; padding: 16px 0 24px; }
+  .toc-layout.has-toc .toc-bar .toc-menu { display: none; }
+}
+.page-toc-head { font-size: 12.5px; font-weight: 600; color: var(--color); margin: 0 0 10px; }
+.toc-rail { display: grid; border-left: 1px solid var(--border-color); font-size: 13px; }
+.toc-rail a { display: block; margin-left: -1px; padding: 5px 8px 5px 13px; color: var(--ink-soft); text-decoration: none; line-height: 1.4; border-radius: 0 6px 6px 0; overflow-wrap: anywhere; }
+.toc-rail a:hover { color: var(--color); background: var(--hover-bg-color); box-shadow: inset 1px 0 0 var(--ink-muted); }
+.toc-rail a.is-active { color: var(--accent); box-shadow: inset 2px 0 0 var(--accent); }
+.toc-rail a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.toc-rail .toc-file { display: grid; gap: 1px; padding-top: 7px; padding-bottom: 7px; }
+.toc-rail .toc-file + .toc-file, .toc-rail .toc-heading + .toc-file { margin-top: 2px; }
+.toc-file-name { font-weight: 500; color: var(--color); }
+.toc-file.is-current .toc-file-name, .toc-file.is-active .toc-file-name { font-weight: 600; }
+.toc-file.is-active .toc-file-name { color: var(--accent); }
+.toc-file-meta { font-size: 12px; color: var(--ink-muted); }
+.toc-rail .toc-heading { font-size: 12.5px; padding-top: 3px; padding-bottom: 3px; padding-left: 25px; }
+.toc-rail .toc-heading.depth-1 { padding-left: 37px; }
+.toc-rail .toc-heading.depth-2 { padding-left: 49px; color: var(--ink-muted); }
+.toc-rail .toc-heading.is-active { color: var(--accent); }
+.toc-bar { display: flex; align-items: center; gap: 12px; min-height: 0; }
+.toc-menu { position: relative; min-width: 0; }
+.toc-menu-btn { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 36px; padding: 0 10px !important; border: 1px solid var(--border-color) !important; border-radius: var(--radius-control, 8px) !important; background: var(--paper-card) !important; color: var(--color) !important; font-size: 13px !important; font-weight: 500; }
+.toc-menu-btn.is-on { border-color: var(--accent) !important; }
+.toc-menu-label { flex-shrink: 0; }
+.toc-menu-current { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-muted); font-weight: 400; }
+.toc-menu-current::before { content: "·"; margin-right: 8px; }
+.toc-menu-chevron { flex-shrink: 0; width: 14px; height: 14px; color: var(--ink-muted); }
+.toc-menu-pop { position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; width: min(340px, calc(100vw - 32px)); max-height: min(70vh, 520px); overflow: auto; padding: 8px 8px 8px 0; border: 1px solid var(--border-color); border-left-width: 1px; border-radius: 10px; background: var(--paper-card); box-shadow: var(--card-shadow); }
+.toc-menu-pop a { text-align: left; border-radius: 0 6px 6px 0; padding-top: 9px !important; padding-bottom: 9px !important; }
+.toc-rail { text-align: left; justify-items: stretch; }
+.toc-menu-pop.toc-rail { border-left: 1px solid var(--border-color); }
+@media (max-width: 1099px) {
+  .toc-layout.has-toc .toc-bar { position: sticky; top: 0; z-index: 30; margin: 0 -4px 12px; padding: 10px 4px; background: var(--canvas-bg-color); }
+}
+
+/* R19.3 Gist files: one card per file, headings sized for reading inside a card. */
+.gist-file-card { margin: 0 0 20px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--paper-card); scroll-margin-top: 72px; overflow: hidden; }
+.toc-layout:not(.has-toc) .toc-main, .toc-layout .toc-main { min-width: 0; padding-top: 16px; }
+.gist-file-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border-color); background: var(--paper-bg-alt); }
+.gist-file-head > .ui-icon { color: var(--ink-muted); flex-shrink: 0; }
+.gist-file-name { flex: 1 1 auto; min-width: 0; margin: 0; font: 600 14px/1.4 var(--font-mono); color: var(--color); overflow-wrap: anywhere; }
+.gist-file-meta { flex-shrink: 0; font-size: 12.5px; color: var(--ink-muted); }
+.gist-file-meta .sep { margin: 0 6px; }
+.gist-file-body { padding: 0; }
+.gist-file-body pre { margin: 0 !important; border: 0 !important; border-radius: 0 !important; }
+.gist-file-body.is-markdown { padding: 8px 28px 24px; }
+.gist-file-body .markdown-body { font-size: 15px; line-height: 1.65; }
+.gist-file-body .markdown-body h1, .gist-file-body .markdown-body h2, .gist-file-body .markdown-body h3 { scroll-margin-top: 72px; border-bottom: 0 !important; padding-bottom: 0 !important; }
+.gist-file-body .markdown-body h1 { font-size: 26px !important; margin: 20px 0 10px !important; font-weight: 600; letter-spacing: -.01em; }
+.gist-file-body .markdown-body h2 { font-size: 20px !important; margin: 32px 0 8px !important; font-weight: 600; }
+.gist-file-body .markdown-body h3 { font-size: 16px !important; margin: 22px 0 6px !important; font-weight: 600; }
+@media (max-width: 767px) {
+  .gist-file-body.is-markdown { padding: 4px 16px 18px; }
+  .gist-file-head { padding: 10px 12px; }
+}
+
+/* R19.4 Pull request header: state chip, "who merges what into where", quiet meta line. */
+.review-page .pr-title { font-size: clamp(1.5rem, 2.6vw, 2.1rem); margin: 4px 0 12px; }
+.pr-state-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 10px; }
+.pr-state { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 10px; border-radius: 999px; font-size: 13px; font-weight: 600; color: #fff; background: #2F6B3E; }
+.pr-state .ui-icon { width: 15px; height: 15px; }
+.pr-state.is-merged { background: #6E4FA3; }
+.pr-state.is-closed { background: var(--status-error); }
+.pr-state.is-draft { background: var(--ink-muted); }
+.dark-mode .pr-state { color: #161412; background: #7FC48F; }
+.dark-mode .pr-state.is-merged { background: #B9A2E0; }
+.dark-mode .pr-state.is-closed { background: var(--status-error); }
+.dark-mode .pr-state.is-draft { background: var(--ink-muted); }
+.pr-summary { margin: 0; font-size: 14.5px; color: var(--ink-soft); line-height: 1.6; min-width: 0; }
+.pr-summary-author { font-weight: 600; color: var(--color); }
+.pr-branch { padding: 2px 7px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font: 500 12.5px/1.4 var(--font-mono); overflow-wrap: anywhere; }
+.review-page .pr-header-meta { font-family: var(--font-sans); font-size: 12.5px; gap: 6px 16px; }
+.review-page .pr-header-meta .ui-icon { width: 14px; height: 14px; }
+.pr-tabs { align-items: center; margin-top: 8px; }
+.tab-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--paper-bg-alt); border: 1px solid var(--border-color); font-size: 12px; font-weight: 600; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.paper-tab.active .tab-count { color: var(--color); }
+.pr-tabs-stat { margin-left: auto; display: inline-flex; gap: 8px; padding: 0 4px; font: 600 13px/1 var(--font-mono); }
+.stat-add { color: #2F6B3E; font-variant-numeric: tabular-nums; }
+.stat-del { color: var(--status-error); font-variant-numeric: tabular-nums; }
+.dark-mode .stat-add { color: #8FD19E; }
+
+/* R19.5 Conversation: description, comments and review threads as one timeline. */
+.pr-timeline { list-style: none; margin: 20px 0 0; padding: 0 0 0 0; display: grid; gap: 16px; position: relative; max-width: 880px; }
+.pr-timeline-item { position: relative; }
+.pr-avatar { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--paper-bg-alt); border: 1px solid var(--border-color); color: var(--ink-muted); flex-shrink: 0; }
+.pr-avatar .ui-icon { width: 13px; height: 13px; }
+.pr-comment-action { color: var(--ink-muted); }
+.pr-thread-body .markdown-body { font-size: inherit; }
+.pr-thread-body .markdown-body h1, .pr-thread-body .markdown-body h2 { font-size: 17px !important; margin: 18px 0 6px !important; border: 0 !important; padding: 0 !important; font-weight: 600; }
+.pr-thread-body .markdown-body h3 { font-size: 15px !important; margin: 14px 0 4px !important; }
+.pr-thread-body .markdown-body > :first-child { margin-top: 0 !important; }
+.pr-thread-body .markdown-body > :last-child { margin-bottom: 0 !important; }
+.pr-timeline-item.is-description .pr-thread { border-color: color-mix(in srgb, var(--accent) 35%, var(--border-color)); }
+.pr-review-head { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 2px; font-size: 13px; color: var(--ink-muted); }
+.pr-review-head .ui-icon { width: 14px; height: 14px; }
+.pr-review-file { padding: 0; border: 0; background: none; color: var(--link-color); font: 500 12.5px/1.4 var(--font-mono); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.pr-review-file:hover { color: var(--link-hover-color); }
+.pr-comments .pr-timeline-item { list-style: none; margin-bottom: 14px; }
+@media (max-width: 767px) {
+}
+
+/* R19.6 Commits: grouped by day, numbered (no SHAs: they identify the repository). */
+.pr-commit-group { margin: 20px 0 0; max-width: 880px; }
+.pr-commit-day { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font: 500 13px/1.4 var(--font-sans); color: var(--ink-muted); }
+.pr-commit-day .ui-icon { width: 15px; height: 15px; }
+.pr-commit-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-color); border-radius: 10px; background: var(--paper-card); overflow: hidden; }
+.pr-commit { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 16px; }
+.pr-commit + .pr-commit { border-top: 1px solid var(--border-color); }
+.pr-commit-index { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 600; color: var(--ink-soft); background: var(--paper-bg-alt); border: 1px solid var(--border-color); font-variant-numeric: tabular-nums; }
+.pr-commit-headline { margin: 2px 0 0; font-size: 14.5px; font-weight: 500; color: var(--color); overflow-wrap: anywhere; }
+.pr-commit-detail { margin: 4px 0 0; font-size: 13px; color: var(--ink-muted); white-space: pre-line; }
+.pr-commit-author { font-size: 13px; color: var(--ink-soft); white-space: nowrap; padding-top: 3px; }
+@media (max-width: 767px) {
+  .pr-commit { grid-template-columns: 24px minmax(0, 1fr); padding: 12px; }
+  .pr-commit-author { grid-column: 2; padding-top: 0; }
+}
+
+/* R19.7 Files changed: file list, per-file collapse, +/- counts and bars, inline review threads. */
+.pr-files-bar { justify-content: flex-start; flex-wrap: wrap; padding: 0 0 12px; }
+.pr-files-summary { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-soft); }
+.pr-files-summary .stat-add, .pr-files-summary .stat-del { font: 600 12.5px/1 var(--font-mono); }
+.pr-collapse-all { margin-left: auto; min-height: 32px; font-size: 13px !important; }
+@media (min-width: 1100px) { .toc-layout.has-toc .pr-files-bar .toc-menu { display: none; } }
+@media (max-width: 1099px) { .toc-layout.has-toc .pr-files-summary { display: none; } }
+.pr-file-toc .toc-rail { border-left: 0; }
+.toc-diff-file { display: grid !important; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: baseline; gap: 8px; border-radius: 6px !important; padding: 6px 8px !important; margin-left: 0 !important; }
+.toc-diff-file.is-active { background: var(--accent-soft); box-shadow: none !important; }
+.toc-diff-file.is-active .toc-file-name { color: var(--color); }
+.toc-diff-file .toc-file-name { font: 500 12.5px/1.45 var(--font-mono); overflow-wrap: anywhere; }
+.toc-file-dir { color: var(--ink-muted); font-weight: 400; }
+.toc-file-stat { display: inline-flex; gap: 6px; font: 600 11.5px/1 var(--font-mono); }
+.diff-status-dot { width: 8px; height: 8px; border-radius: 2px; align-self: center; background: var(--ink-muted); }
+.diff-status-dot.is-added { background: #2F6B3E; }
+.diff-status-dot.is-deleted { background: var(--status-error); }
+.diff-status-dot.is-renamed { background: var(--status-progress); }
+.dark-mode .diff-status-dot.is-added { background: #8FD19E; }
+.review-page .diff-file-block { margin: 0 0 16px; scroll-margin-top: 72px; overflow: visible; }
+.review-page .diff-file-header { position: sticky; top: 0; z-index: 5; gap: 10px; padding: 8px 12px 8px 6px; border-radius: 10px 10px 0 0; font-family: var(--font-sans); }
+.review-page .diff-file-block.is-collapsed .diff-file-header { border-bottom: 0; border-radius: 10px; }
+.diff-file-toggle { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex-shrink: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink-muted); cursor: pointer; }
+.diff-file-toggle:hover { background: var(--hover-bg-color); color: var(--color); }
+.diff-file-toggle .ui-icon { width: 16px; height: 16px; transition: transform .15s ease; }
+.is-collapsed .diff-file-toggle .ui-icon { transform: rotate(-90deg); }
+.review-page .diff-file-name { font: 600 13px/1.4 var(--font-mono); white-space: normal; overflow-wrap: anywhere; word-break: normal; }
+.diff-file-dir { color: var(--ink-muted); font-weight: 400; }
+.diff-file-threads { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; font-size: 12px; color: var(--ink-soft); }
+.diff-file-threads .ui-icon { width: 13px; height: 13px; }
+.diff-file-stat { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; font: 600 12px/1 var(--font-mono); }
+.diff-bar { display: inline-flex; gap: 2px; }
+.diff-bar i { width: 8px; height: 8px; border-radius: 2px; background: var(--border-color); }
+.diff-bar i.is-add { background: #3F8A52; }
+.diff-bar i.is-del { background: var(--status-error); }
+.dark-mode .diff-bar i.is-add { background: #8FD19E; }
+.diff-file-body { overflow-x: auto; border-radius: 0 0 10px 10px; }
+.review-page .diff-file-table .diff-code { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: calc(10px + var(--hang, 4ch)); text-indent: calc(-1 * var(--hang, 4ch)); }
+.diff-loose-threads { padding: 12px; border-top: 1px solid var(--border-color); background: var(--paper-bg-alt); display: grid; gap: 12px; }
+@media (max-width: 767px) {
+  .pr-tabs-stat { display: none; }
+  .review-page .diff-file-header { flex-wrap: wrap; row-gap: 2px; }
+  .review-page .diff-file-name { flex-basis: calc(100% - 40px); }
+
+  .diff-bar { display: none; }
+  .review-page .paper-tabs .paper-tab { padding: 10px 10px; gap: 6px; font-size: 13.5px; }
+  .review-page .paper-tabs .paper-tab > .ui-icon { display: none; }
+  .pr-collapse-all { margin-left: 0; }
+}
+.gist-file-body pre { overflow-x: auto; }
+.review-page .pr-header-meta .paper-pill { font-family: var(--font-sans); }
+@media (max-width: 767px) { .pr-tabs .tab-long { display: none; } }
+@media (max-width: 767px) { .pr-comment-action { display: none; } }
+.gist-file-body pre { padding: 14px 18px !important; background: var(--paper-bg-alt) !important; line-height: 1.6 !important; font-size: 13px !important; }
+.toc-bar .toc-menu .btn.toc-menu-btn { border: 1px solid var(--border-color) !important; background: var(--paper-card) !important; }
+.toc-bar .toc-menu .btn.toc-menu-btn.is-on { border-color: var(--accent) !important; }
+.diff-file-meta { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
+@media (max-width: 767px) {
+  .review-page .diff-file-name { flex-basis: calc(100% - 40px); }
+  .diff-file-meta { margin-left: 34px; }
+  .diff-file-stat { margin-left: 0; }
+  .review-page .diff-file-table .diff-gutter { width: 30px; padding: 0 4px; font-size: 11px; }
+  .review-page .diff-file-table .diff-sign { width: 14px; padding: 0 2px; }
+  .review-page .diff-file-table .diff-code { word-break: break-all; padding-left: calc(6px + var(--hang, 4ch)); }
+}
+
+/* ===== Round 20: review feedback on #984 ===== */
+/* R20.1 Threads like GitHub's: one container, comments stacked with a rule between
+   them, replies at the first comment's indent; a 20px avatar, author and date row. */
+.pr-thread { border: 1px solid var(--border-color); border-radius: 8px; background: var(--paper-card); overflow: hidden; }
+.pr-thread-comment { padding: 12px 16px 14px; }
+.pr-thread-comment + .pr-thread-comment { border-top: 1px solid var(--border-color); }
+.pr-thread-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 20px; margin: 0 0 6px; font: 400 13px/20px var(--font-sans); }
+.pr-thread-head .pr-avatar { width: 20px; height: 20px; }
+.pr-thread-head .pr-avatar .ui-icon { width: 12px; height: 12px; }
+.pr-thread-head .pr-comment-action { color: var(--ink-muted); }
+.pr-thread-date { color: var(--ink-muted); font-size: 12.5px; }
+.pr-thread-date::before { content: "·"; margin-right: 8px; }
+.pr-thread-body { padding-left: 28px; font-size: 14px; line-height: 1.6; color: var(--color); }
+.pr-thread-body .markdown-body { font-size: inherit; }
+.diff-thread-row > td { padding: 0; border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); background: var(--paper-bg-alt); font-family: var(--font-sans); white-space: normal; }
+.review-page .diff-file-table .diff-thread-row > .diff-thread-gutter { border-right: 1px solid var(--border-color); }
+.review-page .diff-file-table .diff-thread-row > .diff-thread-cell { padding: 10px 12px 10px 10px; text-indent: 0; }
+.diff-loose-threads .pr-thread, .pr-timeline .pr-thread { width: 100%; }
+@media (max-width: 767px) {
+  .pr-thread-comment { padding: 10px 12px 12px; }
+  .pr-thread-body { padding-left: 0; }
+  .review-page .diff-file-table .diff-thread-row > .diff-thread-cell { padding: 8px 8px 8px 6px; }
+}
+
+/* R20.2 An author is one unit: "@name", or a redacted login's slot alone, centred on the
+   avatar and date row. */
+.pr-author { display: inline-flex; align-items: center; gap: 0; font-weight: 600; color: var(--color); white-space: nowrap; }
+.pr-author.is-hidden { font-weight: 500; color: var(--ink-muted); }
+.pr-thread-head .pr-author .redact-slot, .pr-header-meta .pr-author .redact-slot { vertical-align: middle !important; margin: 0 !important; }
+.pr-summary .pr-author, .pr-commit-author.pr-author { display: inline; }
+
+/* R20.3 Slots outside rendered Markdown use the explorer's slot (.redact-slot) and sit like
+   the slots in Markdown running text (vertical-align .04em), at the text's size. */
+.review-page .redact-slot, .readme-toc .redact-slot, .tb-menu-toc .redact-slot, .page-toc .redact-slot, .toc-menu .redact-slot { vertical-align: .04em !important; }
+.diff-code .redact-slot { text-indent: 0; }
+
+/* R20.4 PR and gist tabs: the shared indicator (#949). No 2px transparent border, so the
+   line overlaps the bar's rule instead of floating 2px above it. The line spans the label and its
+   count: --tab-inset equals the tab's side padding, and tabs reach the bar's rule. */
+.review-page .paper-tabs { align-items: stretch; }
+.review-page .paper-tabs .paper-tab { padding-left: 16px; padding-right: 16px; --tab-inset: 16px; border-bottom: 0 !important; }
+.review-page .pr-tabs-stat { align-self: center; }
+@media (max-width: 767px) {
+  .review-page .paper-tabs .paper-tab { padding-left: 10px; padding-right: 10px; --tab-inset: 10px; }
+}
+
+/* R20.5 Gist files: view toggle and Raw / copy / download, like the explorer's file bar. */
+.gist-file-head { flex-wrap: wrap; row-gap: 8px; }
+.gist-file-tools { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
+.gist-file-tools .seg-filter { padding: 2px; }
+.gist-file-tools .seg-chip { height: 26px; padding: 0 10px; font-size: 12.5px; }
+.gist-file-tools .tb-file { margin-left: 0 !important; }
+.gist-file-head .gist-file-meta { order: 0; }
+.gist-file-body.is-csv .csv-table-wrap { max-height: 520px; border: 0; border-radius: 0; }
+.gist-file-body.is-image .media-stage, .gist-file-body.is-svg .media-stage, .gist-file-body.is-video .media-stage, .gist-file-body.is-audio .media-stage { min-height: 0; padding: 24px; }
+.gist-file-body.is-notebook .notebook-body { padding: 12px 20px 20px; }
+.gist-file-body .file-state { padding: 36px 20px; }
+.gist-file-body .pdf-viewer, .gist-file-body pdfviewer { display: block; max-height: 720px; overflow: auto; }
+@media (max-width: 767px) {
+  .gist-file-tools { width: 100%; margin-left: 0; justify-content: space-between; }
+}
+
 /* ===== Round 19: workspace polish ===== */
 /* R19.1 Lists keep their tab bar while they load. The first load holds the tab
    row with placeholders; a reload keeps the tabs, counts and current rows,
