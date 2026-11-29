@@ -93,6 +93,9 @@ export function submitForm(event, callback) {
   });
   if (form && !form.checkValidity()) {
     const invalid = form.querySelector("input:invalid, select:invalid, textarea:invalid");
+    // A field behind a closed disclosure cannot take focus or show its message.
+    const details = invalid?.closest("details");
+    if (details && !details.open) details.open = true;
     invalid?.scrollIntoView?.({ block: "center" });
     invalid?.focus();
     form.reportValidity();

@@ -47,7 +47,7 @@
         <button type="button" v-if="confCount('attention') &gt; 0 || confView() === 'attention'" :aria-pressed="confView() === 'attention'" @click="setConfView('attention')" :aria-label="'Needs attention ' + confCount('attention')"><span class="dashboard-attention-prefix">Needs </span><span>attention</span> <span class="attention-count" :class="{'has-attention': confCount('attention') &gt; 0}">{{ fmt?.number(confCount('attention')) }}</span></button>
         <button type="button" v-if="confCount('removed') &gt; 0 || confView() === 'removed'" :aria-pressed="confView() === 'removed'" @click="setConfView('removed')" title="Links reviewers can no longer open">Removed <span class="attention-count">{{ fmt?.number(confCount('removed')) }}</span></button>
       </div>
-      <span class="dashboard-count" role="status">{{ search.trim() ? fmt?.number(filteredRepositories?.length || 0) + ' shown' : fmt?.number(filteredRepositories?.length || 0) + ((filteredRepositories?.length || 0) === 1 ? ' repository' : ' repositories') }}</span>
+      <span class="dashboard-count" role="status">{{ !conferenceLoaded ? '' : search.trim() ? fmt?.number(filteredRepositories?.length || 0) + ' shown' : fmt?.number(filteredRepositories?.length || 0) + ((filteredRepositories?.length || 0) === 1 ? ' repository' : ' repositories') }}</span>
     </div>
     <form class="w-100 conf-repo-toolbar" aria-label="Filter repositories" accept-charset="UTF-8" v-form="viewState" @submit.prevent="submitForm($event, () =&gt; { $event.preventDefault() })">
       <div class="search-wrap">
@@ -82,7 +82,7 @@
       </div>
     </form>
 
-    <div class="dashboard-page conf-rows"><div class="paper-table paper-table-dashboard paper-table-conf w-100" role="table" aria-label="Repositories" :class="{'is-removed-view': confView() === 'removed'}">
+    <div class="dashboard-page conf-rows"><div class="paper-table paper-table-dashboard paper-table-conf w-100" role="table" aria-label="Repositories" :aria-busy="!conferenceLoaded" :class="{'is-removed-view': confView() === 'removed'}">
       <div class="paper-table-head" role="row">
         <div role="columnheader">Repository</div>
         <div role="columnheader">Status</div>
@@ -90,6 +90,13 @@
         <div role="columnheader">Expires</div>
         <div role="columnheader"><span class="sr-only">Actions</span></div>
       </div>
+      <template v-for="(i, index) in [1, 2, 3, 4]"><div class="paper-table-row paper-table-skeleton" role="row" aria-hidden="true" v-if="!conferenceLoaded">
+        <div class="cell-anon" role="cell"><span class="skeleton skeleton-badge"></span><div class="anon-text"><span class="skeleton skeleton-line" style="width: 38%"></span><span class="skeleton skeleton-line skeleton-line-sm" style="width: 56%"></span></div></div>
+        <div class="cell-status" role="cell"><span class="skeleton skeleton-line" style="width: 60%"></span></div>
+        <div class="cell-views num" role="cell"><span class="skeleton skeleton-line" style="width: 40%"></span></div>
+        <div class="cell-expires" role="cell"><span class="skeleton skeleton-line" style="width: 55%"></span></div>
+        <div class="cell-actions" role="cell"></div>
+      </div></template>
       <div class="paper-table-row" role="row" v-for="(repo, index) in filteredRepositories" :key="repo?.repoId" :class="{&#x27;repo-inactive&#x27;: repo?.status == &#x27;expired&#x27; || repo?.status == &#x27;removed&#x27;, &#x27;repo-error&#x27;: repo?.status == &#x27;error&#x27;}">
         <div class="cell-anon" role="cell">
           <span class="project-type-icon" role="img" aria-label="Repository" title="Repository"><svg class="project-type-svg" aria-hidden="true"><use href="#project-type-repo"></use></svg></span>
@@ -138,7 +145,7 @@
           </div>
         </div>
       </div>
-      <div class="paper-table-empty" v-if="filteredRepositories?.length == 0">
+      <div class="paper-table-empty" v-if="conferenceLoaded &amp;&amp; filteredRepositories?.length == 0">
         <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-inbox"></use></svg>
         <span v-if="!conference?.repositories?.length">No repository has been submitted to this conference yet.</span>
         <span v-if="conference?.repositories?.length">Nothing matches the current filters.</span>

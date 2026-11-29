@@ -14821,3 +14821,66 @@ body.dark-mode .reviewer-preview .rp-preserved-tag { background: rgba(251, 191, 
 /* Picker: rows draw their rule on top, so the row cut off by the scroll box never doubles the pager's top rule. */
 .repo-picker-list > .repo-picker-row { border-bottom: 0; border-top: 1px solid var(--border-soft, var(--border-color)); }
 .repo-picker-list > .repo-picker-row:first-child { border-top: 0; }
+
+/* ===== Round 19: workspace polish ===== */
+/* R19.1 Lists keep their tab bar while they load. The first load holds the tab
+   row with placeholders; a reload keeps the tabs, counts and current rows,
+   dimmed after a short delay so a fast answer does not flicker. */
+.paper-page .dashboard-meta.dashboard-meta { min-height: 41px; }
+.dashboard-meta.is-loading .dashboard-view-tabs { align-items: center; min-height: 40px; }
+.dashboard-meta.is-loading .dashboard-tab-skeleton { height: 10px; margin: 0; }
+.paper-table.is-refreshing > :not(.paper-table-head, .paper-table-skeleton) { opacity: .55; transition: opacity .15s ease .2s; pointer-events: none; }
+.paper-table.is-refreshing > .paper-table-skeleton { animation: list-skeleton-in .15s ease .2s both; }
+@keyframes list-skeleton-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .paper-table.is-refreshing > * { transition: none !important; } }
+/* Phone rows label their cells ("views", "Expires"); placeholder rows have nothing to label. */
+@media (max-width: 767px) {
+  .paper-table-dashboard .paper-table-skeleton .cell-views.num::after,
+  .paper-table-dashboard .paper-table-skeleton .cell-expires > span::before { content: none !important; }
+}
+
+/* R19.2 Repository picker footer: one row, the access link on the left and a
+   compact pager on the right. Previous only exists after page 1; the pager
+   buttons are quiet icon buttons, so a disabled one is just muted. */
+.repo-picker-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; min-height: 52px; padding: 8px 10px 8px 16px; border-top: 1px solid var(--border-color); }
+.repo-picker-foot .repo-picker-access { margin: 0; padding: 0; }
+.repo-picker-foot .repo-picker-pagination { display: flex; align-items: center; gap: 2px; margin-left: auto; padding: 0; border-top: 0; }
+.repo-picker-foot .repo-picker-count { padding: 0 6px; }
+.repo-picker-page { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 32px; height: 32px; padding: 0 6px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-soft, var(--ink-muted)); font: 500 13px/1 var(--font-sans); cursor: pointer; }
+.repo-picker-page .ui-icon { width: 16px; height: 16px; }
+.repo-picker-page:hover:not(:disabled) { background: var(--hover-bg-color); color: var(--color); }
+.repo-picker-page:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.repo-picker-page:disabled { color: var(--ink-faint, var(--ink-muted)); opacity: .6; cursor: default; }
+.repo-picker-page.has-label { padding: 0 4px 0 10px; color: var(--accent); }
+@media (max-width: 767px) {
+  /* Phones keep one row: the question over its link on the left, the pager on the right. */
+  .repo-picker-foot { flex-wrap: nowrap; padding: 6px 4px 6px 16px; }
+  .repo-picker-foot .repo-picker-access { flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; line-height: 1.4; }
+  .repo-picker-foot .repo-picker-access .connection-link { min-height: 32px; }
+  .repo-picker-foot .repo-picker-count { padding: 0 2px; white-space: nowrap; }
+  .repo-picker-page { min-width: 44px; height: 44px; }
+}
+
+/* R19.3 Preview caption: the title stands alone and the redaction status is a
+   chip beside it. The caption has no Files toggle: from 992px the tree is always
+   beside the document, and narrower windows open it from the window's own file
+   bar (its Files button), as on the reviewer page. */
+.reviewer-preview button.rp-status-empty { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: transparent; box-shadow: inset 0 0 0 1px var(--rp-line); color: var(--ink-soft, var(--ink-muted)); font: 400 12.5px/1 var(--font-sans); text-decoration: none; white-space: nowrap; cursor: pointer; }
+.reviewer-preview button.rp-status-empty .rp-status-action { color: var(--accent); font-weight: 500; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
+.reviewer-preview button.rp-status-empty:hover .rp-status-action { text-decoration-color: currentColor; }
+.reviewer-preview button.rp-status-empty:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* R19.4 Expiry under a plan limit: the date reads as text ("Apr 29, 2027 · in
+   5 months, the maximum on your plan") and the date picker sits behind
+   "Advanced: pick an exact date". Without a limit the picker shows as before. */
+.hosting-date.is-capped { align-items: baseline; }
+.hosting-date .expiry-summary { grid-column: 2; margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-soft, var(--ink-muted)); }
+.hosting-date .expiry-summary .expiry-date { color: var(--color); font-weight: 500; font-variant-numeric: tabular-nums; }
+.anonymize-page .hosting-date .expiry-advanced { grid-column: 2; margin-top: 0; }
+.hosting-date .expiry-advanced > summary { display: list-item; width: max-content; max-width: 100%; }
+.hosting-date .expiry-advanced:not(.is-plain) > input.form-control { margin-top: 6px; }
+/* No plan limit: the date input stands in the grid as before, with no disclosure. */
+.anonymize-page .hosting-date .expiry-advanced.is-plain { display: contents; }
+.hosting-date .expiry-advanced.is-plain > summary { display: none; }
+/* The date input sits inside the disclosure, so its messages are no longer its siblings. */
+.hosting-date:has(> .expiry-advanced > input.is-invalid) > .invalid-feedback { display: block; }
