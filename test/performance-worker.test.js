@@ -88,7 +88,9 @@ describe("large anonymization resources", function () {
           maxOutput: 1000000, context: { mask: "XXXX", hostname: "localhost" } }, text.length, controller.signal);
       } catch (error) { failure = error; }
       expect(failure).to.be.instanceOf(Error);
-      expect(failure.message).to.match(/timed out after 1000ms/);
+      // Workers report fixed codes only; the elapsed bound proves the 1s regex deadline,
+      // not the 15s pool deadline that reports the same code, stopped the job.
+      expect(failure.message).to.equal("anonymization_deadline_exceeded");
       expect(Date.now() - started).to.be.lessThan(8000);
       let exists = true;
       try { await fs.access(output); } catch (error) { if (error.code === "ENOENT") exists = false; else throw error; }
