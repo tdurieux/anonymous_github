@@ -14,3 +14,19 @@ export function isResponseCancellation(error: unknown, response?: { destroyed?: 
   }
   return false;
 }
+
+/**
+ * pipeline() rejects with ERR_STREAM_PREMATURE_CLOSE both when the client goes
+ * away and when the source ends early. Call before piping; the returned check
+ * is true only when the response closed unfinished before the source failed.
+ */
+export function watchClientClose(response: { writableFinished?: boolean; once(event: "close", listener: () => void): unknown },
+  source: { readableEnded?: boolean; once(event: "close" | "error", listener: () => void): unknown }): () => boolean {
+  let sourceFailed = false;
+  let clientClosed = false;
+  source.once("error", () => { sourceFailed = true; });
+  // A source that closes without ending was cut short.
+  source.once("close", () => { if (!source.readableEnded) sourceFailed = true; });
+  response.once("close", () => { if (!sourceFailed && !response.writableFinished) clientClosed = true; });
+  return () => clientClosed;
+}

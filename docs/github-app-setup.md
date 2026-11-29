@@ -29,8 +29,22 @@ Configure:
 - Allow installation on any account if this is a public service.
 - Generate a private key and record the App ID, slug, client ID and client secret.
 
-GitHub delivers installation, installation repository selection, and App user
-revocation lifecycle events. The webhook verifies raw request bytes before parsing
+Under **Permissions & events › Subscribe to events**, check **Repository**.
+GitHub delivers installation, installation repository selection (`installation_repositories`),
+and App user revocation (`github_app_authorization`) events to every App; the
+**Repository** event (created, deleted, renamed, transferred, privatized,
+publicized) is delivered only when subscribed.
+
+The anonymize page's "Your repositories" picker reads a list stored in MongoDB
+(`userrepositories`, with one `userrepositorysyncs` row per user and connection).
+It calls GitHub only when the list is empty, when the user presses refresh, or
+after an installation change marks it stale. These webhooks update the stored
+lists in place: an uninstall or deselection removes the affected rows, a
+suspension hides them, and renames, transfers and visibility changes rewrite
+them. New repositories are added for the user named by the event; other users
+of the same installation get a background sync, because only GitHub knows
+whether they can see a newly added private repository. Legacy OAuth lists get
+no webhooks and change only on refresh. The webhook verifies raw request bytes before parsing
 JSON. Failed processing returns an error for operational visibility; use GitHub's
 delivery redelivery controls after an outage. Pending installation checks also
 retry on repository access. Access checks verify the user's current repository

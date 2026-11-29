@@ -797,6 +797,16 @@ describeMongo("GitHub App credential and repository integration", function () {
     expect((await Installations.findOne({ installationId: 4 })).blocked).to.equal(false);
   });
 
+  it("blocks a deleted installation even when the picker list update fails", async () => {
+    const UserRepositories = require("../src/core/model/user-repositories").UserRepositoryModel;
+    const original = UserRepositories.deleteMany;
+    UserRepositories.deleteMany = async () => { throw new Error("picker write failed"); };
+    try {
+      expect((await webhook("installation", { action: "deleted", installation: { id: 4, app_id: 123 } })).status).to.equal(503);
+    } finally { UserRepositories.deleteMany = original; }
+    expect((await Installations.findOne({ installationId: 4 })).blocked).to.equal(true);
+  });
+
   it("does not let an in-flight installation check undo a deletion", async () => {
     await Installations.create({ appId: "123", installationId: 4, revision: "old", blocked: true, reconciliationPending: true });
     mock(async () => {

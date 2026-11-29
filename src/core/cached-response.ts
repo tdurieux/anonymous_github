@@ -1,4 +1,5 @@
 import { recordResponseFailure } from "./request-evidence";
+import { watchClientClose } from "./response-cancellation";
 import { createGzip } from "zlib";
 import { createHash } from "crypto";
 import { Readable, PassThrough } from "stream";
@@ -53,12 +54,19 @@ async function sendCached(content: Readable, res: Response,
     // Install evidence before pipeline's listeners destroy the response.
     const localFailure = () => { if (!res.destroyed) recordResponseFailure(res, "unknown", "local_abort"); };
     stream.once("error", localFailure);
-    if (record.encoding === "identity" && !res.req.acceptsEncodings("identity")) {
-      res.setHeader("Content-Encoding", "gzip"); res.removeHeader("Content-Length");
-      const gzip = createGzip();
-      gzip.once("error", localFailure);
-      await pipeline(stream, gzip, res);
-    } else await pipeline(stream, res);
+    const clientClosed = watchClientClose(res, stream);
+    try {
+      if (record.encoding === "identity" && !res.req.acceptsEncodings("identity")) {
+        res.setHeader("Content-Encoding", "gzip"); res.removeHeader("Content-Length");
+        const gzip = createGzip();
+        gzip.once("error", localFailure);
+        await pipeline(stream, gzip, res);
+      } else await pipeline(stream, res);
+    } catch (error) {
+      // A visitor who stops a download is not a server fault.
+      if (clientClosed()) throw Object.assign(new Error("response_cancelled"), { cause: error });
+      throw error;
+    }
     return true;
   };
   const decision = results.decision(key);
