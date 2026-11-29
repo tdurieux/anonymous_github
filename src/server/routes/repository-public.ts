@@ -17,12 +17,9 @@ import { RepositoryStatus } from "../../core/types";
 import User from "../../core/User";
 import { streamAnonymizedZip } from "../../core/zipStream";
 import FileModel from "../../core/model/files/files.model";
-import { createLogger, serializeError } from "../../core/logger";
 import { githubTokenForStreamer } from "../../core/github-token-context";
 import gh = require("parse-github-url");
 import { requestHeaders, startStage } from "../../core/request-monitoring";
-
-const logger = createLogger("repository-public");
 
 const router = express.Router();
 
@@ -94,6 +91,7 @@ router.get(
             headersDone(true);
             const upstreamStatus = err?.response?.statusCode;
             let upstreamBody: string | undefined;
+            let streamerCode = false;
             let errCode = "zip_not_available";
             let httpStatus = 502;
             if (err?.response?.body != null) {
@@ -112,6 +110,7 @@ router.get(
                   const parsed = JSON.parse(upstreamBody);
                   if (parsed && typeof parsed.error === "string") {
                     errCode = parsed.error;
+                    streamerCode = true;
                   }
                 } catch {
                   /* not JSON */
@@ -121,26 +120,17 @@ router.get(
             if (typeof upstreamStatus === "number") {
               httpStatus = upstreamStatus >= 500 ? 502 : upstreamStatus;
             }
-            logger.warn("streamer zip fetch failed", {
-              code: errCode,
-              httpStatus,
-              repoId: repo.repoId,
-              upstreamStatus,
-              upstreamBody: upstreamBody?.slice(0, 500),
-              url: config.STREAMER_ENTRYPOINT
-                ? join(config.STREAMER_ENTRYPOINT, "api/download")
-                : undefined,
-              err: serializeError(err),
-            });
             const streaming = res.headersSent;
-            handleError(
-              new AnonymousError(errCode, {
-                url: req.originalUrl,
-                httpStatus,
-                cause: err,
-              }),
-              res
-            );
+            const error = new AnonymousError(errCode, {
+              url: req.originalUrl,
+              httpStatus,
+              cause: err,
+            });
+            error.upstreamStatus = upstreamStatus;
+            // A coded body comes from the streamer's handleError, which
+            // already logged this failure under the same requestId.
+            error.upstreamLogged = streamerCode && typeof upstreamStatus === "number";
+            handleError(error, res);
             // Once ZIP bytes have been sent, handleError cannot send JSON.
             // Terminate the truncated response so the client reports failure
             // instead of waiting forever for the ZIP's central directory.
