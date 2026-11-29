@@ -142,6 +142,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "getToken",
     "getTokenGateResetAt",
     "octokit",
+    "ownerGitHubAccessRequired",
     "rateLimitDetail",
     "resolveRepositoryToken",
     "run",
@@ -160,6 +161,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "getToken",
     "getTokenGateResetAt",
     "octokit",
+    "ownerGitHubAccessRequired",
     "rateLimitDetail",
     "resolveRepositoryToken",
     "run",
@@ -984,14 +986,6 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "<anonymous>",
     "isGitHubRateLimitError"
   ],
-  "src/core/github-repository-picker.ts": [
-    "<anonymous>",
-    "repositoryPickerPage"
-  ],
-  "build/core/github-repository-picker.js": [
-    "<anonymous>",
-    "repositoryPickerPage"
-  ],
   "src/core/github-token-context.ts": [
     "<anonymous>",
     "githubQuotaKey",
@@ -1304,6 +1298,12 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "<anonymous>"
   ],
   "build/core/model/repository-access.schema.js": [
+    "<anonymous>"
+  ],
+  "src/core/model/user-repositories.ts": [
+    "<anonymous>"
+  ],
+  "build/core/model/user-repositories.js": [
     "<anonymous>"
   ],
   "src/core/model/users/users.model.ts": [
@@ -1643,6 +1643,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "admitResolvedBytes",
     "assertActive",
     "assertDownloadUrl",
+    "assertHost",
     "cached",
     "confirmOwnerAccess",
     "deferredRawDownload",
@@ -1651,6 +1652,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "downloadFile",
     "downloadFileViaRaw",
     "downloadRaw",
+    "downloadViaJsDelivr",
     "downloadWithFallback",
     "fallbackToRaw",
     "fetchContent",
@@ -1663,9 +1665,12 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "githubRawFileUrl",
     "iterateFiles",
     "iterateTreeBatches",
+    "jsDelivrFileUrl",
+    "lfsPointerGuard",
     "normalize",
     "pMap",
     "produce",
+    "rejectLfsPointer",
     "resolve",
     "resolveLfsPointer",
     "stopSourceOnDestroy",
@@ -1679,6 +1684,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "admitResolvedBytes",
     "assertActive",
     "assertDownloadUrl",
+    "assertHost",
     "cached",
     "confirmOwnerAccess",
     "deferredRawDownload",
@@ -1687,6 +1693,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "downloadFile",
     "downloadFileViaRaw",
     "downloadRaw",
+    "downloadViaJsDelivr",
     "downloadWithFallback",
     "fallbackToRaw",
     "fetchContent",
@@ -1699,9 +1706,12 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "githubRawFileUrl",
     "iterateFiles",
     "iterateTreeBatches",
+    "jsDelivrFileUrl",
+    "lfsPointerGuard",
     "normalize",
     "pMap",
     "produce",
+    "rejectLfsPointer",
     "resolve",
     "resolveLfsPointer",
     "stopSourceOnDestroy",
@@ -1989,6 +1999,48 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   "build/core/url-utils.js": [
     "<anonymous>",
     "joinUrl"
+  ],
+  "src/core/user-repository-list.ts": [
+    "<anonymous>",
+    "acquireLock",
+    "appUsers",
+    "applyRepositoryWebhook",
+    "clearRepositoryList",
+    "date",
+    "escapeRegex",
+    "hasApp",
+    "installationOwners",
+    "markRepositoryListStale",
+    "pickerConnection",
+    "repositoryListPage",
+    "retryDelay",
+    "runSync",
+    "settleRepositorySyncs",
+    "startRepositorySync",
+    "toRow",
+    "upsertRows",
+    "upstreamPages"
+  ],
+  "build/core/user-repository-list.js": [
+    "<anonymous>",
+    "acquireLock",
+    "appUsers",
+    "applyRepositoryWebhook",
+    "clearRepositoryList",
+    "date",
+    "escapeRegex",
+    "hasApp",
+    "installationOwners",
+    "markRepositoryListStale",
+    "pickerConnection",
+    "repositoryListPage",
+    "retryDelay",
+    "runSync",
+    "settleRepositorySyncs",
+    "startRepositorySync",
+    "toRow",
+    "upsertRows",
+    "upstreamPages"
   ],
   "src/core/zipStream.ts": [
     "<anonymous>",

@@ -1,4 +1,5 @@
 const {expect}=require('chai');
+const {setTimeout}=require('node:timers');
 require('ts-node/register/transpile-only');
 const mongoose=require('mongoose');
 const {installDatabaseTiming}=require('../src/core/database-timing');

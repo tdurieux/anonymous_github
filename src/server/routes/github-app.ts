@@ -16,6 +16,7 @@ import { getCredentialToken } from "../../core/credentials";
 import { APP_PROVIDER, appError, appUserToken, AppInstallation, clearAppTokenCache, exchangeAppToken,
   githubRequest, GitHubRepositoryInfo, reconcileAppGrant, reconcileInstallation, installationURL, saveAppGrant, selectRepositoryAccess, userInstallations } from "../../core/github-app";
 import { explicitErrorStatus, getUser, handleError } from "./route-utils";
+import { applyRepositoryWebhook, clearRepositoryList, markRepositoryListStale } from "../../core/user-repository-list";
 import { isDisabledAccount, safeAuthReturnTo } from "./auth-utils";
 
 type Flow = { state: string; expires: number; ownerId?: string; returnTo: string; repository?: string; install?: boolean };
@@ -156,6 +157,7 @@ router.get("/app/setup", enabled, async (req, res) => {
       await resetOwnerAccessAlerts(user.id);
     }
     await UserModel.updateOne({ _id: user.id }, { $set: { repositories: [] } });
+    await markRepositoryListStale([user.id]);
     res.redirect(flow.returnTo);
   } catch (error) { handleError(error, res, req); }
 });
@@ -284,6 +286,7 @@ export async function revokeGrant(ownerId: string, provider: "github" | "github-
   await CredentialModel.deleteMany({ ownerId, provider });
   if (provider === "github") await UserModel.updateOne({ _id: ownerId }, { $unset: { "accessTokens.github": "", "accessTokenDates.github": "" } });
   await UserModel.updateOne({ _id: ownerId }, { $set: { repositories: [] } });
+  await clearRepositoryList(ownerId, provider === "github" ? "oauth" : "github-app");
 }
 router.post("/connections/disconnect-oauth", async (req, res) => {
   try {
@@ -322,6 +325,12 @@ githubAppWebhook.post("/", express.raw({ type: "application/json", limit: "2mb" 
       const users = await UserModel.find({ "externalIDs.github": String(body.sender.id) }).select("_id").lean();
       phase = "reconcile_grant";
       for (const user of users) await reconcileAppGrant(String(user._id));
+    }
+    if (["installation", "installation_repositories", "repository"].includes(String(event))) {
+      // Stored picker lists first: these writes are idempotent and need no
+      // GitHub call, so they apply even if the installation check below fails.
+      phase = "update_repository_lists";
+      await applyRepositoryWebhook(String(event), body);
     }
     if (["installation", "installation_repositories"].includes(String(event)) && Number.isSafeInteger(body.installation?.id) && String(body.installation.app_id) === config.GITHUB_APP_ID) {
       const installation = body.installation as AppInstallation;

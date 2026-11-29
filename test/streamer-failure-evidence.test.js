@@ -1,4 +1,5 @@
 const {expect}=require('chai');
+const {setTimeout}=require('node:timers');
 const express=require('express');
 const http=require('node:http');
 const {Readable}=require('node:stream');
