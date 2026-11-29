@@ -1,7 +1,8 @@
 import { createHash } from "crypto";
 import { logRecord, LOG_NUMBERS, LOG_STAGES } from "../core/log-record";
-import { logContext, validTraceId } from "../core/log-context";
+import { LogContext, logContext, validTraceId } from "../core/log-context";
 import { LOG_EVENTS } from "../core/log-schema";
+import { LOG_ROUTES } from "../core/log-diagnostic-schema";
 
 const services = ["api", "streamer", "worker", "nginx", "mongodb", "redis", "backup"];
 const events = new Set([...Object.values(LOG_EVENTS), "deployment", "application_log", "webhook_log", "request_completed", "request_slow", "request_cancelled", "process_fatal_error", "process_started", "process_heartbeat", "job_started", "job_completed", "job_failed", "job_stalled", "queue_heartbeat", "edge_request", "infrastructure_log"]);
@@ -57,9 +58,14 @@ function safeRow(input: Record<string, unknown>): Row | null {
     data[field] = Object.fromEntries(LOG_STAGES.map(stage => [stage, data[`stage_${stage}_${suffix}`]]));
   }
   // Revalidate finite route and diagnostic allowlists; never pass raw strings.
-  const projected = logContext.run({}, () => logRecord(["error", "warn", "info", "debug"].includes(String(input.severity)) ? String(input.severity) : "info", String(input.module || "application"), ["", data]));
+  // Identity fields are revalidated, including the double-blind userId rule, from the stored route and viewer.
+  const identity: LogContext = { route: typeof input.route === "string" && LOG_ROUTES.includes(input.route) ? input.route : undefined,
+    service: ["api", "streamer", "worker"].includes(String(input.service)) ? String(input.service) : undefined };
+  const keys = identity.route && !/^\/api\/repo\/:owner\/:repo(?:\/|$)/.test(identity.route) ? ["repoId", "pullRequestId", "gistId", "userId", "viewer"] : ["pullRequestId", "gistId", "userId", "viewer"];
+  for (const key of keys) if (typeof input[key] === "string") (identity as Record<string, unknown>)[key] = input[key];
+  const projected = logContext.run(identity, () => logRecord(["error", "warn", "info", "debug"].includes(String(input.severity)) ? String(input.severity) : "info", String(input.module || "application"), ["", data]));
   const result: Row = { timestamp: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(time) ? time : new Date(time).toISOString(), severity: String(projected.severity), service: services.includes(String(input.service)) ? String(input.service) : "unknown", event: events.has(String(input.event)) ? String(input.event) : "application_log", module: String(projected.module), release: /^(?:[a-f0-9]{7,40}|unknown)$/.test(String(input.release)) ? String(input.release) : "unknown" };
-  for (const key of [...numeric, "deploymentId", "deploymentOperation", "deploymentPhase", "deploymentOutcome", "outcome", "endpointKind", "cancellationOrigin", "cancellationEvidence", "hopId", "parentHopId", "errorCode", "requestId", "jobId", "queue", "route", "method", "errorType", "errorStack", "causeType", "causeStack", "repoId", "requestPath"]) if (typeof projected[key] === "string" || typeof projected[key] === "number") result[key] = projected[key] as string | number;
+  for (const key of [...numeric, "deploymentId", "deploymentOperation", "deploymentPhase", "deploymentOutcome", "outcome", "endpointKind", "cancellationOrigin", "cancellationEvidence", "hopId", "parentHopId", "errorCode", "requestId", "jobId", "queue", "route", "method", "errorType", "errorStack", "causeType", "causeStack", "repoId", "pullRequestId", "gistId", "userId", "viewer", "requestPath"]) if (typeof projected[key] === "string" || typeof projected[key] === "number") result[key] = projected[key] as string | number;
   if (validTraceId(input.instance)) result.instance = input.instance;
   return result;
 }

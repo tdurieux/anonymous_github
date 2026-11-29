@@ -1041,7 +1041,7 @@ router.delete(
     const repo = await getRepo(req, res, { nocheck: true });
     if (!repo) return;
     try {
-      await cacheQueue.add(repo.repoId, { repoId: repo.repoId, ...jobTrace() }, { jobId: `repo-${repo.repoId}` });
+      await cacheQueue.add(repo.repoId, { repoId: repo.repoId, ...jobTrace(repo.model.owner) }, { jobId: `repo-${repo.repoId}` });
       return res.json({ status: repo.status });
     } catch (error) {
       handleError(error, res, req);
@@ -1207,13 +1207,16 @@ router.get("/users", async (req, res) => {
 
   res.json({ query: filter, page, total, sort, results, statusCounts });
 });
+// Log records carry the internal user _id, never the username; accept either.
+function adminUserFilter(param: string) {
+  return /^[a-f0-9]{24}$/.test(param) ? { $or: [{ username: param }, { _id: param }] } : { username: param };
+}
+
 router.get(
   "/users/:username",
   async (req: express.Request, res: express.Response) => {
     try {
-      const model = await UserModel.findOne({
-        username: req.params.username,
-      }).populate({
+      const model = await UserModel.findOne(adminUserFilter(String(req.params.username))).populate({
         path: "repositories",
         model: "Repository",
         foreignField: "_id",
@@ -1238,7 +1241,7 @@ router.get(
   "/users/:username/repos",
   async (req: express.Request, res: express.Response) => {
     try {
-      const model = await UserModel.findOne({ username: req.params.username });
+      const model = await UserModel.findOne(adminUserFilter(String(req.params.username)));
       if (!model) {
         req.logout((error) =>
           logger.error("logout failed", serializeError(error))
@@ -1259,7 +1262,7 @@ router.post(
   "/users/:username/ban",
   async (req: express.Request, res: express.Response) => {
     try {
-      const user = await UserModel.findOne({ username: req.params.username });
+      const user = await UserModel.findOne(adminUserFilter(String(req.params.username)));
       if (!user) {
         throw new AnonymousError("user_not_found", { httpStatus: 404 });
       }
@@ -1296,7 +1299,7 @@ router.post(
   async (req: express.Request, res: express.Response) => {
     try {
       const result = await UserModel.updateOne(
-        { username: req.params.username },
+        adminUserFilter(String(req.params.username)),
         { $set: { status: "active" } }
       );
       if (result.matchedCount === 0) {
@@ -1314,7 +1317,7 @@ router.post(
   async (req: express.Request, res: express.Response) => {
     try {
       const result = await UserModel.updateOne(
-        { username: req.params.username },
+        adminUserFilter(String(req.params.username)),
         { $set: { isAdmin: true } }
       );
       if (result.matchedCount === 0) {
@@ -1332,7 +1335,7 @@ router.post(
   async (req: express.Request, res: express.Response) => {
     try {
       const result = await UserModel.updateOne(
-        { username: req.params.username },
+        adminUserFilter(String(req.params.username)),
         { $set: { isAdmin: false } }
       );
       if (result.matchedCount === 0) {

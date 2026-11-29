@@ -1020,13 +1020,27 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   ],
   "src/core/log-context.ts": [
     "<anonymous>",
+    "accountRoute",
+    "anonymizedRoute",
     "jobTrace",
-    "validTraceId"
+    "logIdentity",
+    "setLogContext",
+    "validProjectId",
+    "validTraceId",
+    "validUserId",
+    "validViewer"
   ],
   "build/core/log-context.js": [
     "<anonymous>",
+    "accountRoute",
+    "anonymizedRoute",
     "jobTrace",
-    "validTraceId"
+    "logIdentity",
+    "setLogContext",
+    "validProjectId",
+    "validTraceId",
+    "validUserId",
+    "validViewer"
   ],
   "src/core/log-diagnostics.ts": [
     "<anonymous>",
@@ -2420,6 +2434,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   ],
   "src/server/routes/admin.ts": [
     "<anonymous>",
+    "adminUserFilter",
     "csvEscape",
     "dashboardCache",
     "escapeRegex",
@@ -2435,6 +2450,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   ],
   "build/server/routes/admin.js": [
     "<anonymous>",
+    "adminUserFilter",
     "csvEscape",
     "dashboardCache",
     "escapeRegex",
@@ -2688,9 +2704,12 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "isCoauthor",
     "isOwnerCoauthorOrAdmin",
     "isOwnerOrAdmin",
+    "logProjectViewer",
+    "logRequestUser",
     "notConnected",
     "originFromStack",
-    "printError"
+    "printError",
+    "sessionUser"
   ],
   "build/server/routes/route-utils.js": [
     "<anonymous>",
@@ -2706,9 +2725,12 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "isCoauthor",
     "isOwnerCoauthorOrAdmin",
     "isOwnerOrAdmin",
+    "logProjectViewer",
+    "logRequestUser",
     "notConnected",
     "originFromStack",
-    "printError"
+    "printError",
+    "sessionUser"
   ],
   "src/server/routes/token-auth.ts": [
     "<anonymous>",

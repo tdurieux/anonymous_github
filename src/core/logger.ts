@@ -164,7 +164,7 @@ function clampPayload(entry: {
   if (first && typeof first === "object" && !Array.isArray(first)) {
     const diagnostic = first as Record<string, unknown>;
     const compact: Record<string, unknown> = {};
-    for (const key of ["timestamp", "severity", "service", "event", "module", "release", "requestId", "jobId", "method", "route", "requestPath", "repoId", "httpStatus", "status", "errorCode", "errorType", "causeType", "code", "message"]) {
+    for (const key of ["timestamp", "severity", "service", "event", "module", "release", "requestId", "jobId", "method", "route", "requestPath", "repoId", "pullRequestId", "gistId", "userId", "viewer", "httpStatus", "status", "errorCode", "errorType", "causeType", "code", "message"]) {
       if (diagnostic[key] !== undefined) compact[key] = diagnostic[key];
     }
     for (const key of ["errorStack", "causeStack"]) {

@@ -42,7 +42,7 @@ describe('structured logging privacy and context', function () {
   it('sets sandbox job context and preserves success/failure semantics', async () => {
     const requestId = randomUUID(), jobId = randomUUID();
     const processor = loggedJob('download', async () => {
-      expect(logContext.getStore()).to.deep.equal({ service: 'worker', requestId, jobId, attempt: 3 });
+      expect(logContext.getStore()).to.deep.equal({ service: 'worker', requestId, jobId, attempt: 3, repoId: 'private-id' });
       throw new Error('fixture failure');
     });
     try { await processor({ data: { repoId: 'private-id', requestId, logJobId: jobId }, attemptsMade: 2 }); }

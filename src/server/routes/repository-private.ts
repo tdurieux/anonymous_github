@@ -1,4 +1,4 @@
-import { jobTrace } from "../../core/log-context";
+import { jobTrace, setLogContext } from "../../core/log-context";
 import Repository from "../../core/Repository";
 import { sourceStorageSize } from "../../core/source/Source";
 import { maximumExpiration, neverExpirationDeadline, validateBillingExpiration } from "../../core/billing/expiration";
@@ -43,7 +43,7 @@ router.use(ensureAuthenticated);
 
 async function enqueueSavedSnapshot(model: IAnonymizedRepositoryDocument) {
   try {
-    await downloadQueue.add(model.repoId, { repoId: model.repoId, ...jobTrace() }, {
+    await downloadQueue.add(model.repoId, { repoId: model.repoId, ...jobTrace(model.owner) }, {
       jobId: `repo-${model.repoId}`, attempts: 3,
     });
   } catch (error) {
@@ -837,6 +837,7 @@ router.post("/", async (req, res) => {
     repo.settingsSavedAt = repo.anonymizeDate;
     repo.owner = user.id;
     repo.githubAccess = selectedAccess.binding;
+    setLogContext({ repoId: repo.repoId });
 
     validateBillingExpiration(repoUpdate.options, await maximumExpiration(user.id, repoUpdate.repoId, repoUpdate.conference));
     if (repoUpdate.options.expirationMode === "never") {
@@ -879,7 +880,7 @@ router.post("/", async (req, res) => {
     }
 
     res.send({ status: repo.status });
-    downloadQueue.add(repo.repoId, { repoId: repo.repoId, ...jobTrace() }, {
+    downloadQueue.add(repo.repoId, { repoId: repo.repoId, ...jobTrace(repo.owner) }, {
       jobId: `repo-${repo.repoId}`,
       attempts: 3,
     });
