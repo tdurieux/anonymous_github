@@ -4,6 +4,7 @@ import HtmlDoc from "./html-doc.js";
 import PdfViewer from "./pdf-viewer.js";
 import { slotRedactions } from "./app.js";
 import { headingOutline, redactParts } from "./outline.js";
+import { hangIndent } from "./formatters.js";
 import { render as quotaUsageTemplate } from "../partials/quotaUsage.htm";
 
 const QuotaUsage = {
@@ -103,6 +104,43 @@ const PrThread = {
       ])));
   },
 };
+// One file of a pull request diff. Plain lines are one escaped HTML string per
+// run, so a 20,000-line diff is a few DOM writes rather than 100,000 vnodes, and
+// as its own component it does not re-render when the page state (scroll spy,
+// collapsed files, menus) changes.
+const escapeHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const DIFF_KINDS = new Set(["add", "remove", "ctx", "hunk"]);
+const diffRowHtml = (line) => {
+  const kind = DIFF_KINDS.has(line.kind) ? line.kind : "ctx";
+  const code = redactParts(line.text).map((seg) => seg.n
+    ? `<span class="redact-slot" role="img" aria-label="Redacted term ${Number(seg.n)}"><i>${Number(seg.n)}</i></span>`
+    : escapeHtml(seg.t)).join("");
+  return `<tr class="diff-row diff-row-${kind}"><td class="diff-gutter diff-gutter-old">${Number(line.oldNo) || ""}</td>`
+    + `<td class="diff-gutter diff-gutter-new">${Number(line.newNo) || ""}</td>`
+    + `<td class="diff-sign">${kind === "add" ? "+" : kind === "remove" ? "−" : ""}</td>`
+    + `<td class="diff-code" style="--hang: ${hangIndent(line.text)}ch">${code}</td></tr>`;
+};
+const DiffTable = {
+  props: ["file", "fmt"],
+  setup(props) {
+    return () => {
+      const bodies = [];
+      let run = "";
+      const flush = () => { if (run) bodies.push(h("tbody", { key: "r" + bodies.length, innerHTML: run })); run = ""; };
+      (props.file?.lines || []).forEach((line) => {
+        run += diffRowHtml(line);
+        if (!line.threads?.length) return;
+        flush();
+        bodies.push(h("tbody", { key: "t" + bodies.length }, line.threads.map((thread, ti) => h("tr", { class: "diff-thread-row", key: ti }, [
+          h("td", { class: "diff-thread-gutter", colspan: 3 }),
+          h("td", { class: "diff-thread-cell" }, h(PrThread, { comments: thread.comments, fmt: props.fmt })),
+        ]))));
+      });
+      flush();
+      return h("table", { class: "diff-file-table" }, bodies);
+    };
+  },
+};
 const GistFile = {
   props: ["file", "terms", "options", "reader", "idPrefix", "onOutline"],
   setup(props) {
@@ -180,7 +218,7 @@ const Loc = {
     };
   },
 };
-export const components = { Markdown, GistFile, PrThread, Notebook, Loc, HtmlDoc, QuotaUsage, Pdfviewer: defineAsyncComponent(async () => {
+export const components = { Markdown, GistFile, PrThread, DiffTable, Notebook, Loc, HtmlDoc, QuotaUsage, Pdfviewer: defineAsyncComponent(async () => {
   await loadLibrary("pdf");
   pdfjsLib.GlobalWorkerOptions.workerSrc = "/script/external/pdf.worker.js";
   return PdfViewer;

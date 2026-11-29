@@ -165,7 +165,10 @@ export function setupPullRequestPage(state) {
       const own = threads.filter((t) => t.path === file.path);
       const placed = new Set();
       const lines = file.lines.map((line) => {
-        const at = own.filter((t) => !placed.has(t) && t.line != null && t.line === (line.newNo || line.oldNo));
+        // RIGHT threads use the new numbering, LEFT ones the old: the same
+        // number can name a removed line and an unrelated added line.
+        const at = own.filter((t) => !placed.has(t) && t.line != null
+          && (t.side === "LEFT" ? line.kind === "remove" && t.line === line.oldNo : line.kind !== "remove" && line.kind !== "hunk" && t.line === line.newNo));
         at.forEach((t) => placed.add(t));
         return at.length ? { ...line, threads: at } : line;
       });

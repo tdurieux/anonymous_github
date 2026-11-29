@@ -25,19 +25,38 @@ type ReviewComment = NonNullable<IAnonymizedPullRequestDocument["pullRequest"]["
  * comment ids never leave the server.
  */
 export function reviewThreads(comments: ReviewComment[]) {
-  const threads: { path: string; line?: number; comments: ReviewComment[] }[] = [];
+  const threads: { path: string; line?: number; side?: "LEFT" | "RIGHT"; comments: ReviewComment[] }[] = [];
   const byId = new Map<number, (typeof threads)[number]>();
   const sorted = [...comments].sort((a, b) => new Date(a.creationDate).getTime() - new Date(b.creationDate).getTime());
   for (const comment of sorted) {
     let thread = comment.inReplyTo != null ? byId.get(comment.inReplyTo) : undefined;
     if (!thread) {
-      thread = { path: comment.path, line: comment.line ?? undefined, comments: [] };
+      thread = { path: comment.path, line: comment.line ?? undefined, side: comment.side, comments: [] };
       threads.push(thread);
     }
     thread.comments.push(comment);
     if (comment.commentId != null) byId.set(comment.commentId, thread);
   }
   return threads;
+}
+
+/**
+ * Remove what identifies people from a commit message before the term
+ * anonymizer runs: trailers (Signed-off-by, Co-authored-by, ...), e-mail
+ * addresses, and the fork owner in merge headlines. Without the origin option,
+ * merge headlines also lose their branch names.
+ */
+export function commitMessage(message: string, opts: { origin: boolean }) {
+  const lines = message.split(/\r?\n/)
+    .filter((line) => !/^\s*[A-Za-z][A-Za-z-]*-by\s*:/i.test(line))
+    .map((line) => line.replace(/<?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?/g, "").replace(/\s+$/, ""));
+  const merge = lines[0]?.match(/^Merge pull request (#\d+) from (\S+)/);
+  if (merge) lines[0] = opts.origin ? `Merge pull request ${merge[1]} from ${merge[2].replace(/^[^/]+\//, "")}` : `Merge pull request ${merge[1]}`;
+  else if (/^Merge (remote-tracking )?branch/.test(lines[0] || "")) {
+    lines[0] = opts.origin ? lines[0].replace(/ of \S+/, "") : "Merge branch";
+  }
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  return lines.join("\n");
 }
 
 export default class PullRequest {
@@ -146,7 +165,7 @@ export default class PullRequest {
       in_reply_to_id?: number;
       path?: string;
       line?: number | null;
-      original_line?: number | null;
+      side?: "LEFT" | "RIGHT" | null;
       body?: string;
       created_at: string;
       updated_at: string;
@@ -185,7 +204,11 @@ export default class PullRequest {
         commentId: c.id,
         inReplyTo: c.in_reply_to_id,
         path: c.path || "",
-        line: c.line ?? c.original_line ?? undefined,
+        // An outdated comment has no line in the current diff; its
+        // original_line would point at an unrelated line, so it goes at the
+        // end of its file instead.
+        line: c.line ?? undefined,
+        side: c.line != null && c.side ? c.side : undefined,
         body: c.body || "",
         author: c.user?.login || "",
         creationDate: new Date(c.created_at),
@@ -439,16 +462,21 @@ export default class PullRequest {
     if (this.options.username && this._model.pullRequest.author) {
       output.author = anonymizer.anonymize(this._model.pullRequest.author);
     }
-    // Branch names are labels like the title: shown through the anonymizer.
-    if (this._model.pullRequest.baseRef) output.baseRef = anonymizer.anonymize(this._model.pullRequest.baseRef);
-    if (this._model.pullRequest.headRef) output.headRef = anonymizer.anonymize(this._model.pullRequest.headRef);
+    // Branch names often carry a username or lab name ("asmith/fix"), so they
+    // are part of the origin, like the repository names.
+    if (this.options.origin) {
+      if (this._model.pullRequest.baseRef) output.baseRef = anonymizer.anonymize(this._model.pullRequest.baseRef);
+      if (this._model.pullRequest.headRef) output.headRef = anonymizer.anonymize(this._model.pullRequest.headRef);
+    }
     if (this.options.diff) {
       output.diff = anonymizer.anonymize(this._model.pullRequest.diff);
       // Pull requests downloaded before commits were stored have none.
       if (this._model.pullRequest.commits?.length) {
         // No SHAs: a commit hash identifies the source repository.
         output.commits = this._model.pullRequest.commits.map((commit) => {
-          const o: Record<string, unknown> = { message: anonymizer.anonymize(commit.message || "") };
+          const o: Record<string, unknown> = {
+            message: anonymizer.anonymize(commitMessage(commit.message || "", { origin: !!this.options.origin })),
+          };
           if (this.options.username) o.author = anonymizer.anonymize(commit.author || "");
           if (this.options.date) o.date = commit.date;
           return o;
@@ -459,6 +487,7 @@ export default class PullRequest {
       output.reviewComments = reviewThreads(this._model.pullRequest.reviewComments).map((thread) => ({
         path: anonymizer.anonymize(thread.path),
         line: thread.line,
+        side: thread.side,
         comments: thread.comments.map((comment) => {
           const o: Record<string, unknown> = {};
           if (this.options.body) o.body = anonymizer.anonymize(comment.body);

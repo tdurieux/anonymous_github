@@ -114,22 +114,7 @@
                 </span>
               </header>
               <div class="diff-file-body" :id="file.id + '-body'" v-if="!collapsedFiles[file.index]">
-                <table class="diff-file-table">
-                  <tbody>
-                    <template v-for="(line, li) in file.lines" :key="li">
-                      <tr class="diff-row" :class="'diff-row-' + line.kind">
-                        <td class="diff-gutter diff-gutter-old">{{ line.oldNo || '' }}</td>
-                        <td class="diff-gutter diff-gutter-new">{{ line.newNo || '' }}</td>
-                        <td class="diff-sign">{{ line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : '' }}</td>
-                        <td class="diff-code" :style="{ '--hang': hangIndent(line.text) + 'ch' }"><template v-for="(seg, si) in redactParts(line.text)" :key="si"><span v-if="seg.n" class="redact-slot" role="img" :aria-label="'Redacted term ' + seg.n"><i>{{ seg.n }}</i></span><template v-else>{{ seg.t }}</template></template></td>
-                      </tr>
-                      <tr class="diff-thread-row" v-for="(thread, ti) in line.threads || []" :key="'t' + ti">
-                        <td class="diff-thread-gutter" colspan="3"></td>
-                        <td class="diff-thread-cell"><pr-thread :comments="thread.comments" :fmt="fmt"></pr-thread></td>
-                      </tr>
-                    </template>
-                  </tbody>
-                </table>
+                <diff-table :file="file" :fmt="fmt"></diff-table>
                 <div class="diff-loose-threads" v-if="file.looseThreads.length">
                   <div class="diff-loose-thread" v-for="(thread, ti) in file.looseThreads" :key="ti">
                     <div class="pr-review-head"><span>Comment on line {{ thread.line || '—' }} (outside this diff)</span></div>

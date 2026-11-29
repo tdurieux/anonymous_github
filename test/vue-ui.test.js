@@ -3077,9 +3077,10 @@ describe("Vue 3 UI", function () {
       { filename: "plot.svg", content: "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>" },
       { filename: "train.py", language: "Python", content: "print(1)\n" },
       { filename: "fig.png", encoding: "base64", size: 70, content: png },
-      { filename: "talk.mp4", encoding: "base64", size: 4, content: "AAAAAA==" },
-      { filename: "beep.wav", encoding: "base64", size: 4, content: "AAAAAA==" },
-      { filename: "model.bin", encoding: "base64", size: 4, content: "AAECAw==" },
+      // The API never sends bytes for binaries other than images.
+      { filename: "talk.mp4", encoding: "base64", size: 4 },
+      { filename: "beep.wav", encoding: "base64", size: 4 },
+      { filename: "model.bin", encoding: "base64", size: 4 },
       { filename: "big.parquet", encoding: "base64", size: 400000000, tooLarge: true },
       { filename: "photo.jpg", encoding: "base64", size: 10, hidden: true },
       { filename: "empty.txt", content: "" },
@@ -3101,10 +3102,11 @@ describe("Vue 3 UI", function () {
     expect(body(3).querySelector("img.image-content").getAttribute("src")).to.match(/^blob:/);
     expect(body(4).querySelector("pre code")).to.not.equal(null);
     expect(body(5).querySelector("img.image-content")).to.not.equal(null);
-    expect(body(6).querySelector("video.video-content")).to.not.equal(null);
-    expect(body(7).querySelector("audio")).to.not.equal(null);
-    expect(body(8).querySelector(".file-state-title").textContent).to.equal("No preview for this file");
-    expect(body(8).querySelector("a[download]").getAttribute("download")).to.equal("model.bin");
+    for (const i of [6, 7, 8]) {
+      expect(body(i).querySelector(".file-state-title").textContent).to.equal("This file isn't shared");
+      expect(body(i).querySelector("a[download]")).to.equal(null);
+      expect(doc.querySelectorAll(".gist-file-card")[i].querySelector(".gist-file-actions")).to.equal(null);
+    }
     expect(body(9).querySelector(".file-state-title").textContent).to.equal("This file is too large to preview");
     expect(body(10).querySelector(".file-state-title").textContent).to.equal("Image not shown");
     expect(body(11).querySelector(".file-state-title").textContent).to.equal("This file is empty");

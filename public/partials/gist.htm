@@ -57,7 +57,7 @@
                 <span class="gist-file-meta">{{ gistToc()[index]?.language }}<span class="sep">·</span>{{ gistToc()[index]?.lines != null ? fmt.plural(gistToc()[index]?.lines, {'one': '1 line', 'other': '{} lines'}) : fmt.humanFileSize(file?.size || 0) }}</span>
                 <div class="gist-file-tools">
                   <div class="seg-filter gist-view-toggle" role="radiogroup" :aria-label="'View of ' + file?.filename" v-if="gistHasRendered(index)"><button type="button" role="radio" class="seg-chip" :class="{ active: gistView(index) === 'rendered' }" :aria-checked="gistView(index) === 'rendered' ? 'true' : 'false'" @click="setGistView(index, 'rendered')">{{ gistKind(index) === 'csv' ? 'Table' : 'Preview' }}</button><button type="button" role="radio" class="seg-chip" :class="{ active: gistView(index) === 'raw' }" :aria-checked="gistView(index) === 'raw' ? 'true' : 'false'" @click="setGistView(index, 'raw')">Source</button></div>
-                  <div class="tb-file gist-file-actions" role="group" aria-label="File actions" v-if="!['too-large', 'hidden', 'empty'].includes(gistKind(index))">
+                  <div class="tb-file gist-file-actions" role="group" aria-label="File actions" v-if="!['too-large', 'hidden', 'empty', 'binary'].includes(gistKind(index))">
                     <a class="tb-seg-btn" :href="safeUrl(gistRawUrl(file))" target="_blank" rel="noopener" :title="file?.encoding === 'base64' ? 'Open the file' : 'Open the raw file'">Raw</a>
                     <button type="button" class="tb-seg-btn tb-seg-icon" v-if="file?.encoding !== 'base64'" :aria-label="gistCopied === index ? 'Copied' : 'Copy file contents'" :title="gistCopied === index ? 'Copied' : 'Copy file contents'" @click="copyGistFile(index)"><svg class="ui-icon" aria-hidden="true"><use :href="gistCopied === index ? '#ui-icon-check' : '#project-icon-copy'"></use></svg></button>
                     <a class="tb-seg-btn tb-seg-icon" :href="safeUrl(gistRawUrl(file))" :download="file?.filename" aria-label="Download file" title="Download file"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-download"></use></svg></a>
@@ -80,9 +80,8 @@
                 <pdfviewer v-else-if="gistKind(index) === 'pdf'" :src="safeUrl(gistMediaUrl(file))"></pdfviewer>
                 <div class="file-state" v-else-if="gistKind(index) === 'binary'">
                   <svg class="ui-icon file-state-icon" aria-hidden="true"><use href="#project-icon-file"></use></svg>
-                  <h3 class="file-state-title">No preview for this file</h3>
-                  <p class="file-state-msg">This is a binary file. Download it to open it on your computer.</p>
-                  <div class="file-state-actions"><a class="btn btn-primary" :href="safeUrl(gistRawUrl(file))" :download="file?.filename"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-download"></use></svg>Download file</a></div>
+                  <h3 class="file-state-title">This file isn't shared</h3>
+                  <p class="file-state-msg">Binary files other than images can carry author details that anonymization can't remove, so anonymized gists don't include them.</p>
                 </div>
                 <div class="file-state" v-else-if="gistKind(index) === 'too-large'" role="note">
                   <svg class="ui-icon file-state-icon" aria-hidden="true"><use href="#ui-icon-warning"></use></svg>

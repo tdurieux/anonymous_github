@@ -64,6 +64,26 @@ describe("Reviewer page outlines and diffs", function () {
     expect(files[0].lines[3]).to.include({ kind: "add", newNo: 2 });
   });
 
+  it("keeps removed '-- ' and added '++ ' lines inside a hunk as content", () => {
+    const files = formatters.parseDiff([
+      "diff --git a/q.sql b/q.sql", "--- a/q.sql", "+++ b/q.sql", "@@ -1,3 +1,3 @@", " select 1;", "--- old comment", "+++ new counter", " end;",
+      "diff --git a/b.txt b/b.txt", "--- a/b.txt", "+++ b/b.txt", "@@ -1 +1 @@", "-x", "+y",
+    ].join("\n"));
+    expect(files.map((f) => [f.path, f.additions, f.deletions])).to.deep.equal([["q.sql", 1, 1], ["b.txt", 1, 1]]);
+    expect(files[0].lines.map((l) => l.text)).to.deep.equal(["@@ -1,3 +1,3 @@", "select 1;", "-- old comment", "++ new counter", "end;"]);
+  });
+
+  it("places a LEFT thread on the removed line and a RIGHT one on the new line with the same number", () => {
+    const state = { details: {
+      diff: "--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,2 @@\n-gone\n+added\n keep\n",
+      reviewComments: [{ path: "a.py", line: 1, side: "LEFT", comments: [{ body: "old" }] }, { path: "a.py", line: 1, side: "RIGHT", comments: [{ body: "new" }] }],
+    }, fmt: { date: (d) => d } };
+    const scope = inScope(() => pages.setupPullRequestPage(state));
+    const [file] = state.prFiles();
+    expect(file.lines.filter((l) => l.threads).map((l) => [l.kind, l.threads[0].comments[0].body])).to.deep.equal([["remove", "old"], ["add", "new"]]);
+    scope.stop();
+  });
+
   it("renders the legacy diff HTML from the same parser", () => {
     const html = formatters.diff("--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a<b\n+b\n");
     expect(html).to.include('diff-file-status-modified').and.include("a&lt;b");
