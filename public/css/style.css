@@ -15125,7 +15125,9 @@ body { --dt-series-1: #2a78d6; --dt-series-2: #eb6834; --dt-series-3: #1baf7a; -
 .dt-tools-m { display: none; position: relative; }
 .dt-menu-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; padding: 6px 10px; font-size: 13px; color: var(--ink-soft); }
 .dt-menu-field select { max-width: 130px; height: 30px; border: 1px solid var(--border-color); border-radius: var(--radius-control); background: var(--input-bg); color: var(--color); font: 13px var(--font-sans); }
-.dt .csv-table-wrap { padding-top: 12px !important; }
+/* No vertical padding on the scroller: the sticky header and summary row meet its edges, so no rows peek past them. */
+.dt .csv-table-wrap { padding-top: 0 !important; padding-bottom: 0 !important; margin: 12px 0 24px; }
+@media (max-width: 767px) { .dt .csv-table-wrap { margin-bottom: 16px; } .dt .dt-wrap { max-height: calc(100dvh - 210px); } }
 .dt-wrap { max-height: calc(100vh - 150px); }
 
 /* Header: the name sorts; the chevron opens stats and filters. */
@@ -15155,21 +15157,24 @@ th:hover .dt-col-btn, .dt-col-btn:focus-visible, .dt-col-btn.is-on { opacity: 1;
   .dt-col-btn { margin: 0 2px; }
 }
 
-/* Summary row: sticky under the rows, the aggregate as a small select. */
-.dt-table tfoot td { position: sticky; bottom: 0; z-index: 1; padding-top: 7px; padding-bottom: 7px; border-top: 1px solid var(--border-color); border-bottom: 0; background: var(--paper-bg-alt); font-size: 12.5px; white-space: nowrap; }
-.dark-mode .dt-table tfoot td { background: var(--paper-card); }
-.dt-table tfoot td:first-child { border-bottom-left-radius: 7px; }
-.dt-table tfoot td:last-child { border-bottom-right-radius: 7px; }
-.dt-table tfoot .csv-rownum { color: var(--ink-muted); font-size: 13px; }
-.dt-table:has(tfoot) tbody tr:last-child td { border-bottom: 0 !important; border-radius: 0 !important; }
-.dt-sum { display: inline-flex; align-items: baseline; gap: 6px; }
-.dt-sum.is-text { color: var(--ink-muted); }
-.dt-sum-value { font-weight: 600; color: var(--color); font-variant-numeric: tabular-nums; }
-.dt-sum-fn { position: relative; display: inline-flex; margin: 0; color: var(--ink-muted); font-size: 11.5px; cursor: pointer; }
-.dt-sum-fn select { position: absolute; inset: -4px -6px; width: calc(100% + 12px); opacity: 0; cursor: pointer; font-size: 16px; }
-.dt-sum-fn-label { border-bottom: 1px dotted color-mix(in srgb, var(--ink-muted) 70%, transparent); line-height: 1.3; }
-.dt-sum-fn:hover .dt-sum-fn-label { color: var(--color); }
-.dt-sum-fn:focus-within .dt-sum-fn-label { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+/* Summary row: the table's last row. A 2px rule and the header's solid fill, square
+   edges, the column grid of the body; it stays at the bottom of the scroll area. */
+.dt-table tfoot td { position: sticky; bottom: 0; z-index: 1; padding-top: 8px; padding-bottom: 8px; border-top: 2px solid var(--border-color); border-bottom: 0; border-radius: 0 !important; box-shadow: none; background: var(--paper-bg-alt) !important; font-size: 13px; font-weight: 600; color: var(--color); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dark-mode .dt-table tfoot td { background: var(--paper-card) !important; }
+.dt-table:has(> tfoot) { border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important; }
+.dt-table:has(> tfoot) tbody tr:last-child td { border-bottom: 0 !important; border-radius: 0 !important; }
+.dt-table tfoot .csv-rownum { padding-left: 8px; padding-right: 8px; }
+.dt-row-fn { position: relative; display: inline-flex; align-items: center; margin: 0; padding-right: 15px; font-weight: 500; font-size: 12.5px; color: var(--ink-soft); cursor: pointer; }
+.dt-row-fn select { appearance: none; -webkit-appearance: none; border: 0; padding: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; }
+.dt-row-fn select:focus { outline: none; }
+.dt-row-fn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.dt-row-fn:hover { color: var(--color); }
+.dt-row-fn .dt-caret { position: absolute; right: 0; width: 11px; height: 11px; color: var(--ink-muted); pointer-events: none; }
+.dark-mode .dt-row-fn select option { background: var(--paper-card); color: var(--color); }
+.dt-sum-own { margin-right: 6px; font-size: 11px; font-weight: 500; color: var(--ink-muted); }
+.dt-menu-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dt-menu-row .dt-menu-label { margin: 0; white-space: nowrap; }
+.dt-menu-hint { margin: 4px 8px 0; font-size: 12px; color: var(--ink-muted); line-height: 1.45; }
 .dt-empty-row td { padding: 28px 22px !important; color: var(--ink-muted); text-align: center !important; white-space: normal !important; }
 .dt-more { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 14px 2px 0; font-size: 12.5px; color: var(--ink-muted); }
 .dt.is-grouped .dt-table tbody td:first-child { font-weight: 500; }
@@ -15280,10 +15285,11 @@ th:hover .dt-col-btn, .dt-col-btn:focus-visible, .dt-col-btn.is-on { opacity: 1;
 .md-sort .dt-sort-icon { opacity: .35; }
 .md-sortable:hover .md-sort .dt-sort-icon { opacity: .9; }
 .md-sort .dt-sort-icon.is-asc, .md-sort .dt-sort-icon.is-desc { opacity: 1; }
-.markdown-body table tfoot.md-summary td { border-top: 1.5px solid var(--border-color); background: var(--paper-bg-alt); font-weight: 600; font-variant-numeric: tabular-nums; }
-.dark-mode .markdown-body table tfoot.md-summary td { background: var(--paper-card); }
+.markdown-body table tfoot.md-summary td, notebook table.dataframe tfoot.md-summary td { border-top: 2px solid var(--border-color) !important; background: var(--paper-bg-alt) !important; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dark-mode .markdown-body table tfoot.md-summary td, .dark-mode notebook table.dataframe tfoot.md-summary td { background: var(--paper-card) !important; }
 .markdown-body table tfoot.md-summary td.is-num { text-align: right; }
-.markdown-body table tfoot.md-summary td.is-muted, .markdown-body table tfoot.md-summary td.md-summary-label { font-weight: 400; color: var(--ink-muted); }
+.markdown-body table tfoot.md-summary td.md-summary-label { padding-top: 4px; padding-bottom: 4px; font-weight: 500; }
+.md-summary-label .md-table-agg { height: 26px; border: 0; padding-left: 0; background-color: transparent; font-weight: 500; color: var(--ink-soft); }
 .md-table-tools { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 6px; }
 .md-table-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 0; border-radius: var(--radius-control); background: none; font: 12.5px var(--font-sans); color: var(--ink-muted); cursor: pointer; }
 .md-table-btn:hover { background: var(--hover-bg-color); color: var(--color); }
@@ -15293,8 +15299,7 @@ th:hover .dt-col-btn, .dt-col-btn:focus-visible, .dt-col-btn.is-on { opacity: 1;
 .md-table-agg { height: 26px; padding: 0 6px; border: 1px solid var(--border-color); border-radius: var(--radius-control); background: var(--input-bg); color: var(--color); font: 12.5px var(--font-sans); }
 .md-table-btn:focus-visible, .md-table-agg:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .notebook-body .md-table, notebook .md-table { margin-bottom: 4px; }
-notebook table.dataframe tfoot.md-summary td { border-top: 1.5px solid var(--border-color); background: var(--paper-bg-alt); font-weight: 600; text-align: right; }
-notebook table.dataframe tfoot.md-summary td.md-summary-label, notebook table.dataframe tfoot.md-summary td.is-muted { font-weight: 400; color: var(--ink-muted); text-align: left; }
+notebook table.dataframe tfoot.md-summary td.is-num { text-align: right; }
 
 /* Open as table: the full viewer in a dialog. */
 .dt-dialog-backdrop { position: fixed; inset: 0; z-index: 1050; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 24px 24px; background: rgba(26, 24, 21, .36); }
@@ -15305,7 +15310,7 @@ notebook table.dataframe tfoot.md-summary td.md-summary-label, notebook table.da
 .dt-dialog .dt-view-toggle { padding: 2px; }
 .dt-dialog .dt-view-toggle .seg-chip { height: 26px; padding: 0 10px; font-size: 12.5px; }
 .dt-dialog .dt { overflow: auto; }
-.dt-dialog .dt-wrap { max-height: none; overflow: visible; }
+.dt-dialog .dt .dt-wrap { max-height: none; overflow: visible; }
 @media (max-width: 767px) {
   .dt-dialog-backdrop { padding: 0; }
   .dt-dialog { max-height: 100dvh; height: 100dvh; border-radius: 0; border: 0; }

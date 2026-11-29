@@ -11,8 +11,7 @@ export const MAX_SERIES = { bar: 4, line: 4, scatter: 3 };
 export const MAX_BARS = 40;
 export const MAX_POINTS = 2000;
 
-const ID_LIKE = /^(?:seed|id|run|fold|trial|rep|repeat|index|idx|#|no\.?|row)s?$/i;
-const isIdLike = (column) => column.type === "number" && ID_LIKE.test(column.name.trim());
+const isIdLike = (column) => column.type === "number" && !!column.identifier;
 
 // The default chart: a bar of the first measure by the first text column (the
 // group column once grouped); a line when the x axis is a date or a number.
