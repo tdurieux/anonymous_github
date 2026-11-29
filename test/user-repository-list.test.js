@@ -186,6 +186,21 @@ describeMongo("stored repository picker list", function () {
     expect(stored).to.have.length(250);
   });
 
+  it("resyncs a list older than 12 hours in the background", async () => {
+    await setCredential(owner.id, "oauth-token");
+    await picker();
+    await list.settleRepositorySyncs();
+    calls = [];
+    await Syncs.updateOne({ ownerId: owner.id }, { $set: { syncedAt: new Date(Date.now() - 11 * 3600_000) } });
+    await picker();
+    await list.settleRepositorySyncs();
+    expect(calls).to.deep.equal([]);
+    await Syncs.updateOne({ ownerId: owner.id }, { $set: { syncedAt: new Date(Date.now() - 13 * 3600_000) } });
+    expect((await picker()).status).to.equal(200);
+    await list.settleRepositorySyncs();
+    expect(calls).to.deep.equal([1, 2, 3]);
+  });
+
   it("pauses after a rate limit instead of retrying on every load", async () => {
     await setCredential(owner.id, "oauth-token");
     github.octokit = () => ({ request: async () => {
