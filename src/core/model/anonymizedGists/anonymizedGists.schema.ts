@@ -60,7 +60,7 @@ const AnonymizedGistSchema = new Schema({
         // nested `{ type: String }` the whole object is compiled as an array
         // of strings and file objects are silently dropped on save.
         type: { type: String },
-        // Binary files (images, PDF, media) keep their bytes as base64.
+        // Binary files are listed; only images keep their bytes, as base64.
         encoding: String,
         tooLarge: Boolean,
       },

@@ -13668,6 +13668,7 @@ input[type="date"].form-control { font-family: var(--font-sans) !important; font
   .anonymize-page .anonymize-preview-col.reviewer-preview { border-left: 0; padding: 0 16px 20px !important; }
   .reviewer-preview .rp-caption { padding: 14px 0 10px; flex-wrap: wrap; row-gap: 4px; }
   .reviewer-preview .rp-open { display: none; }
+  .reviewer-preview .rp-open.rp-files { display: inline; }
   .reviewer-preview .rp-window { margin: 0; border: 1px solid var(--rp-line); border-radius: 10px; min-height: 64vh; }
   .reviewer-preview .rp-chrome { height: 30px; }
   .reviewer-preview .rp-url { font-size: 11px; margin-left: 6px; }
@@ -15323,3 +15324,99 @@ th:hover .dt-col-btn, .dt-col-btn:focus-visible, .dt-col-btn.is-on { opacity: 1;
 .dt-th-agg { font-weight: 400; font-size: 11.5px; color: var(--ink-muted); }
 .dt-menu-note { padding: 4px 10px 2px; font-size: 12px; color: var(--ink-muted); }
 .dt-dialog:focus { outline: none; }
+
+/* ===== Round 19: workspace polish ===== */
+/* R19.1 Lists keep their tab bar while they load. The first load holds the tab
+   row with placeholders; a reload keeps the tabs, counts and current rows,
+   dimmed after a short delay so a fast answer does not flicker. */
+.paper-page .dashboard-meta.dashboard-meta { min-height: 41px; }
+.dashboard-meta.is-loading .dashboard-view-tabs { align-items: center; min-height: 40px; }
+.dashboard-meta.is-loading .dashboard-tab-skeleton { height: 10px; margin: 0; }
+.paper-table.is-refreshing > :not(.paper-table-head, .paper-table-skeleton) { opacity: .55; transition: opacity .15s ease .2s; pointer-events: none; }
+.paper-table.is-refreshing > .paper-table-skeleton { animation: list-skeleton-in .15s ease .2s both; }
+@keyframes list-skeleton-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .paper-table.is-refreshing > * { transition: none !important; } }
+/* Phone rows label their cells ("views", "Expires"); placeholder rows have nothing to label. */
+@media (max-width: 767px) {
+  .paper-table-dashboard .paper-table-skeleton .cell-views.num::after,
+  .paper-table-dashboard .paper-table-skeleton .cell-expires > span::before { content: none !important; }
+}
+
+/* R19.2 Repository picker footer: one row, the access link on the left and a
+   compact pager on the right. Previous only exists after page 1; the pager
+   buttons are quiet icon buttons, so a disabled one is just muted. */
+.repo-picker-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; min-height: 52px; padding: 8px 10px 8px 16px; border-top: 1px solid var(--border-color); }
+.repo-picker-foot .repo-picker-access { margin: 0; padding: 0; }
+.repo-picker-foot .repo-picker-pagination { display: flex; align-items: center; gap: 2px; margin-left: auto; padding: 0; border-top: 0; }
+.repo-picker-foot .repo-picker-count { padding: 0 6px; }
+.repo-picker-page { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 32px; height: 32px; padding: 0 6px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-soft, var(--ink-muted)); font: 500 13px/1 var(--font-sans); cursor: pointer; }
+.repo-picker-page .ui-icon { width: 16px; height: 16px; }
+.repo-picker-page:hover:not(:disabled) { background: var(--hover-bg-color); color: var(--color); }
+.repo-picker-page:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.repo-picker-page:disabled { color: var(--ink-faint, var(--ink-muted)); opacity: .6; cursor: default; }
+.repo-picker-page.has-label { padding: 0 4px 0 10px; color: var(--accent); }
+@media (max-width: 767px) {
+  /* Phones keep one row: the question over its link on the left, the pager on the right. */
+  .repo-picker-foot { flex-wrap: nowrap; padding: 6px 4px 6px 16px; }
+  .repo-picker-foot .repo-picker-access { flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; line-height: 1.4; }
+  .repo-picker-foot .repo-picker-access .connection-link { min-height: 32px; }
+  .repo-picker-foot .repo-picker-count { padding: 0 2px; white-space: nowrap; }
+  .repo-picker-page { min-width: 44px; height: 44px; }
+}
+
+/* R19.3 Preview caption: the title stands alone and the redaction status is a
+   chip beside it. From 992px the tree is always beside the document; narrower
+   windows open it from the window's own Files button, or from the caption's
+   when no file is shown. */
+.reviewer-preview button.rp-status-empty { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: transparent; box-shadow: inset 0 0 0 1px var(--rp-line); color: var(--ink-soft, var(--ink-muted)); font: 400 12.5px/1 var(--font-sans); text-decoration: none; white-space: nowrap; cursor: pointer; }
+.reviewer-preview button.rp-status-empty .rp-status-action { color: var(--accent); font-weight: 500; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
+.reviewer-preview button.rp-status-empty:hover .rp-status-action { text-decoration-color: currentColor; }
+.reviewer-preview button.rp-status-empty:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+
+/* R19.4 / R20 Expiration: one column under each option. The dated option names
+   the date ("Expire on Apr 29, 2027"); below it a muted line gives the
+   distance, the reason and "Change date". The date and "After expiry" rows
+   share one label column, and the hint under "Never expire" sits on the same
+   text edge as the dated option's lines. */
+.anonymize-page .dated-options { padding: 0 0 12px 26px; margin-top: -8px; }
+.anonymize-page .expiration-choice-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.anonymize-page .expiration-choice-row > .expiration-choice { flex: 1 1 auto; min-width: 0; }
+.anonymize-page .expiration-choice-row > .expiry-change { flex: none; margin-top: 12px; }
+.anonymize-page .expiry-meta { margin: 0 0 12px; font-size: 12.5px; line-height: 1.5; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.anonymize-page .expiry-meta-sep { color: var(--ink-faint, var(--ink-muted)); }
+.anonymize-page .expiry-meta-note { white-space: nowrap; }
+.anonymize-page .expiry-change { padding: 0; border: 0; background: none; font: 500 13px/21px var(--font-sans); color: var(--accent); cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
+.anonymize-page .expiry-change:hover { text-decoration-color: currentColor; }
+.anonymize-page .expiry-change:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.anonymize-page .dated-options .hosting-date,
+.anonymize-page .dated-options .hosting-property { grid-template-columns: 84px minmax(0, 1fr); gap: 4px 12px; }
+.anonymize-page .dated-options .hosting-date { margin-bottom: 10px; }
+.anonymize-page .dated-options .hosting-date .date-echo { grid-column: 2; margin-top: 0; }
+.anonymize-page .dated-options .hosting-property label,
+.anonymize-page .dated-options .hosting-date .paper-field-label { color: var(--ink-soft, var(--ink-muted)); }
+@media (max-width: 767px) { .anonymize-page .expiration-choice-row > .expiry-change { min-height: 44px; margin-top: 0; } }
+/* Below 992px the file tree sits off-screen. With no file shown (no README,
+   loading, error) the window has no Files button, so the caption carries one. */
+@media (min-width: 992px) { .reviewer-preview .rp-open.rp-files { display: none; } }
+/* Picker header: saved-list age under the title, refresh beside the search (same outlined icon button as Refresh branches). */
+.repo-picker-tools { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 60%; }
+.repo-picker-tools .repo-picker-filter.form-control { flex: 0 1 220px; min-width: 0; max-width: none; }
+.anonymize-page .btn.btn-icon.repo-picker-refresh { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; border: 1px solid #CFC7B9; border-radius: var(--radius-control); background: var(--paper-card); color: var(--ink-muted); box-shadow: none; }
+.anonymize-page .btn.btn-icon.repo-picker-refresh:hover:not(:disabled) { color: var(--color); background: var(--hover-bg-color); }
+/* Busy is aria-busy, not disabled: the button keeps its idle look while the icon turns; extra clicks are ignored. */
+.anonymize-page .btn.btn-icon.repo-picker-refresh.is-busy { cursor: progress; }
+.dark-mode .anonymize-page .btn.btn-icon.repo-picker-refresh { border-color: #48433C; }
+.repo-picker-refresh .ui-icon { width: 16px; height: 16px; }
+@keyframes repo-picker-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) { .repo-picker-refresh.is-busy .ui-icon { animation: repo-picker-turn 1s linear infinite; } }
+@media (max-width: 767px) {
+  .repo-picker-tools .repo-picker-filter.form-control { flex-basis: 150px; }
+  /* Same 36px height as the search field; the touch target extends to 44px. */
+  .anonymize-page .btn.btn-icon.repo-picker-refresh { position: relative; width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
+  .anonymize-page .btn.btn-icon.repo-picker-refresh::after { content: ""; position: absolute; inset: -4px; }
+}
+@media (max-width: 480px) {
+  .repo-picker-tools { flex: 1 1 100%; max-width: 100%; }
+  .repo-picker-tools .repo-picker-filter.form-control { flex: 1 1 auto; }
+}

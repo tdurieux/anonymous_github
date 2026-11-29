@@ -62,7 +62,7 @@
     <button class="btn btn-sm" type="button" @click="selected = {}; allSelected = false">Clear</button>
   </div>
 
-  <div class="paper-table w-100" role="table" aria-label="Users" style="--cols: 28px minmax(280px, 2.4fr) 100px 140px 140px 52px;">
+  <div class="paper-table w-100" role="table" aria-label="Users" :aria-busy="listLoading ? 'true' : 'false'" :class="{ 'is-refreshing': listLoading &amp;&amp; listLoaded }" style="--cols: 28px minmax(280px, 2.4fr) 100px 140px 140px 52px;">
     <div class="paper-table-head admin-users-row" role="row">
       <div role="columnheader" style="width: 28px;">
         <input type="checkbox" aria-label="Select all on page" @click="selectAllOnPage()" :checked="allSelected">
@@ -113,7 +113,9 @@
         </div>
       </div>
     </div>
-    <div class="paper-table-empty" v-if="filteredUsers?.length == 0">
+    <!-- Placeholder rows until the first page arrives, and while a reload has none of the new rows yet -->
+    <template v-for="i in [1, 2, 3, 4]" :key="'skeleton-' + i"><div class="paper-table-row paper-table-skeleton" role="row" aria-hidden="true" v-if="!listLoaded || (listLoading &amp;&amp; filteredUsers?.length == 0)"><div role="cell" style="width: 28px;"></div><div class="cell-anon" role="cell"><div class="anon-text"><span class="skeleton skeleton-line" style="width: 42%"></span><span class="skeleton skeleton-line skeleton-line-sm" style="width: 64%"></span></div></div><div role="cell"><span class="skeleton skeleton-line" style="width: 56%"></span></div><div role="cell"><span class="skeleton skeleton-line" style="width: 56%"></span></div><div role="cell"><span class="skeleton skeleton-line" style="width: 56%"></span></div><div role="cell"></div></div></template>
+    <div class="paper-table-empty" v-if="listLoaded &amp;&amp; !listLoading &amp;&amp; filteredUsers?.length == 0">
       <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-inbox"></use></svg>
       <span>No users match the current filters.</span>
     </div>

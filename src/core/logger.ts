@@ -325,6 +325,7 @@ type ErrorLike = {
   stack?: string;
   status?: number;
   httpStatus?: number;
+  upstreamStatus?: number;
   code?: string | number;
   cause?: unknown;
   request?: { url?: string; method?: string };
@@ -353,6 +354,7 @@ export function serializeError(err: unknown, seen = new WeakSet<object>(), depth
 
   // AnonymousError carries an httpStatus and an inner cause.
   if (typeof e.httpStatus === "number") out.httpStatus = e.httpStatus;
+  if (typeof e.upstreamStatus === "number") out.upstreamStatus = e.upstreamStatus;
   // Octokit's deprecated `code` getter emits a stack on every read. Only
   // inspect data properties so logging never invokes that getter.
   const code = Object.getOwnPropertyDescriptor(e, "code")?.value;

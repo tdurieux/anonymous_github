@@ -58,6 +58,7 @@ export interface IAnonymizedPullRequest {
       inReplyTo?: number;
       path: string;
       line?: number;
+      side?: "LEFT" | "RIGHT";
       body: string;
       author: string;
       creationDate: Date;

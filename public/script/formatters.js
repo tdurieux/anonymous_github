@@ -144,7 +144,9 @@ export const statusMsg = (function () {
 export function parseDiff(str) {
   const files = [];
   if (!str) return files;
-  let file = null, oldNo = 0, newNo = 0;
+  // oldLeft/newLeft: lines still due in the current hunk. Inside a hunk a
+  // removed "-- x" or added "++ x" line is content, not a "---"/"+++" header.
+  let file = null, oldNo = 0, newNo = 0, oldLeft = 0, newLeft = 0;
   const finish = () => {
     if (!file || !(file.lines.length || file.oldPath || file.newPath)) { file = null; return; }
     file.status = file.oldPath === "/dev/null" ? "added" : file.newPath === "/dev/null" ? "deleted"
@@ -159,6 +161,12 @@ export function parseDiff(str) {
   // The diff's final newline is not a context line.
   const lines = str.replace(/\n$/, "").split("\n");
   for (const ln of lines) {
+    if (file && (oldLeft > 0 || newLeft > 0) && /^([-+ ]|$)/.test(ln)) {
+      if (ln.startsWith("+")) { file.lines.push({ kind: "add", oldNo: "", newNo: newNo++, text: ln.slice(1) }); newLeft--; }
+      else if (ln.startsWith("-")) { file.lines.push({ kind: "remove", oldNo: oldNo++, newNo: "", text: ln.slice(1) }); oldLeft--; }
+      else { file.lines.push({ kind: "ctx", oldNo: oldNo++, newNo: newNo++, text: ln.slice(1) }); oldLeft--; newLeft--; }
+      continue;
+    }
     if (ln.startsWith("diff --git")) { finish(); ensureFile(); continue; }
     if (ln.startsWith("--- ")) {
       // New file boundary if the previous file already had lines.
@@ -169,8 +177,11 @@ export function parseDiff(str) {
     if (ln.startsWith("+++ ")) { ensureFile().newPath = ln.replace(/^\+\+\+ (b\/)?/, "").trim(); continue; }
     if (/^(index |similarity index|rename |new file mode|deleted file mode|Binary files)/.test(ln)) continue;
     if (ln.startsWith("@@")) {
-      const m = ln.match(/@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/);
-      if (m) { oldNo = parseInt(m[1], 10); newNo = parseInt(m[2], 10); }
+      const m = ln.match(/@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@/);
+      if (m) {
+        oldNo = parseInt(m[1], 10); newNo = parseInt(m[3], 10);
+        oldLeft = m[2] == null ? 1 : parseInt(m[2], 10); newLeft = m[4] == null ? 1 : parseInt(m[4], 10);
+      }
       ensureFile().lines.push({ kind: "hunk", oldNo: "", newNo: "", text: ln });
       continue;
     }

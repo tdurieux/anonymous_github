@@ -184,8 +184,44 @@ export function explicitErrorStatus(error: unknown): number | undefined {
     .find(status => Number.isInteger(status) && status! >= 400 && status! <= 599);
 }
 
+// Request end states that need no operator action: the visitor asked for
+// something that is gone, expired, unsupported or not theirs. They are logged
+// at info so the admin Errors page (warn and error) keeps to faults. Rate
+// limits, expired owner tokens and upstream failures are left out on purpose.
+export const EXPECTED_CLIENT_ERRORS: ReadonlySet<string> = new Set([
+  "repo_not_found", "repository_not_found", "commit_not_found", "branch_not_found",
+  "file_not_found", "folder_not_supported", "file_not_supported", "file_too_big",
+  "readme_not_available", "submodule_not_available",
+  "repository_expired", "repository_archived", "repository_not_ready", "is_removed",
+  "github_app_access_required", "not_connected", "not_authorized",
+  "page_not_activated", "page_not_supported_on_different_branch", "download_not_enabled",
+  "gist_not_found", "gist_expired", "gist_not_ready",
+  "pull_request_not_found", "pull_request_expired", "pull_request_not_ready",
+  "conf_not_found", "conference_not_found", "repoId_already_used", "invalid_repoId",
+]);
+
+export type ErrorLogOptions = {
+  /** The reply goes to another service that logs the request's end state. */
+  internal?: boolean;
+};
+
+type LogLevel = "debug" | "info" | "warn" | "error";
+
+/** One record per failed request, at a level that matches who has to act. */
+export function errorLogLevel(error: unknown, options: ErrorLogOptions = {}): LogLevel {
+  const status = explicitErrorStatus(error);
+  let level: LogLevel = status !== undefined && status < 500 ? "warn" : "error";
+  if (error instanceof AnonymousError) {
+    // The internal service that answered logged the failure at its own level.
+    if (error.upstreamLogged) level = "info";
+    else if (level === "warn" && EXPECTED_CLIENT_ERRORS.has(error.message)) level = "info";
+  }
+  return level === "info" && options.internal ? "debug" : level;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function printError(error: any, req?: express.Request) {
+function printError(error: any, req?: express.Request, options: ErrorLogOptions = {}) {
+  const level = errorLogLevel(error, options);
   if (error instanceof AnonymousError) {
     if (req?.originalUrl === "/api/repo/undefined/options") return;
     const payload: Record<string, unknown> = serializeError(error);
@@ -194,20 +230,11 @@ function printError(error: any, req?: express.Request) {
     // Errors page surfaces something meaningful (e.g. "repoId_already_used")
     // instead of a generic "anonymous error" wrapper.
     const summary = error.message || error.name || "AnonymousError";
-    // 4xx are expected client errors (not_found, expired, not_connected) —
-    // route them to warn so the admin Errors page can split server faults
-    // (5xx) from client misuse (4xx) cleanly.
-    const status = explicitErrorStatus(error);
-    if (typeof status === "number" && status >= 400 && status < 500) {
-      logger.warn(summary, payload);
-    } else {
-      logger.error(summary, payload);
-    }
+    logger[level](summary, payload);
   } else if (error instanceof HTTPError) {
     const payload: Record<string, unknown> = serializeError(error);
     ensureUrl(payload, req);
-    const status = explicitErrorStatus(error);
-    logger[status && status < 500 ? "warn" : "error"](error.code || error.name || "HTTPError", payload);
+    logger[level](error.code || error.name || "HTTPError", payload);
   } else {
     // Unhandled errors: use the error class name (SyntaxError, TypeError,
     // RangeError, ...) as the summary so the admin page shows
@@ -225,8 +252,7 @@ function printError(error: any, req?: express.Request) {
         ((error as { name?: string }).name ||
           (error as { message?: string }).message)) ||
       "UnhandledError";
-    const status = explicitErrorStatus(error);
-    logger[status && status < 500 ? "warn" : "error"](summary, serialized);
+    logger[level](summary, serialized);
   }
 }
 
@@ -234,10 +260,11 @@ export function handleError(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   error: any,
   res?: express.Response,
-  req?: express.Request
+  req?: express.Request,
+  options?: ErrorLogOptions
 ) {
   if (isResponseCancellation(error, res)) return;
-  printError(error, req);
+  printError(error, req, options);
   let errorCode = error;
   if (error instanceof Error) {
     errorCode = error.message;

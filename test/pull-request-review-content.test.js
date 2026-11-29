@@ -1,6 +1,6 @@
 const { expect } = require("chai");
 require("ts-node/register/transpile-only");
-const { default: PullRequest, reviewThreads } = require("../src/core/PullRequest");
+const { default: PullRequest, reviewThreads, commitMessage } = require("../src/core/PullRequest");
 
 const at = (day) => new Date(`2026-03-${String(day).padStart(2, "0")}T10:00:00Z`);
 
@@ -38,11 +38,26 @@ function makePullRequest(options) {
 const all = { title: true, body: true, comments: true, diff: true, username: true, date: true, origin: false };
 
 describe("PullRequest.content() commits, branches and review threads", function () {
-  it("anonymizes the author and branch names", function () {
+  it("anonymizes the author, and shows branch names only with the origin", function () {
     const out = makePullRequest(all).content();
     expect(out.author).to.equal("XXXX-1");
-    expect(out.baseRef).to.equal("main");
-    expect(out.headRef).to.equal("XXXX-1/fix-XXXX-2");
+    expect(out).to.not.have.property("baseRef");
+    expect(out).to.not.have.property("headRef");
+    const withOrigin = makePullRequest({ ...all, origin: true }).content();
+    expect(withOrigin.baseRef).to.equal("main");
+    expect(withOrigin.headRef).to.equal("XXXX-1/fix-XXXX-2");
+  });
+
+  it("strips people from commit messages even without matching terms", function () {
+    const message = "Merge pull request #3 from asmith/fix-x\n\nFix x <asmith@uni.edu>\n\nSigned-off-by: Ann Smith <ann@uni.edu>\nCo-authored-by: Bo <bo@x.org>\n";
+    expect(commitMessage(message, { origin: false })).to.equal("Merge pull request #3\n\nFix x");
+    expect(commitMessage(message, { origin: true })).to.equal("Merge pull request #3 from fix-x\n\nFix x");
+    expect(commitMessage("Merge branch 'main' of github.com:asmith/repo into dev", { origin: true })).to.equal("Merge branch 'main' into dev");
+    expect(commitMessage("Merge branch 'asmith/x'", { origin: false })).to.equal("Merge branch");
+    expect(commitMessage("Plain message", { origin: false })).to.equal("Plain message");
+    const pr = makePullRequest(all);
+    pr.model.pullRequest.commits = [{ message: "Merge pull request #3 from asmith/fix\n\nSigned-off-by: Ann Smith <ann@uni.edu>", author: "asmith", date: at(3) }];
+    expect(pr.content().commits[0].message).to.equal("Merge pull request #3");
   });
 
   it("hides the author without the username option", function () {

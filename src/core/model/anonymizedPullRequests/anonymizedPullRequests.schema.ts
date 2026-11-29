@@ -77,6 +77,8 @@ const AnonymizedPullRequestSchema = new Schema({
         inReplyTo: Number,
         path: String,
         line: Number,
+        /** LEFT: a removed line (old numbering); RIGHT: an added or context line. */
+        side: String,
         body: String,
         author: String,
         creationDate: Date,
