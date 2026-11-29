@@ -1,6 +1,17 @@
-<div class="container paper-page admin-page overview-page errors-page">
-  <header class="page-head"><div class="paper-crumbs"><a href="/admin/">Admin</a> &nbsp;/&nbsp; <span class="here">Errors</span></div><div class="ov-header page-head-main"><h1 class="paper-page-title">Errors</h1></div></header>
-  <nav class="admin-nav">
+<div class="container paper-page admin-page errs-page" :class="'errs-view-' + errView">
+  <header class="page-head">
+    <nav class="paper-crumbs" aria-label="Breadcrumb">
+      <a href="/admin/">Admin</a> &nbsp;/&nbsp;
+      <span class="here" v-if="errView === 'list'">Errors</span>
+      <template v-else>
+        <a href="/admin/errors">Errors</a> &nbsp;/&nbsp;
+        <span class="here" v-if="errView === 'issue'">{{ selectedIssue?.code || 'Issue' }}</span>
+        <template v-else><a :href="errIssueHref(selectedIssue?.id)">{{ selectedIssue?.code }}</a> &nbsp;/&nbsp; <span class="here">{{ traceKind() === 'job' ? 'job' : 'request' }} {{ currentOccurrence()?.requestId ? currentOccurrence().requestId.slice(0, 4) + '…' + currentOccurrence().requestId.slice(-4) : '#' + (occurrenceIndex + 1) }}</span></template>
+      </template>
+    </nav>
+    <div class="ov-header page-head-main" v-if="errView === 'list'"><h1 class="paper-page-title">Errors</h1></div>
+  </header>
+  <nav class="admin-nav" v-if="errView === 'list'">
     <a href="/admin/"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chart"></use></svg> Overview</a>
     <a href="/admin/repositories"><svg class="ui-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg> Repositories</a>
     <a href="/admin/users"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-users"></use></svg> Users</a>
@@ -11,327 +22,313 @@
     <a href="/admin/errors" class="active" aria-current="page"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-bug"></use></svg> Errors</a>
   </nav>
 
-  <div class="error-source-toolbar">
-  <div class="error-source-switch seg-filter" role="group" aria-label="Log source">
-    <button id="error-source-central" type="button" class="seg-chip" :class="{active:errorSource==='central'}" :aria-pressed="errorSource==='central'" @click="errorSource='central'">Central logs</button>
-    <button id="error-source-history" type="button" class="seg-chip" :class="{active:errorSource==='history'}" :aria-pressed="errorSource==='history'" @click="errorSource='history'">Application history</button>
-  </div>
-  <div class="error-health-strip">
-    <p class="log-state" role="status" aria-live="polite">{{ errorSource === 'history' ? (redisLoading ? 'Loading application history…' : available === null ? 'Checking Redis…' : available ? 'Redis history is reachable.' : 'Redis history is unavailable. Previously loaded rows may be stale.') : logFailure || (logLoading ? 'Loading central logs…' : logSnapshotStale ? 'This snapshot is stale. Refresh before assessing current health.' : logStateText(logData?.state)) }}</p>
-    <button type="button" class="btn btn-sm" :disabled="errorSource === 'central' ? logLoading : redisLoading" @click="errorSource === 'central' ? refreshLogs() : refreshNow()">{{ (errorSource === 'central' ? logLoading : redisLoading) ? 'Refreshing…' : 'Refresh' }}<span class="sr-only">{{ errorSource === 'central' ? ' central logs' : ' history' }}</span></button>
-    <button v-if="errorSource === 'central' &amp;&amp; (logFailure || ['disabled','misconfigured','unreachable','busy'].includes(logData?.state))" type="button" class="btn btn-sm" @click="errorSource = 'history'">Open application history</button>
-  </div>
-  </div>
-  <section v-show="errorSource==='central'" class="log-investigation" aria-labelledby="central-logs-title" :aria-busy="logLoading">
-    <div class="volume-head"><h2 class="sr-only" id="central-logs-title">Central logs</h2><a v-if="logData?.grafanaUrl" :href="safeUrl(logData.grafanaUrl)" target="_blank" rel="noopener noreferrer">Open in Grafana</a></div>
-    <section class="log-inspector" v-if="selectedLog" aria-labelledby="log-detail-title">
-      <button type="button" class="log-back" @click="closeLogDetail()"><span aria-hidden="true">←</span> Back to events</button>
-      <div class="log-inspector-heading"><div><p class="log-inspector-eyebrow">{{ selectedLog.sample.service }} / {{ selectedLog.sample.module }} · Event sample</p><h2 id="log-detail-title" tabindex="-1">{{ selectedLog.sample.errorCode || selectedLog.sample.errorType || selectedLog.sample.event }}</h2></div><span class="log-severity" :class="'log-severity-'+logSeverity(selectedLog.sample)">{{ logSeverity(selectedLog.sample)==='error' ? 'Failure' : logSeverity(selectedLog.sample)==='warn' ? 'Warning' : 'Info' }}<span v-if="selectedLog.sample.status || selectedLog.sample.httpStatus"> · HTTP {{ selectedLog.sample.status || selectedLog.sample.httpStatus }}</span></span></div>
-      <div class="log-facts-strip"><span><strong>{{ selectedLog.count }}</strong> returned occurrences</span><span>First <time :datetime="selectedLog.first">{{ absTimeShort(selectedLog.first) }}</time></span><span>Last <time :datetime="selectedLog.last">{{ absTimeShort(selectedLog.last) }}</time></span></div>
-      <div class="log-detail log-investigation-body" id="log-detail">
-        <div class="log-related-main"><div class="log-correlation-selector" role="group" aria-label="Related events correlation"><span>Follow</span><button type="button" class="log-trace-button" v-for="kind in ['requestId','jobId'].filter(key=>logTraceId(selectedLog,key))" :key="kind" :id="'trace-selector-'+kind" :aria-label="'Follow '+(kind==='requestId' ? 'request ' : 'job ')+selectedLog.sample[kind]" :aria-pressed="traceSelection?.kind===kind" @click="lookupTrace(kind,selectedLog.sample[kind],$event.currentTarget,selectedLog.sample)">{{ kind==='requestId' ? 'Request' : 'Job' }} <span class="log-selector-mark" aria-hidden="true">{{ traceSelection?.kind===kind ? '✓' : '→' }}</span></button><span class="log-meta" v-if="!logTraceId(selectedLog,'requestId') &amp;&amp; !logTraceId(selectedLog,'jobId')">No correlation ID recorded</span><span class="log-correlation-window">{{ logData?.window || logAppliedFilters.window }} window</span></div>
-        <section class="log-timeline" v-if="traceSelection" aria-labelledby="log-timeline-title" :aria-busy="traceLoading">
-  <div class="volume-head"><h3 id="log-timeline-title" tabindex="-1">Related events</h3><button type="button" class="btn btn-sm" @click="closeTrace()">Hide events</button></div>
-  <p role="status" v-if="traceLoading || trace?.state !== 'ready'">{{ traceLoading ? 'Loading related events…' : trace?.state === 'empty' ? 'No related events returned in this window.' : logStateText(trace?.state) }}</p>
-  <p class="log-coverage" v-if="trace &amp;&amp; !traceLoading">{{ trace.events?.length || 0 }} events returned · {{ absTime(trace.start) }} – {{ absTime(trace.end) }} · 200-event cap. All services and releases.</p>
-  <ol class="log-events" v-if="trace?.events?.length"><li v-for="(event,index) in trace.events" :key="index"><time :datetime="event.timestamp" :title="event.timestamp">{{ absTimeShort(event.timestamp) }}</time><div class="log-timeline-event"><div class="log-timeline-event-title"><strong>{{ event.errorCode || event.errorType || event.event }}</strong><span class="log-severity" :class="'log-severity-'+logSeverity(event)">{{ (event.status || event.httpStatus) ? 'HTTP '+(event.status || event.httpStatus) : event.severity || 'Event' }}</span></div><p>{{ event.service }}<span v-if="event.module"> / {{ event.module }}</span><span v-if="event.ms !== undefined"> · {{ event.ms }} ms</span><span v-if="event.attempt !== undefined"> · attempt {{ event.attempt }}</span></p><p class="log-request-route" v-if="event.route"><code>{{ event.method }} {{ event.requestPath || event.route }}</code></p><details class="log-error-stack" v-if="event.errorStack || event.causeStack"><summary>Exception frames<span v-if="event.errorType"> · {{ event.errorType }}</span></summary><pre v-if="event.errorStack">{{ event.errorStack }}</pre><p v-if="event.causeType">Caused by {{ event.causeType }}</p><pre v-if="event.causeStack">{{ event.causeStack }}</pre></details><details class="log-event-fields"><summary>Event fields</summary><pre>{{ JSON.stringify(event,null,2) }}</pre><button type="button" class="btn btn-sm" @click="copyLogValue(JSON.stringify(event,null,2))">Copy JSON</button></details></div></li></ol>
-  <details class="log-timeline-scope"><summary>Query scope</summary><p>Earliest matching events for the selected {{ traceSelection.kind==='jobId' ? 'job' : 'request' }} ID. Service and release filters do not narrow this timeline.</p></details>
-  <a v-if="trace?.grafanaUrl" :href="safeUrl(trace.grafanaUrl)" target="_blank" rel="noopener noreferrer">Open in Grafana</a>
-</section>
-        <div class="log-no-trace" v-if="!traceSelection"><h3>{{ logTraceId(selectedLog,'requestId') || logTraceId(selectedLog,'jobId') ? 'Related events hidden' : 'This sample has no correlation ID' }}</h3><p>{{ logExplanation(selectedLog.sample) }}</p><p class="log-evidence">{{ logEvidence(selectedLog.sample) }}</p><p class="log-coverage">{{ logTraceId(selectedLog,'requestId') || logTraceId(selectedLog,'jobId') ? 'Choose Request or Job above to load related events.' : 'The recorded fields are available in the sample panel. Related events cannot be looked up for this record.' }}</p></div>
-        </div>
-        <aside class="log-sample-panel"><h3>Event sample</h3><p class="log-coverage">One of {{ selectedLog.count }} returned occurrences. IDs can differ across the group.</p><p class="log-request-route" v-if="selectedLog.sample.route"><code>{{ selectedLog.sample.method }} {{ selectedLog.sample.route }}</code></p><section class="log-reproduction" v-if="selectedLog.sample.requestPath"><h3>Reproduce this request</h3><dl><div><dt>Anonymous repository ID</dt><dd><code>{{ selectedLog.sample.repoId }}</code></dd></div><div><dt>Request path · query excluded</dt><dd><code>{{ selectedLog.sample.requestPath }}</code></dd></div></dl><button type="button" class="btn btn-sm" @click="copyLogValue(selectedLog.sample.requestPath)">Copy request path</button></section><details class="log-error-stack" v-if="selectedLog.sample.errorStack || selectedLog.sample.causeStack"><summary>Exception frames · {{ selectedLog.sample.errorType }}</summary><pre v-if="selectedLog.sample.errorStack">{{ selectedLog.sample.errorStack }}</pre><p v-if="selectedLog.sample.causeType">Caused by {{ selectedLog.sample.causeType }}</p><pre v-if="selectedLog.sample.causeStack">{{ selectedLog.sample.causeStack }}</pre></details><dl class="log-sample-facts"><div v-if="selectedLog.sample.repoId"><dt>Repository</dt><dd><a :href="safeUrl('/admin/repositories?search=' + selectedLog.sample.repoId)">{{ selectedLog.sample.repoId }}</a></dd></div><div v-if="selectedLog.sample.pullRequestId"><dt>Pull request</dt><dd><code>{{ selectedLog.sample.pullRequestId }}</code></dd></div><div v-if="selectedLog.sample.gistId"><dt>Gist</dt><dd><code>{{ selectedLog.sample.gistId }}</code></dd></div><div v-if="selectedLog.sample.userId"><dt>User</dt><dd><a :href="safeUrl('/admin/users/' + selectedLog.sample.userId)">{{ selectedLog.sample.userId }}</a></dd></div><div v-if="selectedLog.sample.viewer"><dt>Viewer</dt><dd>{{ selectedLog.sample.viewer }}</dd></div><div><dt>Service</dt><dd>{{ selectedLog.sample.service }}</dd></div><div><dt>Module</dt><dd>{{ selectedLog.sample.module || 'Not recorded' }}</dd></div><div><dt>Event</dt><dd>{{ selectedLog.sample.event }}</dd></div><div v-if="selectedLog.sample.release"><dt>Release</dt><dd>{{ selectedLog.sample.release }}</dd></div></dl>
-        <dl class="log-detail-identifiers"><template v-for="kind in ['requestId','jobId']" :key="kind"><div v-if="logTraceId(selectedLog,kind)"><dt>{{ kind==='requestId' ? 'Request ID' : 'Job ID' }}</dt><dd><details class="log-value-reveal"><summary>{{ compactLogValue(selectedLog.sample[kind]) }}</summary><span>{{ selectedLog.sample[kind] }}</span></details><button type="button" class="log-copy-value" @click="copyLogValue(selectedLog.sample[kind])">Copy full ID</button></dd></div></template></dl>
-        <details class="log-all-fields"><summary>All sample fields <span>{{ Object.keys(selectedLog.sample).length }}</span></summary><p class="log-coverage">Admin API fields only. Failed file requests may include their anonymous repository ID and pathname. Query strings are excluded; exception frames include recognized application code only.</p><dl><div v-for="(value,key) in selectedLog.sample" :key="key" v-show="!['requestId','jobId'].includes(key)"><dt>{{ key }}</dt><dd>{{ value }}</dd></div></dl><details class="log-raw-sample"><summary>Raw sample</summary><pre>{{ JSON.stringify(selectedLog.sample,null,2) }}</pre><button class="btn btn-sm" type="button" @click="copyLogValue(JSON.stringify(selectedLog.sample,null,2))">Copy JSON</button></details></details></aside>
+  <p class="sr-only" role="status" aria-live="polite">{{ issueLoading ? 'Loading errors…' : traceLoading ? 'Loading the request timeline…' : '' }}</p>
+  <p class="errs-copy-status" role="status" aria-live="polite">{{ copyStatus }}</p>
+
+  <!-- ===== 1. Issue list ===== -->
+  <section class="errs-list" v-show="errView === 'list'" aria-labelledby="errs-list-title" :aria-busy="issueLoading ? 'true' : 'false'">
+    <h2 class="sr-only" id="errs-list-title">Issues</h2>
+    <div class="errs-summary" v-if="issueData &amp;&amp; !issueFailure">
+      <div class="errs-stat" :class="{ 'is-alert': issueData.summary.failingNow }"><strong>{{ errNumber(issueData.summary.failingNow) }}</strong><span>{{ issueData.summary.failingNow === 1 ? 'Issue' : 'Issues' }} failing now (last 15 min)</span></div>
+      <div class="errs-stat"><strong>{{ errNumber(issueData.summary.failedRecords) }}</strong><span>Failures · {{ windowLabels[issueData.window] }}</span></div>
+      <div class="errs-stat"><strong v-if="issueData.summary.repositories || issueData.summary.users">{{ errNumber(issueData.summary.repositories) }} <small>{{ issueData.summary.repositories === 1 ? 'repo' : 'repos' }}</small> · {{ errNumber(issueData.summary.users) }} <small>{{ issueData.summary.users === 1 ? 'user' : 'users' }}</small></strong><strong class="errs-not-recorded" v-else>not recorded</strong><span>Affected · {{ windowLabels[issueData.window] }}</span></div>
+      <div class="errs-stat" :class="{ 'is-upstream': issueData.summary.upstreamShare }"><strong>{{ issueData.summary.upstreamShare }}%</strong><span>Caused by GitHub or storage</span></div>
+    </div>
+
+    <form class="errs-toolbar" role="search" aria-label="Filter issues" @submit.prevent="applyFilters()">
+      <div class="search-wrap errs-search">
+        <svg class="ui-icon search-icon" aria-hidden="true"><use href="#ui-icon-search"></use></svg>
+        <input id="errs-search" type="search" class="form-control" v-model="issueSearch" aria-label="Search issues" placeholder="Search code, route… or repo:&lt;id&gt; user:&lt;id&gt;" autocomplete="off" spellcheck="false">
       </div>
-    </section>
-    <div class="log-list-view" v-show="!selectedLog">
-    <details class="log-query"><summary>Window: {{ logAppliedFilters.window }} · {{ logAppliedFilters.service || 'All services' }}<span v-if="logAppliedFilters.release"> · {{ logAppliedFilters.release }}</span><span class="log-query-hint">Time &amp; service</span></summary>    <form class="errors-toolbar log-filters" @submit.prevent="refreshLogs()">
-      <label>Time window
-        <select class="form-control" v-model="logFilters.window" id="log-window">
+      <label class="errs-select"><span class="sr-only">Time window</span>
+        <select class="form-control" id="errs-window" v-model="issueFilters.window">
           <option value="15m">Last 15 minutes</option><option value="1h">Last hour</option><option value="6h">Last 6 hours</option><option value="24h">Last 24 hours</option>
         </select>
       </label>
-      <label>Service
-        <select class="form-control" v-model="logFilters.service" id="log-service">
+      <label class="errs-select"><span class="sr-only">Service</span>
+        <select class="form-control" id="errs-service" v-model="issueFilters.service">
           <option value="">All services</option><option value="api">API</option><option value="streamer">Streamer</option><option value="worker">Worker</option><option value="nginx">Nginx</option><option value="mongodb">MongoDB</option><option value="redis">Redis</option><option value="backup">Backup</option>
         </select>
       </label>
-      <label>Release SHA
-        <input class="form-control" id="log-release" v-model="logFilters.release" maxlength="40" placeholder="All releases" pattern="[a-f0-9]{7,40}|unknown" autocomplete="off">
-      </label>
-      <button class="btn btn-sm" type="submit" :disabled="logLoading">{{ logLoading ? 'Loading…' : 'Refresh logs' }}</button>
     </form>
-    <p class="log-coverage" v-if="logData?.captured !== undefined">{{ logData.captured }} records returned · 1,000-record cap · {{ absTime(logData.start) }} to {{ absTime(logData.end) }}</p>
-    </details>
-    <div class="log-local-filters">
-      <label class="log-search">Search returned groups<input class="form-control" type="search" v-model="logView.search" placeholder="Event, service, code or sample ID"></label>
-      <label>Severity<select class="form-control" v-model="logView.severity"><option value="">All severities</option><option value="error">Failure / HTTP 5xx</option><option value="warn">Warning</option><option value="info">Info</option></select></label>
-      <label>Sort<select class="form-control" v-model="logView.sort"><option value="recent">Most recent</option><option value="count">Most frequent</option></select></label>
-    </div>
-    <p class="log-coverage" role="status" title="Counts and first/last dates apply only to returned records, not all matching events.">{{ filteredLogGroups().length }} of {{ logData?.groups?.length || 0 }} returned groups · {{ logData?.captured ?? 0 }} records · 1,000-record cap.</p>
-    <div class="log-loading" v-if="logLoading">Loading event groups…</div>
-    <div class="log-workspace" v-else>
-      <div class="log-results">
-        <div class="log-table-scroll" v-if="filteredLogGroups().length"><table class="log-table" role="table">
-          <caption class="sr-only">Returned events grouped by service, module, code, severity and status. Select an event for sample details.</caption>
-          <thead><tr><th scope="col">Event</th><th scope="col">Severity</th><th scope="col">Count</th><th scope="col">Last seen</th></tr></thead>
-          <tbody><template v-for="group in filteredLogGroups()" :key="group.fingerprint"><tr :class="{'log-selected':selectedLog?.fingerprint===group.fingerprint}">
-            <td><button class="log-event-button" type="button" :aria-label="'Inspect ' + (group.sample.errorCode || group.sample.errorType || group.sample.event)" @click="selectLog(group, $event.currentTarget)" :aria-expanded="selectedLog?.fingerprint===group.fingerprint" aria-controls="log-detail"><span class="log-event-title"><strong>{{ group.sample.errorCode || group.sample.errorType || group.sample.event }}</strong><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-arrow-right"></use></svg></span><span class="log-meta"><span class="log-service">{{ group.sample.service }}</span><span class="log-module"> / {{ group.sample.module }}</span></span></button></td>
-            <td class="log-level"><span class="log-severity" :class="'log-severity-'+logSeverity(group.sample)">{{ logSeverity(group.sample)==='error' ? 'Failure' : logSeverity(group.sample)==='warn' ? 'Warning' : 'Info' }}</span><span class="log-http" v-if="group.sample.status || group.sample.httpStatus">HTTP {{ group.sample.status || group.sample.httpStatus }}</span></td>
-            <td class="log-count"><span class="sr-only">Count </span>{{ group.count }}</td>
-            <td><time :datetime="group.last" :title="absTime(group.last)">{{ relTime(group.last) }}</time></td>
+    <p class="errs-search-hint" id="errs-search-hint" v-if="searchFilters().invalid || issueData?.filters?.repoId || issueData?.filters?.userId"><template v-if="searchFilters().invalid">“{{ searchFilters().invalid }}” is not a repository ID or a 24-character user ID.</template><template v-else-if="issueData?.filters?.repoId || issueData?.filters?.userId">Showing records for <a v-if="issueData.filters.repoId" :href="errRepoHref(issueData.filters.repoId)">repository {{ issueData.filters.repoId }}</a><template v-if="issueData.filters.repoId &amp;&amp; issueData.filters.userId"> and </template><a v-if="issueData.filters.userId" :href="errUserHref(issueData.filters.userId)">user {{ userName(issueData.filters.userId) || issueData.filters.userId }}</a>.</template></p>
 
-          </tr>
-
-          </template></tbody>
-        </table></div>
-        <div class="admin-empty" v-else-if="logData?.groups?.length">No returned groups match these filters. <button class="btn btn-sm" @click="logView.search='';logView.severity=''">Reset filters</button></div>
-        <div class="admin-empty" v-else>{{ logData?.state==='empty' ? 'No warnings, errors or HTTP 5xx returned in this window.' : 'No central events available. Refresh logs or open Application history.' }}</div>
-      </div>
-
-    </div>
-      <details class="log-health" v-if="logData?.telemetry">
-        <summary>Telemetry details <span>90 seconds before last check</span></summary>
-        <p v-if="logData.telemetry.missing?.length">Missing or stale: {{ logData.telemetry.missing.join(', ') }}. Expected one API, four streamers and three queues.</p>
-        <p v-else>Expected API, streamer and queue heartbeats were present at the last check.</p>
-        <p v-if="logData.telemetry.partial">Telemetry coverage is partial; absence and drop totals may be incomplete.</p>
-        <p>Collector: {{ logData.telemetry.collector.state }} · dropped events since collector start: {{ logData.telemetry.collector.dropped ?? 'unknown' }}. Intentional filtering is excluded.</p>
-        <details>
-          <summary>Application drop counters and last telemetry</summary>
-          <ul><li v-for="(instance, i) in logData.telemetry.instances" :key="i">{{ instance.service }} · {{ instance.instance || 'unknown instance' }} · {{ instance.dropped ?? 'unknown' }} dropped since process start · last seen {{ absTime(instance.last) }}</li></ul>
-        </details>
-      </details>
-  </div>
-  </section>
-  <p class="log-copy-status" role="status" v-if="logCopyStatus">{{ logCopyStatus }}</p>
-  <section v-show="errorSource==='history'" class="history-source" :aria-busy="redisLoading">
-  <h2 class="sr-only">Application history</h2>
-  <p class="history-warning" role="status" v-if="redisCollecting !== true">{{ redisCollecting === false ? 'Collection is off; retained history is not receiving new events.' : 'Collection status is unknown.' }}</p>
-
-  <div class="log-inspector" v-if="historySelected"><button type="button" class="log-back" @click="closeHistory()">← Back to history</button><div class="log-inspector-heading"><div><p class="log-inspector-eyebrow">{{ historySelected.module }} · Application history</p><h2 id="history-inspector-title" tabindex="-1">{{ historySelected.displayMessage }}</h2></div><span class="log-severity" :class="'log-severity-'+historySelected._bucket">{{ historySelected._bucket }}<span v-if="historySelected._status"> · HTTP {{ historySelected._status }}</span></span></div><div class="log-inspector-tabs detail-tabs" role="group" aria-label="History event view"><button type="button" :aria-pressed="historyView==='overview' &amp;&amp; (!detailTab[historySelected._key] || detailTab[historySelected._key]==='summary')" :class="{active:historyView==='overview' &amp;&amp; (!detailTab[historySelected._key] || detailTab[historySelected._key]==='summary')}" @click="historyView='overview';detailTab[historySelected._key]='summary'">Overview</button><button type="button" :aria-pressed="historyView==='timeline'" :class="{active:historyView==='timeline'}" @click="showHistoryTimeline($event.currentTarget)">Timeline</button><button type="button" :aria-pressed="historyView==='overview' &amp;&amp; detailTab[historySelected._key]==='raw'" :class="{active:historyView==='overview' &amp;&amp; detailTab[historySelected._key]==='raw'}" @click="historyView='overview';detailTab[historySelected._key]='raw'">Raw</button><button type="button" v-if="historySelected._stack" :aria-pressed="historyView==='overview' &amp;&amp; detailTab[historySelected._key]==='stack'" :class="{active:historyView==='overview' &amp;&amp; detailTab[historySelected._key]==='stack'}" @click="historyView='overview';detailTab[historySelected._key]='stack'">Stack</button><button type="button" v-if="historySelected.count>1" :aria-pressed="historyView==='overview' &amp;&amp; detailTab[historySelected._key]==='related'" :class="{active:historyView==='overview' &amp;&amp; detailTab[historySelected._key]==='related'}" @click="historyView='overview';detailTab[historySelected._key]='related'">Occurrences ({{ historySelected.count }})</button></div></div>
-  <div v-show="!historySelected">
-  <form class="errors-toolbar" aria-label="Error filters" v-form="viewState">
-    <div class="seg-filter" role="group" aria-label="Filter by severity">
-      <button type="button"  class="seg-chip" :class="{ active: (query?.bucket || '') === '' }" :aria-pressed="(query?.bucket || '') === ''" @click="setBucket('')">All </button>
-      <button type="button"  class="seg-chip" :class="{ active: (query?.bucket || '') === 'error', 'is-empty': !(stats?.severity?.error) }" :aria-pressed="(query?.bucket || '') === 'error'" @click="setBucket('error')"><span class="seg-dot bad" aria-hidden="true"></span>Error </button>
-      <button type="button"  class="seg-chip" :class="{ active: (query?.bucket || '') === 'warn', 'is-empty': !(stats?.severity?.warn) }" :aria-pressed="(query?.bucket || '') === 'warn'" @click="setBucket('warn')"><span class="seg-dot warn" aria-hidden="true"></span>Warning </button>
-      <button type="button"  class="seg-chip" :class="{ active: (query?.bucket || '') === 'info', 'is-empty': !(stats?.severity?.info) }" :aria-pressed="(query?.bucket || '') === 'info'" @click="setBucket('info')"><span class="seg-dot off" aria-hidden="true"></span>Info </button>
-    </div>
-    <div class="search-wrap">
-      <svg class="ui-icon search-icon" aria-hidden="true"><use href="#ui-icon-search"></use></svg>
-      <input type="search" class="form-control" aria-label="Search application history" placeholder="Search history…" title="Search messages, or filter with code:repo_not_found module:route status:&gt;=400" autocomplete="off" v-field="{ state: viewState, set: value =&gt; { query.search = value }, value: query?.search, form: null, options: {} }">
-      <span class="filter-count" v-if="parsedFilterCount">{{ parsedFilterCount }} filter{{ parsedFilterCount > 1 ? 's' : '' }}</span>
-    </div>
-    <details class="history-view-options"><summary>View options</summary><div class="history-view-controls">
-    <div class="select-wrap">
-      <label for="history-sort">Sort</label>
-      <select id="history-sort" class="form-control form-control-sm" v-field="{ state: viewState, set: value =&gt; { query.sort = value }, value: query?.sort, form: null, options: {} }">
-        <option value="recent">Most recent</option>
-        <option value="count">Most frequent</option>
-      </select>
-    </div>
-    <div class="select-wrap">
-      <label for="history-merge" title="Rows are always sectioned by severity. This merges repeated events inside each section.">Merge</label>
-      <select id="history-merge" class="form-control form-control-sm" v-field="{ state: viewState, set: value =&gt; { query.group = value }, value: query?.group, form: null, options: {} }">
-        <option value="">Don't merge</option>
-        <option value="code">Same error</option>
-        <option value="module">Same module</option>
-      </select>
-    </div>
-    <label class="autoref">
-      <input type="checkbox" v-field="{ state: viewState, set: value =&gt; { query.autoRefresh = value }, value: query?.autoRefresh, form: null, options: {} }">
-      <span class="auto-refresh-label">Auto-refresh</span>
-    </label>
-
-    </div></details>
-  </form>
-
-  <p role="status" v-if="redisLoading">Loading application history…</p>
-  <div class="admin-empty" v-if="!redisLoading &amp;&amp; !visible?.length &amp;&amp; available === true">No matching entries in the loaded Redis history.</div>
-  <p v-if="redisRedacted">{{ redisRedacted }} invalid legacy records were omitted. Older valid records may still be available.</p>
-  <div class="errors-pager" v-if="entries?.length || canLoadMore()">
-    <span>{{ query?.group &amp;&amp; visible?.length !== entries?.length ? fmt?.number(visible?.length) + (visible?.length === 1 ? ' group' : ' groups') + ' from ' : '' }}{{ fmt?.number(entries?.length) }} safe entries loaded · {{ fmt?.number(redisNextOffset || entries?.length) }} of {{ fmt?.number(total) }} stored records scanned</span>
-    <button class="btn btn-sm" type="button" v-if="canLoadMore()" @click="loadMore()" :disabled="redisLoading">Load 250 older</button>
-  </div>
-
-  </div>
-  <div class="errors-list" :class="{'history-inspector':historySelected}" v-if="visible?.length || historySelected" v-show="historyView!=='timeline' || !historySelected">
-    <div class="errors-list-head" v-if="!historySelected">
-      <span class="col-when">When</span>
-      <span class="col-sev">Severity</span>
-      <span class="col-mod">Module</span>
-      <span class="col-msg">Message</span>
-      <span class="col-count" title="Total occurrences since first seen">Total</span>
-      <span class="col-status">Status</span>
+    <div class="errs-source" v-if="issueData">
+      <span class="errs-source-dot" :class="'is-' + issueData.source" aria-hidden="true"></span>
+      <span>{{ sourceLine() }}</span><span class="errs-source-note" v-if="sourceNote()"> · {{ sourceNote() }}</span>
+      <button type="button" class="errs-link-button" v-if="issueData.source === 'central'" @click="setSource('history')">Use application history</button>
+      <button type="button" class="errs-link-button" v-else-if="issueFilters.source === 'history'" @click="setSource('auto')">Use central logs</button>
+      <button type="button" class="errs-link-button" :disabled="issueLoading" @click="refreshIssues()">{{ issueLoading ? 'Refreshing…' : 'Refresh' }}</button>
     </div>
 
-    <template v-for="(row, index) in (historySelected ? [historySelected] : visible)" :key="row?._key">
-    <div class="errors-group-head" v-if="!historySelected &amp;&amp; (index === 0 || visible[index - 1]?._bucket !== row?._bucket)"><span class="sev-dot" :class="'sev-' + row?._bucket"></span>{{ row?._bucket === 'error' ? 'Error' : row?._bucket === 'warn' ? 'Warning' : 'Info' }}<span class="errors-group-count">{{ fmt?.number(visible.filter(r =&gt; r?._bucket === row?._bucket).length) }}</span><span class="errors-group-note" v-if="index === 0">By severity · {{ query?.group === 'code' ? 'repeats merged by error · ' : query?.group === 'module' ? 'repeats merged by module · ' : '' }}{{ query?.sort === 'count' ? 'most frequent first' : 'most recent first' }}</span></div>
-    <div class="errors-row" :class="{open: expanded[row?._key]}">
-      <button type="button" class="errors-row-main" v-show="!historySelected" :data-history-key="row?._key" :aria-expanded="!!expanded[row?._key]" :aria-controls="'history-detail-' + index" @click="toggle(row,$event.currentTarget)">
-        <span class="col-when">
-          <span class="when-rel">{{ relTime(row?.ts) }}</span>
-          <span class="when-abs">{{ absTimeShort(row?.ts) }}</span>
-        </span>
-        <span class="col-sev">
-          <span class="sev-dot" :class="&#x27;sev-&#x27; + row?._bucket"></span>
-          <span class="sev-label">{{ row?._bucket === 'error' ? 'Error' : row?._bucket === 'warn' ? 'Warning' : 'Info' }}</span>
-        </span>
-        <span class="col-mod"><span class="pill pill-module">{{ row?.module }}</span></span>
-        <span class="col-msg">
-          <strong class="msg-code">{{ row?.displayMessage }}</strong>
-          <span class="msg-context" v-if="row?.displayContext &amp;&amp; row?.displayContext !== row?.displayMessage">{{ row?.displayContext }}</span>
-          <span class="msg-detail" v-if="row?._detail">{{ row?._detail }}</span>
-          <span class="msg-url" v-if="row?._url" :title="row?._url">{{ row?._url }}</span>
-        </span>
-        <span class="col-count">
-          <span class="count-pill" v-if="row?.count &gt; 1">×{{ row?.count }}</span>
-          <span class="count-pill count-pill-muted" v-if="row?.count === 1">×1</span>
-        </span>
-        <span class="col-status">
-          <span class="status-pill" v-if="row?._status" :class="String(row?._status).match(/^[23]/) ? 'status-neutral' : (&#x27;status-&#x27; + row?._bucket)" :title="String(row?._status).match(/^2/) &amp;&amp; row?._bucket === 'warn' ? 'Client closed the connection' : null">{{ String(row?._status).match(/^2/) &amp;&amp; row?._bucket === 'warn' ? '—' : row?._status }}</span>
-          <span class="status-empty" v-if="!row?._status" title="No HTTP status for this event">—</span>
-        </span>
-      </button>
+    <div class="errs-state errs-state-error" role="alert" v-if="issueFailure">
+      <strong>{{ issueFailure }}</strong>
+      <span v-if="issueData">The list below is from {{ errClock(issueData.end) }} and may be out of date.</span>
+      <button type="button" class="btn btn-sm" @click="refreshIssues()">Retry</button>
+    </div>
 
-      <div class="errors-row-detail" :id="'history-detail-' + index" v-if="expanded[row?._key]">
-        <div class="detail-body">
-          <div class="detail-main">
-            <div v-if="!detailTab[row?._key] || detailTab[row?._key] === 'summary'"><h3>What happened</h3><p class="log-request-route" v-if="row.raw?.[0]?.route"><code>{{ row.raw[0].method }} {{ row.raw[0].route }}</code></p><section class="log-reproduction" v-if="row.raw?.[0]?.requestPath"><h3>Reproduce this request</h3><dl><div><dt>Anonymous repository ID</dt><dd><code>{{ row.raw[0].repoId }}</code></dd></div><div><dt>Request path · query excluded</dt><dd><code>{{ row.raw[0].requestPath }}</code></dd></div></dl><button type="button" class="btn btn-sm" @click="copyLogValue(row.raw[0].requestPath)">Copy request path</button></section><p v-if="row.raw?.[0]?.errorType">{{ row.raw[0].errorType }}<span v-if="row.raw[0].causeType"> · caused by {{ row.raw[0].causeType }}</span></p><p class="log-explanation-lead">{{ logExplanation(row.raw?.[0] || {}) }}</p><p class="log-evidence">{{ logEvidence(row.raw?.[0] || {}) }}</p><details class="history-technical"><summary>Technical fields</summary>            <dl class="history-fields" v-if="!detailTab[row?._key] || detailTab[row?._key] === 'summary'"><div v-for="[key,value] in historyDetailFields(row)" :key="key"><dt>{{ key }}</dt><dd><template v-if="isLogIdentifier(key,value)"><details class="log-value-reveal"><summary>{{ compactLogValue(value) }}</summary><span>{{ value }}</span></details><button type="button" class="log-copy-value" @click="copyLogValue(value)">Copy full {{ key }}</button></template><template v-else>{{ logFieldText(value) }}</template></dd></div></dl></details></div>
-            <pre v-if="detailTab[row?._key] === &#x27;raw&#x27;">{{ row?._rawJson }}</pre>
-            <pre class="stack-pre" v-if="detailTab[row?._key] === &#x27;stack&#x27;">{{ row?._stack }}</pre>
-            <section class="history-occurrences" v-if="detailTab[row?._key] === 'related'" aria-label="Stored occurrences">
-              <h3>Stored occurrences</h3>
-              <p class="log-evidence">{{ row._related.length }} matching records in the loaded Redis snapshot. Most recent first.</p>
-              <ol class="history-occurrence-list">
-                <li v-for="(r, index) in historyOccurrences(row)" :key="index">
-                  <details class="history-occurrence">
-                    <summary><span class="history-occurrence-heading"><time :datetime="r.ts">{{ occurrenceTime(r.ts) }}</time><span class="log-severity" :class="'log-severity-'+r._bucket">{{ r._status ? 'HTTP '+r._status : r._bucket }}</span></span><span class="history-occurrence-context">{{ r.raw?.[0]?.service || 'Application' }} · {{ r.module || 'Unknown module' }}<span v-if="r.raw?.[0]?.route"> · {{ r.raw[0].method }} <code>{{ r.raw[0].requestPath || r.raw[0].route }}</code></span><span v-else> · Route not captured</span></span></summary>
-                    <p v-if="r.raw?.[0]?.errorType">{{ r.raw[0].errorType }}</p>
-                    <pre v-if="r._stack">{{ r._stack }}</pre>
-                    <p class="log-evidence" v-else>Exception frames were not captured.</p>
-                    <p class="log-evidence" v-if="!r.raw?.[0]?.route">Request route was not captured.</p>
-                    <details class="history-occurrence-record"><summary>Stored record</summary><pre>{{ r._rawJson }}</pre></details>
-                  </details>
-                </li>
-              </ol>
-            </section>
-            <div class="detail-actions">
-              <button class="btn btn-sm" type="button" v-if="logTraceId(row, 'requestId')" @click="lookupTrace('requestId', logTraceId(row, 'requestId'), $event.currentTarget, row)">Request timeline →</button>
-              <button class="btn btn-sm" type="button" v-if="logTraceId(row, 'jobId')" @click="lookupTrace('jobId', logTraceId(row, 'jobId'), $event.currentTarget, row)">Job timeline →</button>
-              <button class="btn btn-sm" type="button" v-if="row?._url" title="Copy a curl that reproduces the request" @click="copyCurl(row)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-code"></use></svg> Copy curl</button>
-              <button class="btn btn-sm" type="button" @click="copyJson(row)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-clipboard"></use></svg> Copy JSON</button>
-              <span class="copy-hint" v-if="copyHint">{{ copyHint }}</span>
-            </div>
+    <div class="errs-table" role="table" aria-label="Issues" aria-describedby="errs-table-note" v-if="issueLoading &amp;&amp; !issueData">
+      <div class="errs-head" role="row"><span role="columnheader">Issue</span><span role="columnheader">Impact</span><span role="columnheader">Trend</span><span role="columnheader">Last seen</span></div>
+      <div class="errs-row errs-row-skeleton" role="row" aria-hidden="true" v-for="i in [1, 2, 3]" :key="i"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div>
+    </div>
+    <div class="errs-table" role="table" aria-label="Issues" v-else-if="visibleIssues().length" :class="{ 'is-refreshing': issueLoading }">
+      <div class="errs-head" role="row"><span role="columnheader">Issue</span><span role="columnheader">Impact</span><span role="columnheader">Trend · {{ windowLabels[issueData.window] }}</span><span role="columnheader">Last seen</span></div>
+      <div class="errs-row" role="row" v-for="issue in visibleIssues()" :key="issue.id" :class="{ 'is-now': issue.failingNow }">
+        <div class="errs-cell-issue" role="cell">
+          <a class="errs-title" :href="errIssueHref(issue.id)" :data-issue-link="issue.id">{{ issue.title }}</a>
+          <div class="errs-meta">
+            <span class="errs-status" :class="errStatusClass(issue.status)" v-if="issue.status">{{ issue.status }}</span>
+            <code class="errs-code">{{ issue.code }}</code>
+            <span class="errs-where">{{ issue.service || 'unknown service' }}<template v-if="issue.route"> · {{ issue.method }} {{ issue.route }}</template><template v-else-if="issue.queue"> · job {{ issue.queue }}</template></span>
+            <span class="errs-new" v-if="issue.newInRelease">New in release {{ issue.newInRelease.slice(0, 7) }}</span>
           </div>
-          <aside class="detail-aside">
-            <div class="aside-block">
-              <div class="aside-label">First seen</div>
-              <div class="aside-value" :title="(absTime(row?._firstSeen))">{{ relTime(row?._firstSeen) }}</div>
-            </div>
-            <div class="aside-block">
-              <div class="aside-label">Last seen</div>
-              <div class="aside-value" :title="(absTime(row?.ts))">{{ relTime(row?.ts) }}</div>
-            </div>
-            <div class="aside-block">
-              <div class="aside-label">Occurrences</div>
-              <div class="aside-value">{{ row?.count }}<span class="aside-sub" v-if="row?._lastHourCount"> · {{ row?._lastHourCount }} this hour</span></div>
-            </div>
-            <div class="aside-block" v-if="row?._repoId">
-              <div class="aside-label">Repository</div>
-              <a class="aside-value" :href="safeUrl(&quot;/admin/repositories?search=&quot; + (row?._repoId))">{{ isLogIdentifier('repoId',row?._repoId) ? compactLogValue(row?._repoId) : row?._repoId }}</a><details class="log-value-reveal" v-if="isLogIdentifier('repoId',row?._repoId)"><summary>Full repository ID</summary>{{ row?._repoId }}</details><button type="button" class="log-copy-value" @click="copyLogValue(row?._repoId)">Copy full repository ID</button>
-            </div>
-            <div class="aside-block" v-if="row?._userId">
-              <div class="aside-label">User<span class="aside-sub" v-if="row?._viewer"> · {{ row?._viewer }}</span></div>
-              <a class="aside-value mono" :href="safeUrl(&quot;/admin/users/&quot; + (row?._userId))">{{ row?._userId }}</a>
-            </div>
-            <div class="aside-block" v-else-if="row?._viewer">
-              <div class="aside-label">Viewer</div>
-              <div class="aside-value">{{ row?._viewer }}</div>
-            </div>
-            <div class="aside-block" v-if="row?._url">
-              <div class="aside-label">URL</div>
-              <div class="aside-value mono">{{ row?._url }}</div>
-            </div>
-          </aside>
+          <p class="errs-cause-line"><span class="errs-cause-chip" :class="'cause-' + issue.cause.source">Cause: {{ issue.cause.label }}</span> <span>{{ issue.cause.summary }}</span></p>
+        </div>
+        <div class="errs-cell-impact" role="cell">
+          <span><strong>{{ errNumber(issue.count) }}</strong> {{ issue.requests ? (issue.count === 1 ? 'failure' : 'failures') : issue.jobs ? (issue.count === 1 ? 'job failure' : 'job failures') : (issue.count === 1 ? 'record' : 'records') }}</span>
+          <span v-if="issue.repoCount || issue.userCount"><strong>{{ errNumber(issue.repoCount) }}</strong> {{ issue.repoCount === 1 ? 'repository' : 'repositories' }} · <strong>{{ errNumber(issue.userCount) }}</strong> {{ issue.userCount === 1 ? 'user' : 'users' }}</span>
+          <span class="errs-not-recorded" v-else>repositories, users not recorded</span>
+        </div>
+        <div class="errs-cell-trend" role="cell">
+          <span class="errs-spark" :aria-label="'Failures over the ' + windowLabels[issueData.window] + ', peak ' + errTrendMax(issue.trend) + ' per bucket'" role="img"><span v-for="(n, i) in issue.trend" :key="i" :style="{ height: (n ? Math.max(2, Math.round(n / errTrendMax(issue.trend) * 24)) : 1) + 'px' }" :class="{ 'is-zero': !n }"></span></span>
+        </div>
+        <div class="errs-cell-last" role="cell">
+          <span class="errs-now" v-if="issue.failingNow">Now</span><time v-else :datetime="issue.last" :title="errDayTime(issue.last)">{{ errRelTime(issue.last) }}</time>
+          <span class="errs-since">since {{ errClock(issue.first) }}</span>
         </div>
       </div>
     </div>
-    </template>
-  </div>
+    <div class="errs-state" v-else-if="issueData &amp;&amp; issueData.issues.length">
+      <strong>No issue matches “{{ issueSearch }}”.</strong>
+      <button type="button" class="btn btn-sm" @click="issueSearch = ''">Clear search</button>
+    </div>
+    <div class="errs-state errs-state-empty" v-else-if="issueData &amp;&amp; !issueFailure">
+      <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-check-circle"></use></svg>
+      <strong>No errors in the {{ windowLabels[issueData.window] }}.</strong>
+      <span>{{ issueData.source === 'central' ? 'Central logs' : 'The application history' }} recorded no failures<template v-if="issueData.filters.repoId || issueData.filters.userId"> for this filter</template>.<template v-if="issueData.expected.count"> Expected responses are listed below.</template></span>
+    </div>
 
-  <details class="history-management" v-show="!historySelected"><summary>History settings, export and diagnostics</summary>
-  <div class="volume-head"><div class="errors-actions"><button class="btn btn-sm" type="button" @click="exportCsv()">Export Redis CSV</button><button class="btn btn-sm btn-outline-danger" type="button" @click="clearAll()">Clear Redis history</button></div></div>
-  <p role="status">{{ redisCollecting === false ? 'Collection is OFF (LOG_REDIS_MIRROR=off); retained history is not receiving new events.' : redisCollecting === true ? 'The application is configured to mirror warnings and errors.' : 'Collection status is unknown.' }}</p>
-  <p class="log-coverage">Redis mirror: hourly counters cover 24 hours; stored rows are a rotating snapshot and may cover a shorter or longer period. Counts are not combined with central logs.</p>
-  <p v-if="redisStatsState !== 'ready' || available !== true">Redis counters are {{ redisStatsState === 'loading' ? 'loading' : 'unavailable' }}.</p>
+    <p class="errs-noise" id="errs-table-note" v-if="issueData">
+      <template v-if="issueData.excluded.slow || issueData.excluded.interrupted"><strong>{{ errNumber(issueData.excluded.slow + issueData.excluded.interrupted) }}</strong> slow or interrupted requests are not errors and are left out. <a href="/admin/#performance">Open Performance</a></template>
+      <template v-else>Slow and interrupted requests are left out; they are on the <a href="/admin/#performance">Performance</a> page.</template>
+    </p>
 
-  <details class="history-summary"><summary>24-hour counters and volume</summary>  <section class="kpi-grid" v-if="redisStatsState === 'ready' && available === true">
-    <div class="kpi-card">
-      <div class="kpi-label">Occurrences · 24h</div>
-      <div class="kpi-value">{{ fmt?.number(stats?.last24h ?? 0) }}</div>
-      <div class="kpi-sub" :class="{up: stats?.delta &gt; 0, down: stats?.delta &lt; 0}">
-        <span v-if="stats?.prev24h &gt;= 20">{{ (stats?.last24h ?? 0) - (stats?.prev24h ?? 0) &gt;= 0 ? '+' : '' }}{{ Math.round(((stats?.last24h ?? 0) - (stats?.prev24h ?? 0)) / stats.prev24h * 100) }}% vs yesterday</span><span v-else-if="stats?.prev24h !== undefined">{{ fmt?.number(stats?.prev24h ?? 0) }} in prior 24h</span>
-        <span v-if="!stats?.prev24h">no prior baseline</span>
+    <details class="errs-expected" v-if="issueData?.expected?.count">
+      <summary><span>Expected responses</span> <span class="errs-count">{{ errNumber(issueData.expected.count) }}</span> <span class="errs-summary-note">not found, not authorized, expired and other 4xx answers visitors get. No action needed.</span></summary>
+      <ul>
+        <li v-for="entry in issueData.expected.groups" :key="entry.code + entry.status"><code>{{ entry.code }}</code><span class="errs-status is-neutral" v-if="entry.status">{{ entry.status }}</span><span class="errs-expected-count">{{ errNumber(entry.count) }}</span><time :datetime="entry.last">{{ errRelTime(entry.last) }}</time></li>
+      </ul>
+    </details>
+
+    <details class="errs-settings" @toggle="toggleSettings($event)">
+      <summary>Settings and diagnostics</summary>
+      <div class="errs-settings-body">
+        <section aria-labelledby="errs-settings-source">
+          <h3 id="errs-settings-source">Source</h3>
+          <div class="seg-filter" role="group" aria-label="Error source">
+            <button type="button" class="seg-chip" :class="{ active: issueFilters.source === 'auto' }" :aria-pressed="issueFilters.source === 'auto'" @click="setSource('auto')">Central logs, history as fallback</button>
+            <button type="button" class="seg-chip" :class="{ active: issueFilters.source === 'history' }" :aria-pressed="issueFilters.source === 'history'" @click="setSource('history')">Application history only</button>
+          </div>
+          <p class="errs-muted">Central logs keep every service for weeks; the application history is a Redis copy of the last 5,000 warnings and errors. Counts are never combined.</p>
+          <p class="errs-muted" v-if="issueData">{{ errNumber(issueData.captured) }} records read for this list. <a v-if="issueData.grafanaUrl" :href="safeUrl(issueData.grafanaUrl)" target="_blank" rel="noopener noreferrer">Open in Grafana</a></p>
+        </section>
+        <section aria-labelledby="errs-settings-history">
+          <h3 id="errs-settings-history">Application history</h3>
+          <p class="errs-muted" role="status">{{ redisCollecting === false ? 'Collection is off (LOG_REDIS_MIRROR=off): the history receives no new records.' : redisCollecting === true ? 'The application copies warnings and errors to Redis.' : 'Collection status is unknown.' }}</p>
+          <div class="errs-actions"><button type="button" class="btn btn-sm" @click="exportHistory()">Export Redis CSV</button><button type="button" class="btn btn-sm btn-outline-danger" @click="clearHistory()">Clear Redis history</button></div>
+        </section>
+        <section aria-labelledby="errs-settings-counters">
+          <h3 id="errs-settings-counters">24-hour counters</h3>
+          <p class="errs-muted" role="status" v-if="statsState !== 'ready'">{{ statsState === 'loading' ? 'Loading counters…' : 'Redis counters are unavailable.' }}</p>
+          <template v-else>
+            <dl class="errs-counters"><div><dt>Records · 24 h</dt><dd>{{ errNumber(stats.last24h) }}</dd></div><div><dt>Error</dt><dd>{{ errNumber(stats.severity?.error) }}</dd></div><div><dt>Warning</dt><dd>{{ errNumber(stats.severity?.warn) }}</dd></div><div><dt>Info</dt><dd>{{ errNumber(stats.severity?.info) }}</dd></div><div><dt>Dropped</dt><dd>{{ errNumber(stats.dropped) }}</dd></div></dl>
+            <div class="errs-counter-bars" role="img" :aria-label="'Records per hour over 24 hours: ' + errNumber(stats.last24h) + ' in total'"><span v-for="(bucket, i) in stats.buckets" :key="i" :title="errClock(bucket.hour) + ' · ' + bucket.error + ' error · ' + bucket.warn + ' warning · ' + bucket.info + ' info'"><i class="seg-error" :style="{ height: statBarHeight(bucket, 'error') + 'px' }"></i><i class="seg-warn" :style="{ height: statBarHeight(bucket, 'warn') + 'px' }"></i><i class="seg-info" :style="{ height: statBarHeight(bucket, 'info') + 'px' }"></i></span></div>
+          </template>
+        </section>
+        <section aria-labelledby="errs-settings-telemetry">
+          <h3 id="errs-settings-telemetry">Telemetry</h3>
+          <p class="errs-muted" role="status" v-if="telemetryState !== 'ready'">{{ telemetryState === 'loading' ? 'Checking central logs…' : 'Central log status is unavailable.' }}</p>
+          <template v-else>
+            <p class="errs-muted">{{ telemetryText(telemetry.state) }}</p>
+            <template v-if="telemetry.telemetry">
+              <p class="errs-muted" v-if="telemetry.telemetry.missing?.length">Missing or stale: {{ telemetry.telemetry.missing.join(', ') }}. Expected one API, four streamers and three queues.</p>
+              <p class="errs-muted" v-else>API, streamer and queue heartbeats were present at the last check.</p>
+              <p class="errs-muted">Collector: {{ telemetry.telemetry.collector?.state }} · dropped events since collector start: {{ telemetry.telemetry.collector?.dropped ?? 'unknown' }}.</p>
+              <ul class="errs-instances"><li v-for="(instance, i) in telemetry.telemetry.instances" :key="i">{{ instance.service }} · {{ instance.instance || 'unknown instance' }} · {{ instance.dropped ?? 'unknown' }} dropped · last seen {{ errClock(instance.last, true) }}</li></ul>
+            </template>
+          </template>
+        </section>
       </div>
+    </details>
+  </section>
+
+  <!-- ===== Issue not in this window ===== -->
+  <section class="errs-detail" v-if="errView !== 'list' &amp;&amp; !selectedIssue" aria-labelledby="errs-detail-title">
+    <h1 class="paper-page-title errs-detail-title" id="errs-detail-title" tabindex="-1">{{ issueLoading ? 'Loading issue…' : 'Issue not found' }}</h1>
+    <div class="errs-state" v-if="!issueLoading"><strong>This issue has no records in the {{ windowLabels[issueFilters.window] }}.</strong><span>It may be older, or recorded by another source.</span><a class="btn btn-sm" href="/admin/errors">All errors</a></div>
+  </section>
+
+  <!-- ===== 2. Issue page ===== -->
+  <section class="errs-detail" v-if="errView === 'issue' &amp;&amp; selectedIssue" aria-labelledby="errs-detail-title">
+    <div class="errs-detail-head">
+      <h1 class="paper-page-title errs-detail-title" id="errs-detail-title" tabindex="-1">{{ selectedIssue.title }}</h1>
+      <a class="btn btn-sm" href="/admin/errors"><span aria-hidden="true">←</span> All errors</a>
     </div>
-    <div class="kpi-card kpi-error">
-      <div class="kpi-label">Error</div>
-      <div class="kpi-value">{{ fmt?.number(stats?.severity?.error ?? 0) }}</div>
-      <div class="kpi-sub">5xx · {{ stats?.unique?.error }} unique</div>
+    <div class="errs-chips">
+      <span class="errs-chip errs-status" :class="errStatusClass(selectedIssue.status)" v-if="selectedIssue.status">HTTP {{ selectedIssue.status }}{{ selectedIssue.route ? ' to the visitor' : '' }}</span>
+      <code class="errs-chip">{{ selectedIssue.code }}</code>
+      <span class="errs-chip">{{ selectedIssue.service || 'unknown service' }}<template v-if="selectedIssue.route"> · <code>{{ selectedIssue.method }} {{ selectedIssue.route }}</code></template><template v-else-if="selectedIssue.queue"> · job {{ selectedIssue.queue }}</template></span>
+      <span class="errs-chip">First seen {{ errDayTime(selectedIssue.first) }}<template v-if="selectedIssue.firstRelease"> · release <code>{{ selectedIssue.firstRelease.slice(0, 7) }}</code></template></span>
+      <span class="errs-chip errs-placeholder" v-if="!selectedIssue.firstRelease">release not recorded</span>
+      <span class="errs-chip errs-new" v-if="selectedIssue.newInRelease">New in release {{ selectedIssue.newInRelease.slice(0, 7) }}</span>
     </div>
-    <div class="kpi-card kpi-warn">
-      <div class="kpi-label">Warning</div>
-      <div class="kpi-value">{{ fmt?.number(stats?.severity?.warn ?? 0) }}</div>
-      <div class="kpi-sub">4xx, aborted · {{ stats?.unique?.warn }} unique</div>
-    </div>
-    <div class="kpi-card kpi-info">
-      <div class="kpi-label">Info</div>
-      <div class="kpi-value">{{ fmt?.number(stats?.severity?.info ?? 0) }}</div>
-      <div class="kpi-sub">Auth, 404 · {{ stats?.unique?.info }} unique</div>
-    </div>
-    <div class="kpi-card" :class="{&#x27;kpi-error&#x27;: stats?.dropped &gt; 0}">
-      <div class="kpi-label">Entries stored</div>
-      <div class="kpi-value">{{ fmt?.number(total) }}</div>
-      <div class="kpi-sub">
-        rotating history · cap {{ fmt?.number(cap) }}
-        <span class="dropped-warn" v-if="stats?.dropped &gt; 0"> · {{ stats?.dropped }} dropped</span>
+
+    <div class="errs-detail-grid">
+      <div class="errs-detail-main">
+        <section class="errs-cause" :class="'cause-' + selectedIssue.cause.source" aria-labelledby="errs-cause-title">
+          <h2 class="sr-only" id="errs-cause-title">Likely cause</h2>
+          <p class="errs-cause-head"><span class="errs-cause-chip" :class="'cause-' + selectedIssue.cause.source">Likely cause: {{ selectedIssue.cause.label }}</span> <span class="errs-muted">from {{ errPlural(selectedIssue.count, 'record') }}</span></p>
+          <p class="errs-cause-summary"><strong>{{ selectedIssue.cause.summary }}</strong> <span v-if="selectedIssue.cause.detail">{{ selectedIssue.cause.detail }}</span></p>
+          <ul class="errs-evidence" v-if="selectedIssue.cause.evidence.length"><li v-for="(line, i) in selectedIssue.cause.evidence" :key="i">{{ line }}</li></ul>
+          <div class="errs-actions">
+            <a class="btn btn-sm" v-if="selectedIssue.repos.length === 1" :href="errRepoHref(selectedIssue.repos[0].id)">Open repository</a>
+            <a class="btn btn-sm" v-if="selectedIssue.users.length === 1" :href="errUserHref(selectedIssue.users[0].id)">Open user</a>
+            <a class="btn btn-sm" href="/admin/#performance">Open Performance</a>
+            <button type="button" class="btn btn-sm" v-if="curlFor(selectedIssue.occurrences[0])" @click="copyValue(curlFor(selectedIssue.occurrences[0]), 'curl command')">Copy curl</button>
+            <a class="btn btn-sm" v-if="issueData.grafanaUrl" :href="safeUrl(issueData.grafanaUrl)" target="_blank" rel="noopener noreferrer">Open in Grafana</a>
+          </div>
+        </section>
+
+        <section class="errs-card" aria-labelledby="errs-repos-title">
+          <div class="errs-card-head"><h2 id="errs-repos-title">Affected repositories</h2><span class="errs-muted" v-if="selectedIssue.repoCount">{{ errNumber(selectedIssue.repoCount) }}</span></div>
+          <div class="errs-repos" role="table" aria-labelledby="errs-repos-title" v-if="selectedIssue.repos.length">
+            <div class="errs-repos-head" role="row"><span role="columnheader">Repository</span><span role="columnheader">Owner</span><span role="columnheader">Failures</span><span role="columnheader">Last</span></div>
+            <div class="errs-repos-row" role="row" v-for="repo in selectedIssue.repos.slice(0, 10)" :key="repo.id">
+              <span role="cell" class="errs-repo-cell"><a class="errs-mono" :href="errRepoHref(repo.id)">{{ repo.id }}</a><span class="errs-muted" v-if="ownerOf(repo.id)?.source">{{ ownerOf(repo.id).source }}</span></span>
+              <span role="cell"><a v-if="ownerOf(repo.id)?.ownerId" :href="errUserHref(ownerOf(repo.id).ownerId)">{{ ownerOf(repo.id).owner ? '@' + ownerOf(repo.id).owner : ownerOf(repo.id).ownerId }}</a><span class="errs-placeholder" v-else>not resolved</span></span>
+              <span role="cell" class="errs-num">{{ errNumber(repo.count) }}</span>
+              <span role="cell"><time :datetime="repo.last" :title="errDayTime(repo.last)">{{ errRelTime(repo.last) }}</time></span>
+            </div>
+            <p class="errs-muted errs-more" v-if="selectedIssue.repoCount > 10">+ {{ errNumber(selectedIssue.repoCount - 10) }} more repositories</p>
+          </div>
+          <p class="errs-placeholder-box" v-else><strong>Not recorded.</strong> These records carry no repository ID<template v-if="selectedIssue.route &amp;&amp; /:owner/.test(selectedIssue.route)">: the route names the GitHub owner, so the ID is not kept</template>.</p>
+          <div class="errs-who">
+            <h3>Who hit it</h3>
+            <p class="errs-placeholder" v-if="selectedIssue.viewers.notRecorded === selectedIssue.count">not recorded on these records</p>
+            <p v-else><strong>{{ errNumber(selectedIssue.viewers.signedIn) }}</strong> by signed-in users · <strong>{{ errNumber(selectedIssue.viewers.visitors) }}</strong> by visitors without a session<template v-if="selectedIssue.viewers.notRecorded"> · <span class="errs-placeholder">{{ errNumber(selectedIssue.viewers.notRecorded) }} not recorded</span></template></p>
+            <p v-if="selectedIssue.users.length" class="errs-user-list">Users: <template v-for="(user, i) in selectedIssue.users.slice(0, 8)" :key="user.id"><template v-if="i">, </template><a :href="errUserHref(user.id)">{{ userName(user.id) ? '@' + userName(user.id) : user.id }}</a> <span class="errs-muted">({{ user.count }})</span></template><template v-if="selectedIssue.userCount > 8"> and {{ selectedIssue.userCount - 8 }} more</template></p>
+          </div>
+        </section>
       </div>
+
+      <aside class="errs-detail-side">
+        <section class="errs-card" aria-labelledby="errs-hist-title">
+          <h2 id="errs-hist-title">Failures · {{ windowLabels[issueData.window] }}</h2>
+          <div class="errs-histogram" role="img" :aria-label="errPlural(selectedIssue.count, 'failure') + ' over the ' + windowLabels[issueData.window] + ', peak ' + errTrendMax(selectedIssue.trend) + ' per bucket'"><span v-for="(n, i) in selectedIssue.trend" :key="i" :style="{ height: (n ? Math.max(3, Math.round(n / errTrendMax(selectedIssue.trend) * 56)) : 2) + 'px' }" :class="{ 'is-zero': !n }" :title="n + ' failures'"></span></div>
+          <div class="errs-hist-axis" aria-hidden="true"><span>{{ errClock(issueData.start) }}</span><span>now</span></div>
+        </section>
+        <section class="errs-card" aria-labelledby="errs-occ-title">
+          <div class="errs-card-head"><h2 id="errs-occ-title">Occurrences</h2><span class="errs-muted">{{ selectedIssue.occurrences.length &lt; selectedIssue.count ? 'latest ' + selectedIssue.occurrences.length + ' of ' : '' }}{{ errNumber(selectedIssue.count) }}</span></div>
+          <ol class="errs-occurrences">
+            <li v-for="(o, index) in selectedIssue.occurrences" :key="index">
+              <a :href="occurrenceHref(index)" :data-occurrence="index">
+                <time :datetime="o.timestamp">{{ errClock(o.timestamp, true) }}</time>
+                <span class="errs-occ-main"><span class="errs-mono" v-if="o.repoId">{{ o.repoId }}</span><span class="errs-placeholder" v-else>no repository</span><span class="errs-occ-sub">{{ o.viewer ? (o.viewer === 'visitor' || o.viewer === 'anonymous' ? 'visitor' : (userName(o.userId) ? '@' + userName(o.userId) : o.viewer)) : 'viewer not recorded' }}<template v-if="o.ms !== undefined"> · {{ errNumber(o.ms) }} ms</template></span></span>
+                <span class="errs-status" :class="errStatusClass(o.status || o.httpStatus)" v-if="o.status || o.httpStatus">{{ o.status || o.httpStatus }}</span>
+              </a>
+            </li>
+          </ol>
+        </section>
+      </aside>
     </div>
   </section>
 
-  <section class="volume-chart" v-if="redisStatsState === 'ready' && available === true">
-    <div class="volume-head">
-      <span class="volume-title">Volume · 24h · 1h buckets</span>
-      <span class="volume-legend">
-        <span v-if="stats?.severity?.error"><span class="dot dot-error"></span>Error</span>
-        <span v-if="stats?.severity?.warn"><span class="dot dot-warn"></span>Warning</span>
-        <span v-if="stats?.severity?.info"><span class="dot dot-info"></span>Info</span>
-      </span>
-    </div>
-    <div class="volume-bars">
-      <div class="volume-bar" v-for="(b, index) in stats?.buckets" :key="index" :title="(bucketTitle(b))">
-        <span class="seg seg-error" :style="{height: barPx(b, &#x27;error&#x27;) + &#x27;px&#x27;}"></span>
-        <span class="seg seg-warn" :style="{height: barPx(b, &#x27;warn&#x27;) + &#x27;px&#x27;}"></span>
-        <span class="seg seg-info" :style="{height: barPx(b, &#x27;info&#x27;) + &#x27;px&#x27;}"></span>
+  <!-- ===== 3. Request view ===== -->
+  <section class="errs-detail errs-request" v-if="errView === 'request' &amp;&amp; selectedIssue &amp;&amp; currentOccurrence()" aria-labelledby="errs-detail-title">
+    <div class="errs-detail-head">
+      <h1 class="errs-request-title" id="errs-detail-title" tabindex="-1">{{ requestTitle() }}</h1>
+      <div class="errs-actions errs-pager">
+        <a class="btn btn-sm" :href="errIssueHref(selectedIssue.id)"><span aria-hidden="true">←</span> Issue</a>
+        <a class="btn btn-sm" v-if="occurrenceIndex &gt; 0" :href="occurrenceHref(occurrenceIndex - 1)" aria-label="Newer occurrence">Newer</a>
+        <a class="btn btn-sm" v-if="occurrenceIndex &lt; selectedIssue.occurrences.length - 1" :href="occurrenceHref(occurrenceIndex + 1)" aria-label="Older occurrence">Older</a>
+        <button type="button" class="btn btn-sm" v-if="curlFor(currentOccurrence())" @click="copyValue(curlFor(currentOccurrence()), 'curl command')">Copy curl</button>
       </div>
     </div>
-    <div class="volume-axis" aria-hidden="true"><span>24h ago</span><span>12h ago</span><span>now</span></div>
+    <div class="errs-chips">
+      <span class="errs-chip errs-status" :class="errStatusClass(currentOccurrence().status || currentOccurrence().httpStatus)" v-if="currentOccurrence().status || currentOccurrence().httpStatus">{{ currentOccurrence().status || currentOccurrence().httpStatus }}<template v-if="requestMs() !== null"> in {{ errNumber(requestMs()) }} ms</template></span>
+      <span class="errs-chip"><time :datetime="currentOccurrence().timestamp">{{ errDayTime(currentOccurrence().timestamp) }}</time></span>
+      <span class="errs-chip" v-if="currentOccurrence().repoId">Repository <a class="errs-mono" :href="errRepoHref(currentOccurrence().repoId)">{{ currentOccurrence().repoId }}</a></span><span class="errs-chip errs-placeholder" v-else>repository not recorded</span>
+      <span class="errs-chip" v-if="ownerOf(currentOccurrence().repoId)?.ownerId">Owner <a :href="errUserHref(ownerOf(currentOccurrence().repoId).ownerId)">{{ ownerOf(currentOccurrence().repoId).owner ? '@' + ownerOf(currentOccurrence().repoId).owner : ownerOf(currentOccurrence().repoId).ownerId }}</a></span>
+      <span class="errs-chip" v-if="currentOccurrence().viewer">{{ viewerLabel(currentOccurrence().viewer) }}<template v-if="currentOccurrence().userId"> · <a :href="errUserHref(currentOccurrence().userId)">{{ userName(currentOccurrence().userId) ? '@' + userName(currentOccurrence().userId) : 'user' }}</a></template></span><span class="errs-chip errs-placeholder" v-else>viewer not recorded</span>
+      <span class="errs-muted errs-position">{{ occurrenceIndex + 1 }} of {{ selectedIssue.occurrences.length }}</span>
+    </div>
+
+    <div class="errs-card errs-tabs-card">
+      <div class="errs-tabs" role="tablist" aria-label="Request details">
+        <button type="button" role="tab" v-for="[key, label] in requestTabs" :key="key" :id="'errs-tab-' + key" :aria-selected="requestTab === key ? 'true' : 'false'" :aria-controls="'errs-panel-' + key" :tabindex="requestTab === key ? 0 : -1" :class="{ active: requestTab === key }" @click="selectRequestTab(key)" @keydown="requestTabKey($event, key)">{{ label }}</button>
+      </div>
+
+      <div class="errs-panel" role="tabpanel" id="errs-panel-timeline" aria-labelledby="errs-tab-timeline" v-if="requestTab === 'timeline'" tabindex="0">
+        <p class="errs-muted" role="status" v-if="traceLoading">Loading every record with this {{ traceKind() }} ID…</p>
+        <template v-else>
+          <div class="errs-legend"><span><i class="k-app"></i>App</span><span><i class="k-external"></i>External (GitHub, storage)</span><span><i class="k-data"></i>Database / cache</span><span><i class="k-failure"></i>Failure</span><span class="errs-legend-scale">0 – {{ errNumber(waterfall().span) }} ms</span></div>
+          <ol class="errs-waterfall">
+            <li v-for="row in waterfall().rows" :key="row.key" :class="['k-' + row.kind, { 'is-failure': row.failure }]">
+              <button type="button" class="errs-step" :aria-expanded="expandedSteps[row.key] ? 'true' : 'false'" :aria-controls="'errs-step-' + row.key" @click="toggleStep(row.key)">
+                <span class="errs-step-dot" aria-hidden="true"></span>
+                <span class="errs-step-label"><strong>{{ row.label }}</strong><span>{{ row.sub || 'no route recorded' }}</span></span>
+                <span class="errs-step-track" aria-hidden="true"><span class="errs-step-bar" :style="{ left: row.left + '%', width: row.width + '%' }"></span></span>
+                <span class="errs-step-status" :class="{ 'is-bad': row.failed }">{{ row.status || '—' }}</span>
+                <span class="errs-step-ms">{{ row.ms === null ? '—' : errNumber(row.ms) }}<span class="sr-only"> ms, starts at {{ row.offset }} ms</span></span>
+              </button>
+              <div class="errs-step-detail" :id="'errs-step-' + row.key" v-if="expandedSteps[row.key]">
+                <pre v-if="row.event.errorStack">{{ row.event.errorType }}
+{{ row.event.errorStack }}<template v-if="row.event.causeType">
+Caused by {{ row.event.causeType }}
+{{ row.event.causeStack || '' }}</template></pre>
+                <pre>{{ recordJson(row.event) }}</pre>
+              </div>
+            </li>
+          </ol>
+          <p class="errs-muted errs-trace-note" v-if="trace?.events?.length">{{ errPlural(trace.events.length, 'record') }} with this {{ traceKind() }} ID<template v-if="trace.state === 'partial'"> (partial)</template>. External calls come from <code>external_request</code> records; no URLs or tokens are stored. <a v-if="trace.grafanaUrl" :href="safeUrl(trace.grafanaUrl)" target="_blank" rel="noopener noreferrer">Open in Grafana</a></p>
+          <p class="errs-placeholder-box" v-else><strong>Timeline not recorded.</strong> <template v-if="!traceKind()">This record has no request or job ID, so its other records cannot be found.</template><template v-else-if="issueData.source !== 'central'">The application history keeps single records; the timeline needs central logs.</template><template v-else-if="trace?.state === 'unreachable'">Central logs did not answer. Retry later.</template><template v-else>Central logs returned no other record for this {{ traceKind() }}.</template> Only this record is shown.</p>
+        </template>
+      </div>
+
+      <div class="errs-panel" role="tabpanel" id="errs-panel-request" aria-labelledby="errs-tab-request" v-if="requestTab === 'request'" tabindex="0">
+        <dl class="errs-fields">
+          <div><dt>Method · route</dt><dd><code v-if="currentOccurrence().route || selectedIssue.route">{{ currentOccurrence().method || selectedIssue.method }} {{ currentOccurrence().route || selectedIssue.route }}</code><span class="errs-placeholder" v-else>not recorded</span></dd></div>
+          <div><dt>Path</dt><dd><code v-if="currentOccurrence().requestPath" class="errs-break">{{ currentOccurrence().requestPath }}</code><span class="errs-placeholder" v-else>not recorded</span></dd></div>
+          <div><dt>Query</dt><dd><span class="errs-placeholder">excluded: query strings are never logged</span></dd></div>
+          <div><dt>Body</dt><dd><span class="errs-placeholder">{{ ['GET', 'HEAD'].includes(currentOccurrence().method || selectedIssue.method) ? 'none (' + (currentOccurrence().method || selectedIssue.method) + ')' : 'not recorded' }}</span></dd></div>
+          <div><dt>Viewer</dt><dd><template v-if="currentOccurrence().viewer">{{ viewerLabel(currentOccurrence().viewer) }}<span class="errs-muted" v-if="currentOccurrence().viewer === 'visitor' || currentOccurrence().viewer === 'anonymous'"> · reviewers are never identified</span></template><span class="errs-placeholder" v-else>not recorded</span></dd></div>
+          <div><dt>Repository</dt><dd><a v-if="currentOccurrence().repoId" class="errs-mono" :href="errRepoHref(currentOccurrence().repoId)">{{ currentOccurrence().repoId }}</a><span class="errs-placeholder" v-else>not recorded</span><span class="errs-muted" v-if="ownerOf(currentOccurrence().repoId)?.source"> · {{ ownerOf(currentOccurrence().repoId).source }}</span></dd></div>
+          <div><dt>User</dt><dd><a v-if="currentOccurrence().userId" :href="errUserHref(currentOccurrence().userId)">{{ userName(currentOccurrence().userId) ? '@' + userName(currentOccurrence().userId) : currentOccurrence().userId }}</a><span class="errs-placeholder" v-else>not recorded</span></dd></div>
+          <div><dt>Service · release</dt><dd>{{ currentOccurrence().service || selectedIssue.service || 'unknown' }} · <code v-if="currentOccurrence().release &amp;&amp; currentOccurrence().release !== 'unknown'">{{ currentOccurrence().release.slice(0, 7) }}</code><span class="errs-placeholder" v-else>release not recorded</span></dd></div>
+          <div v-for="kind in ['requestId', 'jobId']" :key="kind"><dt>{{ kind === 'requestId' ? 'Request ID' : 'Job ID' }}</dt><dd><template v-if="currentOccurrence()[kind]"><code class="errs-break">{{ currentOccurrence()[kind] }}</code> <button type="button" class="errs-link-button" @click="copyValue(currentOccurrence()[kind], kind === 'requestId' ? 'Request ID' : 'Job ID')">Copy</button></template><span class="errs-placeholder" v-else>not recorded</span></dd></div>
+        </dl>
+      </div>
+
+      <div class="errs-panel" role="tabpanel" id="errs-panel-exception" aria-labelledby="errs-tab-exception" v-if="requestTab === 'exception'" tabindex="0">
+        <template v-if="exceptionRecord().record">
+          <p class="errs-muted" v-if="exceptionRecord().fromSample">This occurrence has no stack of its own; showing the latest occurrence's.</p>
+          <dl class="errs-fields">
+            <div><dt>Type</dt><dd><code>{{ exceptionRecord().record.errorType || 'not recorded' }}</code></dd></div>
+            <div><dt>Code</dt><dd><code v-if="exceptionRecord().record.errorCode">{{ exceptionRecord().record.errorCode }}</code><span class="errs-placeholder" v-else>not recorded</span></dd></div>
+            <div><dt>Cause</dt><dd><code v-if="exceptionRecord().record.causeType">{{ exceptionRecord().record.causeType }}</code><span class="errs-placeholder" v-else>not recorded</span></dd></div>
+          </dl>
+          <h3 class="errs-subhead">Stack</h3>
+          <pre class="errs-pre" v-if="exceptionRecord().record.errorStack">{{ exceptionRecord().record.errorStack }}</pre><p class="errs-placeholder" v-else>not recorded</p>
+          <template v-if="exceptionRecord().record.causeStack"><h3 class="errs-subhead">Cause stack</h3><pre class="errs-pre">{{ exceptionRecord().record.causeStack }}</pre></template>
+          <p class="errs-muted">Frames list recognized application code only.</p>
+        </template>
+        <p class="errs-placeholder-box" v-else><strong>No exception recorded.</strong> The failure was returned as a status code without an exception, type or stack.</p>
+      </div>
+
+      <div class="errs-panel" role="tabpanel" id="errs-panel-fields" aria-labelledby="errs-tab-fields" v-if="requestTab === 'fields'" tabindex="0">
+        <div class="errs-fields-head"><p class="errs-muted">Admin API fields only. Query strings, bodies, URLs and tokens are never stored.</p><button type="button" class="btn btn-sm" @click="copyValue(recordJson(occurrenceRecord()), 'JSON')">Copy JSON</button></div>
+        <pre class="errs-pre">{{ recordJson(occurrenceRecord()) }}</pre>
+      </div>
+    </div>
   </section>
-
-</details>
-  </details>
-
-  </section>
-<div v-if="errorSource === 'history' &amp;&amp; historyView==='timeline'"><div class="admin-empty" v-if="!traceSelection">No request or job ID was recorded for this entry.</div><section class="log-timeline" v-if="traceSelection" aria-labelledby="log-timeline-title" :aria-busy="traceLoading">
-  <div class="volume-head"><h3 id="log-timeline-title" tabindex="-1">{{ traceSelection.kind === 'jobId' ? 'Job' : 'Request' }} timeline</h3><button type="button" class="btn btn-sm" @click="closeTrace()">Close timeline</button></div>
-  <p class="log-origin" v-if="traceSelection.context">{{ traceSelection.context.event }} · {{ traceSelection.context.service }}</p>
-  <p role="status" v-if="traceLoading || trace?.state !== 'ready'">{{ traceLoading ? 'Loading related events…' : trace?.state === 'empty' ? 'No related events returned in this window.' : logStateText(trace?.state) }}</p>
-  <p class="log-coverage" v-if="trace &amp;&amp; !traceLoading">{{ trace.events?.length || 0 }} events returned · {{ absTime(trace.start) }} – {{ absTime(trace.end) }} · 200-event cap. All services and releases.</p>
-  <ol class="log-events" v-if="trace?.events?.length"><li v-for="(event,index) in trace.events" :key="index"><time :datetime="event.timestamp" :title="event.timestamp">{{ absTimeShort(event.timestamp) }}</time><div class="log-timeline-event"><div class="log-timeline-event-title"><strong>{{ event.errorCode || event.errorType || event.event }}</strong><span class="log-severity" :class="'log-severity-'+logSeverity(event)">{{ (event.status || event.httpStatus) ? 'HTTP '+(event.status || event.httpStatus) : event.severity || 'Event' }}</span></div><p>{{ event.service }}<span v-if="event.module"> / {{ event.module }}</span><span v-if="event.ms !== undefined"> · {{ event.ms }} ms</span><span v-if="event.attempt !== undefined"> · attempt {{ event.attempt }}</span></p><p class="log-request-route" v-if="event.route"><code>{{ event.method }} {{ event.requestPath || event.route }}</code></p><details class="log-error-stack" v-if="event.errorStack || event.causeStack"><summary>Exception frames<span v-if="event.errorType"> · {{ event.errorType }}</span></summary><pre v-if="event.errorStack">{{ event.errorStack }}</pre><p v-if="event.causeType">Caused by {{ event.causeType }}</p><pre v-if="event.causeStack">{{ event.causeStack }}</pre></details><details class="log-event-fields"><summary>Event fields</summary><pre>{{ JSON.stringify(event,null,2) }}</pre><button type="button" class="btn btn-sm" @click="copyLogValue(JSON.stringify(event,null,2))">Copy JSON</button></details></div></li></ol>
-  <details class="log-timeline-scope"><summary>Correlation ID and query scope</summary><code>{{ traceSelection.id }}</code><button type="button" class="log-copy-value" @click="copyLogValue(traceSelection.id)">Copy full ID</button><p>Earliest matching events in the selected window. Service and release filters do not narrow this timeline.</p></details>
-  <a v-if="trace?.grafanaUrl" :href="safeUrl(trace.grafanaUrl)" target="_blank" rel="noopener noreferrer">Open in Grafana</a>
-</section></div>
-
 </div>

@@ -67,6 +67,8 @@
     <button class="btn btn-sm" type="button" @click="clearSelection()">Clear</button>
   </div>
 
+  <partial-view name="partials/admin/entityErrors.htm" :state="viewState"></partial-view>
+
   <div class="paper-table paper-table-repos has-bulk w-100" role="table" aria-label="Repositories" :aria-busy="listLoading ? 'true' : 'false'" :class="{ 'is-refreshing': listLoading &amp;&amp; listLoaded }">
     <div class="paper-table-head" role="row">
       <div role="columnheader" style="width: 28px;">

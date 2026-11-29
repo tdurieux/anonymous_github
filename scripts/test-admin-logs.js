@@ -7,7 +7,8 @@ const { execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
-const { investigateLogs, logOptions } = require('../src/server/admin-log-investigation');
+const { investigateLogs, logOptions, issueRecords } = require('../src/server/admin-log-investigation');
+const { buildIssues } = require('../src/server/admin-error-issues');
 const name = 'admin-logs-test-' + randomUUID().slice(0,8);
 const image = fs.readFileSync('deploy/logging/compose.yml','utf8').match(/image: (victoriametrics\/victoria-logs:[^\s]+)/)[1];
 const docker = (...args) => execFileSync('docker', args, {encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
@@ -32,6 +33,18 @@ const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
     const timeline=await investigateLogs(logOptions({kind:'jobId',id:jobId},true),true);
     assert.equal(timeline.state,'ready'); assert.deepEqual([...new Set(timeline.events.map(row=>row.service))].sort(),['api','streamer','worker']);
     console.log('PASS real filtered grouping, privacy projection and job→request cross-service correlation');
+    // Issue list queries: identity filter, failed external calls and the slow/interrupted counts are valid LogsQL.
+    const issueId=randomUUID(), now=Date.now();
+    const issueRows=[{timestamp:new Date(now-3000).toISOString(),severity:'error',service:'api',event:'application_log',module:'route',errorCode:'upstream_error',status:502,release:'fedcba9',requestId:issueId,repoId:'issue-repo',route:'/api/repo/:repoId/file/:path'},
+      {timestamp:new Date(now-3100).toISOString(),severity:'info',service:'api',event:'external_request',module:'external-request',requestId:issueId,upstreamHost:'api.github.com',upstreamStatus:502,ms:600,release:'fedcba9'},
+      {timestamp:new Date(now-3200).toISOString(),severity:'warn',service:'api',event:'request_slow',module:'requests',status:200,requestId:randomUUID(),repoId:'issue-repo',release:'fedcba9'},
+      {timestamp:new Date(now-3300).toISOString(),severity:'info',service:'api',event:'application_log',module:'route',errorCode:'file_not_found',status:404,repoId:'issue-repo',release:'fedcba9'}];
+    assert((await fetch(process.env.ADMIN_LOG_URL+'/insert/jsonline?_time_field=timestamp',{method:'POST',body:issueRows.map(JSON.stringify).join('\n'),headers:{'Content-Type':'application/stream+json'}})).ok); await sleep(2000);
+    const issueSource=await issueRecords({window:'1h',start:new Date(now-3600000).toISOString(),end:new Date().toISOString(),service:'',repoId:'issue-repo',userId:''});
+    assert.equal(issueSource.state,'ready'); assert.deepEqual(issueSource.noise,{slow:1,interrupted:0}); assert.equal(issueSource.external.length,1);
+    const issueList=buildIssues(issueSource.records,{start:issueSource.start,end:issueSource.end,external:issueSource.external});
+    assert.equal(issueList.issues.length,1); assert.equal(issueList.issues[0].cause.source,'github'); assert.equal(issueList.expected.count,1);
+    console.log('PASS issue list: repoId filter, external calls, expected responses and noise counts');
     // Run the deployed collector program in its pinned Vector image, then ingest
     // its real output alongside historical absent/explicit-unknown releases.
     const vectorImage = fs.readFileSync('deploy/logging/compose.yml','utf8').match(/image: (timberio\/vector:[^\s]+)/)[1];

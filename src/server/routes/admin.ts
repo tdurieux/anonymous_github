@@ -1,4 +1,5 @@
-import { investigateLogs, logOptions, safeRedisLog } from "../admin-log-investigation";
+import { investigateLogs, issueRecords, logOptions, safeRedisLog } from "../admin-log-investigation";
+import { buildIssues, filterRows, issueOptions, IssueQuery, Row } from "../admin-error-issues";
 import { jobTrace } from "../../core/log-context";
 import { cacheMetricsReport } from "../../core/cache-observability";
 import { sharedBlobCache, resultBlobCache } from "../../core/blob-cache";
@@ -112,6 +113,57 @@ for (const [path, correlation] of [["/errors/investigation", false], ["/errors/c
     return res.json(await investigateLogs(options, correlation));
   });
 }
+
+// Repository owners and user names for the issue pages. Bounded, and skipped
+// when the database is not connected so the error page never waits on it.
+async function issueNames(repoIds: string[], userIds: string[]) {
+  const repos: Record<string, { ownerId?: string; owner?: string; source?: string; status?: string }> = {};
+  const users: Record<string, string> = {};
+  if (AnonymizedRepositoryModel.db.readyState !== 1 || (!repoIds.length && !userIds.length)) return { repos, users };
+  try {
+    const found = repoIds.length ? await AnonymizedRepositoryModel.find({ repoId: { $in: repoIds.slice(0, 100) } }, { repoId: 1, owner: 1, status: 1, "source.repositoryName": 1 }).lean().maxTimeMS(2000) : [];
+    const owners = [...new Set([...found.map(repo => String(repo.owner || "")).filter(id => /^[a-f0-9]{24}$/.test(id)), ...userIds.slice(0, 100)])];
+    const named = owners.length ? await UserModel.find({ _id: { $in: owners } }, { username: 1 }).lean().maxTimeMS(2000) : [];
+    for (const user of named) users[String(user._id)] = String(user.username);
+    for (const repo of found) {
+      const ownerId = repo.owner ? String(repo.owner) : undefined;
+      repos[repo.repoId] = { ownerId, owner: ownerId ? users[ownerId] : undefined, source: (repo.source as { repositoryName?: string } | undefined)?.repositoryName, status: repo.status };
+    }
+  } catch { /* Names are a convenience; IDs stay usable without them. */ }
+  return { repos, users };
+}
+async function historyRows(query: IssueQuery) {
+  if (errorLogActive >= ERROR_LOG_CONCURRENCY) return { state: "busy", rows: [] as Row[] };
+  errorLogActive++;
+  try {
+    const client = await getErrorLogClient();
+    if (!client) return { state: "unavailable", rows: [] as Row[] };
+    const raw = await client.lRange(ERROR_LOG_KEY, 0, ERROR_LOG_MAX - 1);
+    const rows = raw.flatMap(text => { try { const row = safeRedisLog(JSON.parse(text))?.raw?.[0]; return row ? [row as Row] : []; } catch { return []; } });
+    return { state: "ready", rows: filterRows(rows, query) };
+  } catch { return { state: "unavailable", rows: [] as Row[] }; }
+  finally { errorLogActive--; }
+}
+// One list of issues: central logs when they answer, the Redis history otherwise.
+router.get("/errors/issues", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  let query: IssueQuery;
+  try { query = issueOptions(req.query as Record<string, unknown>); }
+  catch { return res.status(400).json({ error: "invalid_request" }); }
+  const central = query.source === "history" ? null : await issueRecords(query);
+  const useCentral = central && ["ready", "partial", "empty"].includes(central.state);
+  const history = useCentral ? null : await historyRows(query);
+  const rows = useCentral ? central.records as Row[] : history!.rows;
+  const built = buildIssues(rows, { start: query.start, end: query.end, external: useCentral ? central.external as Row[] : [] });
+  if (useCentral && central.noise) built.excluded = central.noise;
+  const names = await issueNames([...new Set(built.issues.flatMap(issue => issue.repos.map(repo => repo.id)))], [...new Set(built.issues.flatMap(issue => issue.users.map(user => user.id)))]);
+  res.json({
+    source: useCentral ? "central" : "history", state: useCentral ? central.state : history!.state,
+    centralState: central?.state || "skipped", grafanaUrl: central?.grafanaUrl || null,
+    window: query.window, start: query.start, end: query.end, filters: { service: query.service, repoId: query.repoId, userId: query.userId },
+    captured: rows.length, redisCollecting: process.env.LOG_REDIS_MIRROR !== "off", ...built, names,
+  });
+});
 
 router.use("/tokens", adminTokensRouter);
 router.use("/billing", adminBillingRouter);

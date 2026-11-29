@@ -905,32 +905,13 @@ const metricsPoints = (queue, range) => {
   });
 };
 
-// ---- Errors (logger ring entries: { ts, level, module, message, raw })
-
-const errorEntries = [
-  [0.02, "error", "streamer", "anonymous error", { name: "AnonymousError", message: "file_not_found", httpStatus: 500, detail: "dl-benchmark-2026", url: "/api/repo/dl-benchmark-2026/file/data/train/part-00031.parquet", cause: { name: "Error", message: "ENOENT: no such file or directory, open '/data/repos/dl-benchmark-2026/data/train/part-00031.parquet'", stack: "Error: ENOENT: no such file or directory, open '/data/repos/dl-benchmark-2026/data/train/part-00031.parquet'\n    at async open (node:internal/fs/promises:639:25)\n    at async FileSystem.read (/app/build/core/storage/FileSystem.js:58:22)\n    at async AnonymizedFile.content (/app/build/core/AnonymizedFile.js:301:24)" } }],
-  [0.05, "warn", "github", "GitHub API rate limit low", { name: "HttpError", message: "API rate limit exceeded for installation ID 41234567.", status: 403, url: "https://api.github.com/repos/bob-lab/graph-mining/git/trees/c40da900ab12?recursive=1", method: "GET" }],
-  [0.1, "error", "download", "anonymous error", { name: "AnonymousError", message: "repository_too_big", httpStatus: 500, detail: JSON.stringify({ repoId: "dl-benchmark-2026", size: 12241827840, limit: 8589934592, fullName: "alice-research/dl-benchmark" }) }],
-  [0.3, "error", "streamer", "anonymous error", { name: "AnonymousError", message: "file_not_found", httpStatus: 500, detail: "dl-benchmark-2026", url: "/api/repo/dl-benchmark-2026/file/data/train/part-00032.parquet" }],
-  [0.4, "error", "api", "unhandled error", { name: "TypeError", message: "Cannot read properties of undefined (reading 'repositoryName')", stack: "TypeError: Cannot read properties of undefined (reading 'repositoryName')\n    at Repository.toJSON (/app/build/core/Repository.js:1127:38)\n    at JSON.stringify (<anonymous>)\n    at ServerResponse.json (/app/node_modules/express/lib/response.js:263:14)\n    at /app/build/server/routes/admin.js:912:17\n    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)" }],
-  [0.8, "warn", "api", "anonymous error", { name: "AnonymousError", message: "invalid_terms_format", httpStatus: 400, url: "/api/repo/new-paper/", method: "POST", detail: "Terms must be an array of non-empty strings; received a single string of 2,048 characters containing newlines, which usually means the terms were pasted into the wrong field." }],
-  [1.5, "error", "streamer", "anonymous error", { name: "AnonymousError", message: "file_not_found", httpStatus: 500, detail: "dl-benchmark-2026", url: "/api/repo/dl-benchmark-2026/file/README.md" }],
-  [2, "error", "queue", "job failed", { name: "AnonymousError", message: "branch_not_found", httpStatus: 404, detail: "b4751b8e-6139-4a94-84f8-646106435809" }],
-  [3.4, "warn", "mongo", "slow query", { name: "MongoServerSelectionError", message: "Server selection timed out after 30000 ms", code: "ETIMEDOUT" }],
-  [5, "error", "storage", "s3 put failed", { name: "S3ServiceException", message: "SlowDown: Please reduce your request rate.", status: 503, url: "https://s3.eu-west-1.amazonaws.com/anon-cache/repos/graph-mining-A91B/src/main.py" }],
-  [6, "warn", "github", "GitHub API rate limit low", { name: "HttpError", message: "API rate limit exceeded for installation ID 41234567.", status: 403, url: "https://api.github.com/repos/bob-lab/fuzz-harness", method: "GET" }],
-  [9, "error", "api", "anonymous error", { name: "AnonymousError", message: "repository_expired", httpStatus: 410, detail: "JarSift", url: "/api/repo/JarSift/files" }],
-  [14, "warn", "streamer", "client aborted", { name: "Error", message: "aborted", code: "ECONNRESET", url: "/api/repo/runtime-repair-experiments-very-long-identifier-for-the-icse-artifact-track-2ff4/zip" }],
-  [20, "error", "api", "unhandled error", { name: "RangeError", message: "Maximum call stack size exceeded", stack: "RangeError: Maximum call stack size exceeded\n    at anonymizeContent (/app/build/core/anonymize-utils.js:88:18)\n    at anonymizeContent (/app/build/core/anonymize-utils.js:102:16)\n    at anonymizeContent (/app/build/core/anonymize-utils.js:102:16)\n    at anonymizeContent (/app/build/core/anonymize-utils.js:102:16)" }],
-  [23, "warn", "conference", "billing webhook", { message: "Stripe webhook signature mismatch for event evt_1Q2w3E4r5T6y7U8i (conference ICSE26-AE)" }],
-  [23.5, "error", "streamer", "anonymous error", { name: "AnonymousError", message: "file_not_found", httpStatus: 500, detail: "graph-mining-A91B", url: "/api/repo/graph-mining-A91B/file/docs/very/deeply/nested/folder/structure/that/keeps/going/and/going/index.html" }],
-].map(([hoursAgo, level, module, message, detail]) => ({
-  ts: new Date(Date.now() - hoursAgo * HOUR).toISOString(),
-  level,
-  module,
-  message,
-  raw: [message, detail],
-}));
+// ---- Errors: synthetic records grouped by the real buildIssues() (scripts/fixtures/error-issues.js).
+// Cookie mock_errors=empty|offline|loading|history simulates the other states.
+const errorFixtures = require("./fixtures/error-issues");
+const errorFixture = errorFixtures.errorFixture({ repos: ["anonymous_github-C72C", "dl-benchmark-2026", "graph-mining-A91B", "smart-contract-audit"], users: [oid(1), oid(2)],
+  owners: { "anonymous_github-C72C": oid(1), "dl-benchmark-2026": oid(2), "graph-mining-A91B": oid(3), "smart-contract-audit": oid(2) } });
+const errorEntries = errorFixtures.historyEntries(errorFixture);
+const errorScenario = (req) => (/(?:^|;\s*)mock_errors=(\w+)/.exec(req.headers.cookie || "") || [])[1] || "";
 const errorStats = (() => {
   const hourNow = Math.floor(Date.now() / HOUR) * HOUR;
   const buckets = Array.from({ length: 24 }, (_, i) => {
@@ -996,6 +977,7 @@ app.get("/api/admin/repos", (req, res) => {
     rows = u ? rows.filter((r) => r.owner === u._id) : [];
   }
   if (req.query.conference) rows = rows.filter((r) => r.conference === req.query.conference);
+  if (req.query.search) rows = rows.filter((r) => [r.repoId, r.source.repositoryName, r.conference].some((v) => String(v || "").toLowerCase().includes(String(req.query.search).toLowerCase())));
   res.json(page(req, rows, true));
 });
 app.get("/api/admin/repos/:repoId/github", (req, res) => {
@@ -1017,12 +999,12 @@ app.get("/api/admin/users", (req, res) => {
   res.json(page(req, rows, false));
 });
 app.get("/api/admin/users/:username/repos", (req, res) => {
-  const u = adminUsers.find((x) => x.username === req.params.username);
+  const u = adminUsers.find((x) => x.username === req.params.username || x._id === req.params.username);
   if (!u) return res.status(404).json({ error: "user_not_found" });
   res.json(adminRepos.filter((r) => r.owner === u._id).map(repoView));
 });
 app.get("/api/admin/users/:username", (req, res) => {
-  const u = adminUsers.find((x) => x.username === req.params.username);
+  const u = adminUsers.find((x) => x.username === req.params.username || x._id === req.params.username);
   if (!u) return res.status(404).json({ error: "user_not_found" });
   res.json(Object.assign({}, u, { repositories: githubRepos(u) }));
 });
@@ -1162,6 +1144,21 @@ app.get("/api/admin/emails", (req, res) => {
     res.json({ entries, nextCursor: rows.length > 50 ? `${last.createdAt}|${last._id}` : null });
   } catch { res.status(400).json({ error: "Invalid email history filters." }); }
 });
+app.use("/api/admin/errors", async (req, res, next) => {
+  const scenario = errorScenario(req);
+  if (scenario === "loading") await new Promise((resolve) => global.setTimeout(resolve, 20000));
+  if (scenario === "offline") return res.status(503).json({ error: "Simulated outage" });
+  next();
+});
+app.get("/api/admin/errors/issues", (req, res) => {
+  const names = { repos: {}, users: {} };
+  for (const u of adminUsers) names.users[u._id] = u.username;
+  for (const r of adminRepos) names.repos[r.repoId] = { ownerId: r.owner, owner: names.users[r.owner], source: r.source.repositoryName, status: r.status };
+  res.json(errorFixtures.issuesResponse(errorFixture, req.query, { scenario: errorScenario(req), names }));
+});
+app.get("/api/admin/errors/correlation", (req, res) => res.json(errorFixtures.correlationResponse(errorFixture, req.query)));
+app.get("/api/admin/errors/investigation", (req, res) => res.json({ state: "ready", window: req.query.window || "1h", groups: [], telemetry: { missing: [], streamers: 4, queues: 3, partial: false,
+  instances: [{ service: "api", instance: "synthetic-api", last: new Date().toISOString(), dropped: 0 }, { service: "streamer", instance: "synthetic-streamer-1", last: new Date().toISOString(), dropped: 2 }], collector: { state: "reachable", dropped: 0 } } }));
 app.get("/api/admin/errors", (req, res) => {
   const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
   const limit = Math.min(5000, Math.max(1, parseInt(req.query.limit, 10) || 250));
