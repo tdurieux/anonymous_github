@@ -20,6 +20,8 @@ const FIRST_PAGE_WAIT_MS = 10_000;
 const FORCE_MIN_INTERVAL_MS = 10_000;
 /** An empty list that synced recently is a user with no repositories, not a missing list. */
 const EMPTY_RECHECK_MS = 5 * 60_000;
+/** Webhooks miss some changes (new org installs, OAuth lists); resync in the background after this. */
+const STALE_MS = 12 * 60 * 60_000;
 /** Default pause after a rate-limit response without a reset time. */
 const RATE_LIMIT_PAUSE_MS = 60_000;
 /** Bound a runaway pagination: 100,000 repositories. */
@@ -199,7 +201,8 @@ export async function repositoryListPage(ownerId: string, connection: Repository
   const lastSync = state?.syncedAt?.getTime() || 0;
   const wanted = !lastSync || !!state?.needsSyncAt
     || (opts.force === true && now - lastSync >= FORCE_MIN_INTERVAL_MS)
-    || (!hasRows && now - lastSync >= EMPTY_RECHECK_MS);
+    || (!hasRows && now - lastSync >= EMPTY_RECHECK_MS)
+    || now - lastSync >= STALE_MS;
   const paused = !!state?.retryAfter && state.retryAfter.getTime() > now;
   if (wanted && !paused) {
     const started = await startRepositorySync(ownerId, connection);

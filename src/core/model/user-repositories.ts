@@ -28,7 +28,8 @@ const schema = new Schema({
   syncedAt: { type: Date, required: true },
 });
 schema.index({ ownerId: 1, connection: 1, repositoryId: 1 }, { unique: true });
-schema.index({ ownerId: 1, connection: 1, nameKey: 1 });
+// Matches the picker sort, so a page never sorts in memory.
+schema.index({ ownerId: 1, connection: 1, nameKey: 1, repositoryId: 1 });
 schema.index({ repositoryId: 1 });
 schema.index({ installationId: 1 }, { partialFilterExpression: { installationId: { $exists: true } } });
 export const UserRepositoryModel = model("UserRepository", schema);
