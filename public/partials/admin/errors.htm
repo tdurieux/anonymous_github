@@ -194,7 +194,6 @@
           <ul class="errs-evidence" v-if="selectedIssue.cause.evidence.length"><li v-for="(line, i) in selectedIssue.cause.evidence" :key="i">{{ line }}</li></ul>
           <div class="errs-actions">
             <a class="btn btn-sm" v-if="selectedIssue.repos.length === 1" :href="errRepoHref(selectedIssue.repos[0].id)">Open repository</a>
-            <a class="btn btn-sm" v-if="selectedIssue.users.length === 1" :href="errUserHref(selectedIssue.users[0].id)">Open user</a>
             <a class="btn btn-sm" href="/admin/#performance">Open Performance</a>
             <button type="button" class="btn btn-sm" v-if="curlFor(selectedIssue.occurrences[0])" @click="copyValue(curlFor(selectedIssue.occurrences[0]), 'curl command')">Copy curl</button>
             <a class="btn btn-sm" v-if="issueData.grafanaUrl" :href="safeUrl(issueData.grafanaUrl)" target="_blank" rel="noopener noreferrer">Open in Grafana</a>
@@ -230,8 +229,8 @@
           <div class="errs-who">
             <h3>Who hit it</h3>
             <p class="errs-placeholder" v-if="selectedIssue.viewers.notRecorded === selectedIssue.count">not recorded on these records</p>
-            <p v-else><strong>{{ errNumber(selectedIssue.viewers.signedIn) }}</strong> by signed-in users · <strong>{{ errNumber(selectedIssue.viewers.visitors) }}</strong> by visitors without a session<template v-if="selectedIssue.viewers.notRecorded"> · <span class="errs-placeholder">{{ errNumber(selectedIssue.viewers.notRecorded) }} not recorded</span></template></p>
-            <p v-if="selectedIssue.users.length" class="errs-user-list">Users: <template v-for="(user, i) in selectedIssue.users.slice(0, 8)" :key="user.id"><template v-if="i">, </template><a :href="errUserHref(user.id)">{{ userName(user.id) ? '@' + userName(user.id) : user.id }}</a> <span class="errs-muted">({{ user.count }})</span></template><template v-if="selectedIssue.userCount > 8"> and {{ selectedIssue.userCount - 8 }} more</template></p>
+            <p v-else><strong>{{ errNumber(selectedIssue.viewers.signedIn) }}</strong> by owners, coauthors or admins · <strong>{{ errNumber(selectedIssue.viewers.visitors) }}</strong> by signed-in visitors · <strong>{{ errNumber(selectedIssue.viewers.anonymous || 0) }}</strong> not signed in<template v-if="selectedIssue.viewers.notRecorded"> · <span class="errs-placeholder">{{ errNumber(selectedIssue.viewers.notRecorded) }} not recorded</span></template></p>
+            <p v-if="selectedIssue.users.length" class="errs-user-list">Users affected (counted separately from the repositories above; see the occurrences for which record carried which): <template v-for="(user, i) in selectedIssue.users.slice(0, 8)" :key="user.id"><template v-if="i">, </template><a :href="errUserHref(user.id)">{{ userName(user.id) ? '@' + userName(user.id) : user.id }}</a> <span class="errs-muted">({{ user.count }})</span></template><template v-if="selectedIssue.userCount > 8"> and {{ selectedIssue.userCount - 8 }} more</template></p>
           </div>
         </section>
       </div>
@@ -248,7 +247,7 @@
             <li v-for="(o, index) in (showAllOccurrences ? selectedIssue.occurrences : selectedIssue.occurrences.slice(0, 10))" :key="index">
               <a :href="occurrenceHref(index)" :data-occurrence="index">
                 <time :datetime="o.timestamp">{{ errClock(o.timestamp, true) }}</time>
-                <span class="errs-occ-main"><span class="errs-mono" v-if="o.repoId">{{ o.repoId }}</span><span class="errs-placeholder" v-else>no repository</span><span class="errs-occ-sub">{{ o.viewer ? (o.viewer === 'visitor' || o.viewer === 'anonymous' ? 'visitor' : (userName(o.userId) ? '@' + userName(o.userId) : o.viewer)) : 'viewer not recorded' }}<template v-if="o.ms !== undefined"> · {{ errNumber(o.ms) }} ms</template></span></span>
+                <span class="errs-occ-main"><span class="errs-mono" v-if="o.repoId">{{ o.repoId }}</span><span class="errs-placeholder" v-else>no repository</span><span class="errs-occ-sub">{{ o.viewer ? (o.viewer === 'anonymous' ? 'not signed in' : o.viewer === 'visitor' ? 'signed-in visitor' : (userName(o.userId) ? '@' + userName(o.userId) : o.viewer)) : 'viewer not recorded' }}<template v-if="o.ms !== undefined"> · {{ errNumber(o.ms) }} ms</template></span></span>
                 <span class="errs-status" :class="errStatusClass(o.status || o.httpStatus)" v-if="o.status || o.httpStatus">{{ o.status || o.httpStatus }}</span>
               </a>
             </li>

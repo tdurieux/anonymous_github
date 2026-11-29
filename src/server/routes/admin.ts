@@ -161,7 +161,7 @@ router.get("/errors/issues", async (req, res) => {
     source: useCentral ? "central" : "history", state: useCentral ? central.state : history!.state,
     centralState: central?.state || "skipped", grafanaUrl: central?.grafanaUrl || null,
     window: query.window, start: query.start, end: query.end, filters: { service: query.service, repoId: query.repoId, userId: query.userId },
-    captured: rows.length, redisCollecting: process.env.LOG_REDIS_MIRROR !== "off", ...built, names,
+    captured: rows.length, faultLimitReached: Boolean(useCentral && "faultLimitReached" in central && central.faultLimitReached), redisCollecting: process.env.LOG_REDIS_MIRROR !== "off", ...built, names,
   });
 });
 

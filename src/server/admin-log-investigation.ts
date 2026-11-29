@@ -232,15 +232,27 @@ export async function issueRecords(options: IssueSource) {
   try {
     const scope = `${range(o)}${o.service ? ` service:${o.service}` : ""}${identity(o)}`;
     const noise = "(event:request_slow OR event:request_cancelled)";
-    const [faults, expected, external, counts] = await Promise.all([
+    const failedCalls = `${range(o)} event:external_request (upstreamStatus:>=400 OR errorCode:*)`;
+    const filtered = Boolean(o.service || o.repoId || o.userId);
+    const [faults, expected, unscoped, counts] = await Promise.all([
       rows(base, `${scope} ${FAULTS} NOT ${noise} NOT event:external_request | sort by (_time) desc`, 2001, controller.signal),
       rows(base, `${scope} severity:info errorCode:* NOT event:external_request | sort by (_time) desc`, 501, controller.signal),
-      rows(base, `${range(o)} event:external_request (upstreamStatus:>=400 OR errorCode:*) | sort by (_time) desc`, 2001, controller.signal).catch(() => ({ records: [], partial: true })),
+      filtered ? Promise.resolve(null) : rows(base, `${failedCalls} | sort by (_time) desc`, 2001, controller.signal).catch(() => ({ records: [], partial: true })),
       noiseCounts(base, `${scope} ${noise} | stats by (event) count() n`, controller.signal).catch(() => null),
     ]);
+    // With a filter, the newest 2000 failed calls overall can miss the ones behind
+    // the filtered faults: external calls carry no user and often no repository,
+    // so look them up by the faults' request IDs instead.
+    let external = unscoped;
+    if (!external) {
+      const ids = [...new Set(faults.records.map(row => row.requestId).filter(validTraceId))].slice(0, 200);
+      external = ids.length
+        ? await rows(base, `${failedCalls} requestId:in(${ids.map(id => `"${id}"`).join(",")}) | sort by (_time) desc`, 2001, controller.signal).catch(() => ({ records: [], partial: true }))
+        : { records: [], partial: false };
+    }
     const records = [...faults.records.slice(0, 2000), ...expected.records.slice(0, 500)];
     return { ...common, state: faults.partial || expected.partial ? "partial" : records.length ? "ready" : "empty", records, external: external.records.slice(0, 2000),
-      externalPartial: external.partial, noise: counts, captured: records.length, limit: 2500 };
+      externalPartial: external.partial, noise: counts, captured: records.length, limit: 2500, faultLimit: 2000, faultLimitReached: faults.records.length >= 2000 };
   } catch { return { ...common, state: "unreachable", records: [], external: [], noise: null }; }
   finally { controller.abort(); clearTimeout(timer); active--; }
 }

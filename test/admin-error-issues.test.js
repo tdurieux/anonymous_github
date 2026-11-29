@@ -27,12 +27,33 @@ describe('admin error issues', () => {
       const file = issues.find(issue => issue.code === 'upstream_error' && issue.service === 'api');
       expect(file).to.include({ count: 3, requests: 3, repoCount: 2, userCount: 1, title: 'GitHub returned an error', failingNow: true, routeCount: 1, route: '/api/repo/:repoId/file/:path' });
       expect(file.repos[0]).to.include({ id: 'repo-one', count: 2 });
-      expect(file.viewers).to.deep.equal({ signedIn: 1, visitors: 2, notRecorded: 0 });
+      expect(file.viewers).to.deep.equal({ signedIn: 1, visitors: 2, anonymous: 0, notRecorded: 0 });
       expect(file.occurrences.map(o => o.requestId)).to.deep.equal([rid(1), rid(2), rid(3)]);
       expect(file.trend.reduce((a, b) => a + b, 0)).to.equal(3);
-      expect(issues.find(issue => issue.code === 'TypeError').title).to.equal('Code crashed: TypeError');
+      expect(issues.find(issue => issue.code === 'TypeError').title).to.equal('Code crashed: TypeError in route');
       expect(summary).to.include({ issues: 3, failingNow: 3, failedRecords: 5, repositories: 2, users: 1 });
       expect(issueId(rows[0])).to.equal(file.id);
+    });
+
+    it('splits uncoded crashes by their first app frame, and uncoded warnings by module', () => {
+      const crash = (n, stack) => fault({ requestId: rid(n), errorCode: undefined, errorType: 'TypeError', status: 500,
+        errorStack: `TypeError: x\n    at f (/app/node_modules/mongoose/lib/query.js:10:2)\n    at node:internal/process/task_queues:95:5\n    ${stack}` });
+      const warn = (n, module) => fault({ requestId: rid(n), errorCode: undefined, status: undefined, severity: 'warn', module });
+      const rows = [crash(1, 'at a (/app/build/core/Repository.js:42:7)'), crash(2, 'at a (/app/build/core/Repository.js:42:7)'),
+        crash(3, 'at b (/app/build/server/routes/file.js:9:3)'), warn(4, 'storage'), warn(5, 'zip'),
+        fault({ requestId: rid(6) }), fault({ requestId: rid(7), errorStack: 'at c (/app/build/x.js:1:1)' })];
+      const { issues } = buildIssues(rows, window);
+      const titles = issues.map(issue => [issue.title, issue.count]).sort();
+      expect(titles).to.deep.equal([
+        ['Application log in storage', 1], ['Application log in zip', 1],
+        ['Code crashed: TypeError in Repository.js:42', 2], ['Code crashed: TypeError in file.js:9', 1],
+        ['GitHub returned an error', 2],
+      ]);
+    });
+
+    it('labels signed-in visitors apart from viewers without a session', () => {
+      const rows = [fault({ requestId: rid(1), viewer: 'visitor' }), fault({ requestId: rid(2), viewer: 'anonymous' }), fault({ requestId: rid(3), viewer: 'coauthor' }), fault({ requestId: rid(4) })];
+      expect(buildIssues(rows, window).issues[0].viewers).to.deep.equal({ signedIn: 1, visitors: 1, anonymous: 1, notRecorded: 1 });
     });
 
     it('keeps one cause across routes in one issue and lists its routes, most frequent first', () => {
@@ -164,6 +185,9 @@ describe('admin error issues', () => {
         expect(result.state).to.equal('ready');
         expect(result.noise).to.deep.equal({ slow: 12, interrupted: 3 });
         expect(result.external[0]).to.include({ event: 'external_request', upstreamHost: 'api.github.com', upstreamStatus: 502 });
+        // Filtered: external calls are looked up by the faults' request IDs, not the newest calls overall.
+        expect(queries.find(q => q.includes('event:external_request ('))).to.include(`requestId:in("${rid(1)}")`);
+        expect(result.faultLimitReached).to.equal(false);
         const faults = queries.find(q => q.includes('severity:error'));
         expect(faults).to.include('service:api repoId:"repo-one" userId:"' + USER + '"').and.include('NOT (event:request_slow OR event:request_cancelled)');
         expect(result.records[0]).to.include({ repoId: 'repo-one', userId: USER, viewer: 'owner' });

@@ -83,7 +83,8 @@ export function waterfall(events, issue) {
 /** Role-only chip for the request header: the owner is already linked beside it. */
 export function viewerChip(viewer) {
   if (!viewer) return "";
-  if (viewer === "visitor" || viewer === "anonymous") return "Viewer not signed in";
+  if (viewer === "anonymous") return "Viewer not signed in";
+  if (viewer === "visitor") return "Viewer: signed-in visitor";
   return `Viewer: ${(SIGNED_IN[viewer] || viewer).toLowerCase()}`;
 }
 
@@ -91,6 +92,7 @@ export function viewerChip(viewer) {
 export function viewerLabel(viewer) {
   if (!viewer) return "";
   if (SIGNED_IN[viewer]) return `Signed in as ${SIGNED_IN[viewer].toLowerCase()}`;
+  if (viewer === "visitor") return "Signed-in visitor (no role on the repository)";
   return "Viewer not signed in";
 }
 
@@ -222,6 +224,7 @@ export const errorsAdminController = function (state, http, location, interval) 
     if (!data) return "";
     if (data.source === "history" && data.centralState === "skipped") return "Central logs are not used while this switch is on.";
     if (data.source === "history") return ({ disabled: "Central logs are not configured.", unreachable: "Central logs did not answer.", busy: "Central logs are busy.", misconfigured: "Central log configuration is invalid." })[data.centralState] || "";
+    if (data.faultLimitReached) return "Showing the newest 2,000 failures: older issues in this window may be missing. Narrow the window or filter by service.";
     if (data.state === "partial") return "Partial: a record limit or an invalid record reduced coverage.";
     return "";
   };

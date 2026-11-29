@@ -87,7 +87,7 @@ describe("Vue 3 UI", function () {
     const now = new Date().toISOString();
     return { id: "issue-1", title: "GitHub returned an error", code: "upstream_error", errorCode: "upstream_error", status: 502, service: "api", route: "/api/repo/:repoId/file/:path", method: "GET",
       count: 3, requests: 3, jobs: 0, repoCount: 1, repos: [{ id: "repo-one", count: 3, last: now }], userCount: 1, users: [{ id: "65f0c0de0000000000000001", count: 1, last: now }],
-      viewers: { signedIn: 1, visitors: 2, notRecorded: 0 }, first: now, last: now, firstRelease: "abcdef1", newInRelease: null, failingNow: true, trend: [0, 1, 2],
+      viewers: { signedIn: 1, visitors: 2, anonymous: 0, notRecorded: 0 }, first: now, last: now, firstRelease: "abcdef1", newInRelease: null, failingNow: true, trend: [0, 1, 2],
       routeCount: 2, routes: [{ route: "/api/repo/:repoId/file/:path", method: "GET", count: 2, last: now }, { route: "/api/repo/:repoId/zip", method: "GET", count: 1, last: now }], routeKnown: 3,
       cause: { source: "github", label: "GitHub", summary: "GitHub answered 502 on GET /repos/{owner}/{repo}/contents/* in 3 of 3 failures.", detail: "", evidence: [] },
       occurrences: [{ timestamp: now, requestId: ERR_REQ, repoId: "repo-one", viewer: "visitor", requestPath: "/api/repo/repo-one/file/a.py", method: "GET", route: "/api/repo/:repoId/file/:path", status: 502, service: "api" },
@@ -165,7 +165,7 @@ describe("Vue 3 UI", function () {
     const repoLink = doc.querySelector(".errs-repos a[href='/admin/repositories?search=repo-one']");
     expect(repoLink).to.not.equal(null);
     expect(doc.querySelector(".errs-repos a[href='/admin/users/id:65f0c0de0000000000000001']").textContent).to.equal("@alice");
-    expect(doc.querySelector(".errs-who").textContent).to.include("1 by signed-in users").and.include("2 by visitors");
+    expect(doc.querySelector(".errs-who").textContent).to.include("1 by owners, coauthors or admins").and.include("2 by signed-in visitors").and.include("0 not signed in");
     expect(doc.querySelector(".errs-list").style.display).to.equal("none");
     [...doc.querySelectorAll(".errs-detail a.btn")].find(a => a.textContent.includes("All errors")).click(); await delay(60);
     expect(doc.activeElement.getAttribute("data-issue-link")).to.equal("issue-1");
@@ -189,7 +189,7 @@ describe("Vue 3 UI", function () {
     expect(trace.url.searchParams.get("id")).to.equal(ERR_REQ);
     expect(trace.url.searchParams.get("window")).to.equal("24h");
     expect(doc.querySelector("#errs-detail-title").textContent).to.equal("GET /api/repo/repo-one/file/a.py");
-    expect(doc.querySelector(".errs-chips").textContent).to.include("Viewer not signed in").and.include("repo-one").and.include("@alice");
+    expect(doc.querySelector(".errs-chips").textContent).to.include("Viewer: signed-in visitor").and.include("repo-one").and.include("@alice");
     const steps = [...doc.querySelectorAll(".errs-waterfall li")];
     expect(steps.map(li => li.querySelector("strong").textContent)).to.deep.equal(["edge request", "GitHub · GET", "upstream_error"]);
     expect(steps[1].classList.contains("k-external")).to.equal(true);
