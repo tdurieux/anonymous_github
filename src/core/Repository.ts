@@ -777,7 +777,8 @@ export default class Repository {
           ?.commit;
 
         if (!newCommit) {
-          logger.error("branch not found", {
+          // The owner deleted or renamed the branch: their fix, not an operator fault.
+          logger.warn("branch not found", {
             code: "branch_not_found",
             httpStatus: 404,
             repoId: this.repoId,

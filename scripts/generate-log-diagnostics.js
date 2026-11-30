@@ -37,7 +37,7 @@ function scan(dir) {
   }
 }
 scan('src');
-const types=['Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError','AnonymousError','HTTPError','RequestError','MongoServerError','MongoNetworkError','MongoServerSelectionError','ValidationError','TimeoutError','AbortError','UnknownError'];
+const types=['Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError','AnonymousError','HTTPError','HttpError','RequestError','MongoServerError','MongoNetworkError','MongoServerSelectionError','ValidationError','TimeoutError','AbortError','UnknownError'];
 const vrl=fs.readFileSync('deploy/logging/sanitize.vrl','utf8');
 const routes=JSON.parse(vrl.match(/if includes\((\[.*?\]), record.route\)/)[1]);
 const codes=[...thrownCodes].sort();

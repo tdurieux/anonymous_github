@@ -6,6 +6,7 @@ import UserModel from "../../core/model/users/users.model";
 import User from "../../core/User";
 import Repository from "../../core/Repository";
 import { HTTPError } from "got";
+import { codeUpstreamError } from "../../core/upstream-error";
 import { RepositoryStatus } from "../../core/types";
 import { createLogger, serializeError } from "../../core/logger";
 import { isDisabledAccount } from "./auth-utils";
@@ -307,6 +308,9 @@ export function handleError(
   options?: ErrorLogOptions
 ) {
   if (isResponseCancellation(error, res)) return;
+  // A raw GitHub reply (got or Octokit) is an upstream outcome, not a bug:
+  // log and answer it with a code instead of "HTTPError"/"internal_error".
+  error = codeUpstreamError(error);
   printError(error, req, options);
   let errorCode = error;
   if (error instanceof Error) {
