@@ -5,7 +5,8 @@ const { AnonymizeTransformer: Anonymize } = require("../src/core/anonymize-utils
 const router = require("../src/server/routes/anonymize-preview").default;
 const handler = router.stack.find(layer => layer.route?.methods.post).route.stack[0].handle;
 
-describe("POST /api/anonymize-preview preservation", () => {
+describe("POST /api/anonymize-preview preservation", function () {
+  this.timeout(20000); // The first preview starts its worker.
   const content = "Jane Smith https://example.org ![Jane Smith](plot.png)";
   const options = { terms: ["Jane Smith", "Smith"], image: false, link: false };
   function request(body) {
@@ -13,6 +14,7 @@ describe("POST /api/anonymize-preview preservation", () => {
     res.status = code => { res.statusCode = code; return res; };
     res.set = (key, value) => { res.headers[key] = value; return res; };
     res.json = body => { res.body = body; return res; };
+    res.once = () => res;
     return handler({ body }, res).then(() => res);
   }
   for (const [filePath, preserveFiles] of [

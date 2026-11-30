@@ -581,7 +581,7 @@
               <!-- The anonymized preview failed -->
               <div class="rp-state rp-error" role="alert" v-else-if="previewStatus === 'error'">
                 <strong>Couldn't apply the redactions</strong>
-                <p>Unable to generate the anonymized preview. The latest redactions have not been verified.</p>
+                <p>{{ previewErrorText || 'Unable to generate the anonymized preview. The latest redactions have not been verified.' }}</p>
                 <div class="rp-state-actions"><button class="btn btn-ink btn-sm" type="button" @click="retryPreview()">Retry preview</button></div>
               </div>
               <div class="rp-state rp-empty" v-else-if="detectedType === 'repo' &amp;&amp; !previewFile &amp;&amp; !readme &amp;&amp; previewStatus === 'idle'">

@@ -242,6 +242,8 @@ export const EXPECTED_CLIENT_ERRORS: ReadonlySet<string> = new Set([
   "gist_not_found", "gist_expired", "gist_not_ready",
   "pull_request_not_found", "pull_request_expired", "pull_request_not_ready",
   "conf_not_found", "conference_not_found", "repoId_already_used", "invalid_repoId",
+  // A newer keystroke replaced this anonymize-form preview.
+  "preview_superseded",
 ]);
 
 export type ErrorLogOptions = {
