@@ -119,7 +119,9 @@ export const LOG_EVENTS: Record<string, string> = {
   "waiting for rate limit gate": "waiting_for_rate_limit_gate",
   "webhook processing failed": "webhook_processing_failed",
   "write failed": "write_failed",
-  "zip stream failed": "zip_stream_failed"
+  "zip stream failed": "zip_stream_failed",
+  "anonymization preview": "anonymization_preview",
+  "event loop blocked": "event_loop_blocked"
 };
 
 // Literal path segments allowed in an external endpoint label (see githubEndpoint).

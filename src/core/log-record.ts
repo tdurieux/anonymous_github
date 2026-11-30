@@ -30,7 +30,7 @@ const UPSTREAM_HOSTS = ["github.com", "api.github.com", "codeload.github.com", "
 const UPSTREAM_ENDPOINT = new RegExp(`^/(?:(?:${UPSTREAM_ENDPOINT_SEGMENTS.join("|")}|\\{owner\\}|\\{repo\\}|\\{id\\}|\\*)(?:/|$)){0,8}$`);
 export const LOG_NUMBERS = ["memoryUsedBytes", "memoryFileCacheBytes", "memoryWorkingSetBytes", "memoryWorkingSetRatio", "quotaUsedRepositories", "quotaRepositoryLimit", "quotaUsedBytes", "quotaRequestedBytes", "quotaProjectedBytes", "quotaStorageLimit", "restartMs", "exitCode","droppedLogsInterval","expectedBytes", "measuredMs", "unattributedMs", "overlapMs","status", "httpStatus", "ms", "firstByteMs", "responseMs", "bytes", "bytesPerSecond",
   "attempt", "rss", "memoryLimitBytes", "memoryRatio", "uptime", "activeRequests", "waiting", "active", "delayed", "failed",
-  "oldestWaitingMs", "droppedLogs", "loopP95Ms", "upstreamStatus"];
+  "oldestWaitingMs", "droppedLogs", "loopP95Ms", "upstreamStatus", "inputBytes", "termCount", "loopMaxMs", "loopP99Ms"];
 export const LOG_STAGES = ["transfer", "database","repository", "credential_resolution", "upstream", "cache_lookup", "cache_fill", "worker_wait", "anonymize", "streamer_headers"];
 export function logRecord(level: string, module: string, args: unknown[]) {
   const context = logContext.getStore() || {};

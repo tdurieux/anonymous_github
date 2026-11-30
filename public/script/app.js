@@ -3004,8 +3004,18 @@ export const anonymizeController = function (state, http, html, params, location
               applyResult(res.data, body);
               shownKey = key;
               state.previewStatus = "ready";
-            }).catch(() => {
-              if (current === generation) state.previewStatus = "error";
+            }).catch((error) => {
+              if (current !== generation) return;
+              const code = error?.data?.error;
+              // A newer edit already replaced this preview on the server.
+              if (code === "preview_superseded") return;
+              state.previewStatus = "error";
+              state.previewErrorText = "";
+              if (code === "anonymization_timeout" || code === "preview_busy") {
+                translate("ERRORS." + code).then(text => {
+                  if (current === generation && text !== "ERRORS." + code) state.previewErrorText = text;
+                }, () => {});
+              }
             });
           }, 200);
         };

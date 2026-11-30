@@ -1,7 +1,12 @@
 import * as express from "express";
 import { isPreservedPath, normalizePreserveFiles } from "../../core/preserve-files";
 import { isSafeSourcePath } from "../../core/source-file-list";
-import { ContentAnonimizer } from "../../core/anonymize-utils";
+import { anonymizePreview } from "../../core/preview-anonymizer";
+import { setLogContext, validProjectId } from "../../core/log-context";
+import { createLogger } from "../../core/logger";
+import AnonymousError from "../../core/AnonymousError";
+
+const logger = createLogger("preview");
 import { handleError } from "./route-utils";
 import { ensureAuthenticated } from "./connection";
 
@@ -57,19 +62,38 @@ router.post("/", async (req: express.Request, res: express.Response) => {
     // Image/link options and self-link rewriting still apply.
     const terms = isPreservedPath(opt.filePath, preserveFiles) ? [] : opt.terms;
     res.set("Cache-Control", "private, no-store");
-    // Construct one anonymizer per snippet so the wasAnonymized flag is per
-    // input. ContentAnonimizer is cheap to instantiate.
-    const outputs = inputs.map((content) => {
-      const a = new ContentAnonimizer({
+    // Trace the preview to its project: the form sends the anonymized ID it
+    // will create or update, and the size of what it asked to anonymize.
+    if (typeof opt.repoId === "string" && validProjectId(opt.repoId)) setLogContext({ repoId: opt.repoId });
+    const trace = { inputBytes: inputs.reduce((sum, value) => sum + Buffer.byteLength(value), 0),
+      termCount: Array.isArray(terms) ? terms.length : 0, startedAt: Date.now() };
+    // The client gives up on a preview it no longer shows; stop its worker.
+    const aborted = new AbortController();
+    res.once("close", () => { if (!res.writableFinished) aborted.abort(); });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const owner = String((req.user as any)?.user?._id || req.ip);
+    // Slow or failed previews record what was asked, so a stalled form can be
+    // traced to its project and to the size of its input and term list.
+    const traceSlow = (code?: string) => {
+      const ms = Date.now() - trace.startedAt;
+      if (code === "preview_superseded") return;
+      if (code || ms >= 500) logger.info("anonymization preview", { inputBytes: trace.inputBytes, termCount: trace.termCount, ms, code });
+    };
+    let outputs: string[];
+    try {
+      outputs = await anonymizePreview(owner, inputs, {
         terms: Array.isArray(terms) ? terms : [],
         image: opt.image,
         link: opt.link,
         repoName: opt.repoName,
         branchName: opt.branchName,
         repoId: opt.repoId,
-      });
-      return a.anonymize(content);
-    });
+      }, aborted.signal);
+    } catch (error) {
+      traceSlow(error instanceof AnonymousError ? error.message : "anonymization_worker_failed");
+      throw error;
+    }
+    traceSlow();
 
     if (single) {
       return res.json({ content: outputs[0] });
