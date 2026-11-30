@@ -4,6 +4,14 @@ import AnonymousError from "./AnonymousError";
 import FileModel from "./model/files/files.model";
 import { FILE_LISTING_LIMIT } from "./file-tree";
 import { anonymizePathCompiled, compileTerms } from "./anonymize-utils";
+import { AsyncCache } from "./async-cache";
+
+// Counting a large repository's files scans its whole index range (0.5-1.5 s
+// for 400k+ files) and the tree browser asks again on every folder it opens.
+// A tree generation never changes, so its counts are cached; legacy trees are
+// keyed by commit and kept briefly.
+const generationCounts = new AsyncCache<{ _id: string; count: number }[]>(30 * 60_000, 512);
+const legacyCounts = new AsyncCache<{ _id: string; count: number }[]>(5 * 60_000, 128);
 
 /** Only return the current folder and its immediate children, never a whole tree. */
 export async function folderCounts(repo: Repository, requestedPath: unknown): Promise<Record<string, number>> {
@@ -36,18 +44,10 @@ export async function folderCounts(repo: Repository, requestedPath: unknown): Pr
     ] } : { $arrayElemAt: [{ $split: ["$path", "/"] }, 0] }, count: { $sum: 1 } } },
     { $limit: FILE_LISTING_LIMIT + 1 },
   ]).option({ maxTimeMS: 2000, allowDiskUse: true });
-  let rows: { _id: string; count: number }[];
-  try {
-    // The short planner trial can favor the size-first index despite its
-    // document fetches. Legacy snapshots still use the default planner.
-    rows = await aggregate().option(repo.model.treeGeneration ? { hint: "file_counts_covering" } : {}).exec();
-  } catch (error) {
-    // During an additive rollout the index may not be ready yet. Retry only
-    // the missing-hint planning error, never timeouts or execution failures.
-    if (!repo.model.treeGeneration || !(error instanceof Error) || !("code" in error) || error.code !== 2 ||
-        !/hint provided does not correspond to an existing index/.test(error.message || "")) throw error;
-    rows = await aggregate().exec();
-  }
+  const generation = repo.model.treeGeneration;
+  const cache = generation ? generationCounts : legacyCounts;
+  const key = JSON.stringify([repo.repoId, generation || `legacy:${repo.model.source?.commit || ""}`, originalPath]);
+  const rows = await cache.get(key, () => countRows(!!generation, aggregate));
   if (rows.length > FILE_LISTING_LIMIT) throw new AnonymousError("file_listing_too_large", { httpStatus: 413 });
   const counts: Record<string, number> = Object.create(null);
   const compiled = compileTerms(repo.options.terms || []);
@@ -61,3 +61,21 @@ export async function folderCounts(repo: Repository, requestedPath: unknown): Pr
   counts[requestedPath] = total;
   return counts;
 }
+
+type CountRows = { _id: string; count: number }[];
+async function countRows(generation: boolean, aggregate: () => ReturnType<typeof FileModel.aggregate<{ _id: string; count: number }>>): Promise<CountRows> {
+  try {
+    // The short planner trial can favor the size-first index despite its
+    // document fetches. Legacy snapshots still use the default planner.
+    return await aggregate().option(generation ? { hint: "file_counts_covering" } : {}).exec();
+  } catch (error) {
+    // During an additive rollout the index may not be ready yet. Retry only
+    // the missing-hint planning error, never timeouts or execution failures.
+    if (!generation || !(error instanceof Error) || !("code" in error) || error.code !== 2 ||
+        !/hint provided does not correspond to an existing index/.test(error.message || "")) throw error;
+    return await aggregate().exec();
+  }
+}
+
+/** Test hook. */
+export function clearFolderCountCache() { generationCounts.clear(); legacyCounts.clear(); }

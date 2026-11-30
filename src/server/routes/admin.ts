@@ -11,12 +11,13 @@ import { Queue, JobType } from "bullmq";
 import * as express from "express";
 import AnonymousError from "../../core/AnonymousError";
 import AnonymizedRepositoryModel from "../../core/model/anonymizedRepositories/anonymizedRepositories.model";
+import { REPOSITORY_ID_COLLATION } from "../../core/repository-id";
 import ConferenceModel from "../../core/model/conference/conferences.model";
 import UserModel from "../../core/model/users/users.model";
 import { addRemovalJob, cacheQueue, downloadQueue, removeQueue } from "../../queue";
 import { queryMetrics } from "../../queue/queueMetrics";
 import {
-  computeStats,
+  getCurrentStats,
   HomeStatsHistoryRow,
   mergeCurrentStatsIntoHistory,
 } from "../dailyStatsSnapshot";
@@ -121,7 +122,9 @@ async function issueNames(repoIds: string[], userIds: string[]) {
   const users: Record<string, string> = {};
   if (AnonymizedRepositoryModel.db.readyState !== 1 || (!repoIds.length && !userIds.length)) return { repos, users };
   try {
-    const found = repoIds.length ? await AnonymizedRepositoryModel.find({ repoId: { $in: repoIds.slice(0, 100) } }, { repoId: 1, owner: 1, status: 1, "source.repositoryName": 1 }).lean().maxTimeMS(2000) : [];
+    const found = repoIds.length ? await AnonymizedRepositoryModel.find({ repoId: { $in: repoIds.slice(0, 100) } }, { repoId: 1, owner: 1, status: 1, "source.repositoryName": 1 })
+      // The repoId index is case-insensitive; without its collation this scanned all repositories.
+      .collation(REPOSITORY_ID_COLLATION).lean().maxTimeMS(2000) : [];
     const owners = [...new Set([...found.map(repo => String(repo.owner || "")).filter(id => /^[a-f0-9]{24}$/.test(id)), ...userIds.slice(0, 100)])];
     const named = owners.length ? await UserModel.find({ _id: { $in: owners } }, { username: 1 }).lean().maxTimeMS(2000) : [];
     for (const user of named) users[String(user._id)] = String(user.username);
@@ -207,6 +210,25 @@ function pickQueue(name: string): Queue | null {
   if (name === "remove") return removeQueue;
   return null;
 }
+
+/** IDs of repositories whose repoId or source owner/name equals the search, through their indexes. */
+export async function exactRepositoryMatches(search: string) {
+  const term = search.trim();
+  if (!/^[A-Za-z0-9_.-]{1,200}(?:\/[A-Za-z0-9_.-]{1,200})?$/.test(term)) return [];
+  const [byId, bySource] = await Promise.all([
+    term.includes("/") ? [] : AnonymizedRepositoryModel.find({ repoId: term }, { _id: 1 })
+      .collation(REPOSITORY_ID_COLLATION).limit(1).lean().maxTimeMS(2000),
+    AnonymizedRepositoryModel.find({ "source.repositoryName": term }, { _id: 1 }).limit(1000).lean().maxTimeMS(2000),
+  ]);
+  return [...byId, ...bySource].map(repo => repo._id);
+}
+
+// Repository counts by status sum a field over every repository (300k docs,
+// ~0.4 s). Admin pages poll them; a minute-old breakdown is fine.
+const statusBreakdownCache = new AsyncCache<{ _id: string; count: number; storage: number }[]>(60_000, 1);
+const cachedStatusBreakdown = () => statusBreakdownCache.get("all", () => AnonymizedRepositoryModel.aggregate([
+  { $group: { _id: "$status", count: { $sum: 1 }, storage: { $sum: "$size.storage" } } },
+]));
 
 function escapeRegex(s: string): string {
   return s.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
@@ -796,9 +818,7 @@ router.get("/overview", async (req, res) => {
       rCounts,
       cCounts,
     ] = await Promise.all([
-      AnonymizedRepositoryModel.aggregate([
-        { $group: { _id: "$status", count: { $sum: 1 }, storage: { $sum: "$size.storage" } } },
-      ]),
+      cachedStatusBreakdown(),
       AnonymizedRepositoryModel.countDocuments({
         status: "error",
         statusDate: { $gte: now24h },
@@ -880,7 +900,7 @@ router.get("/overview", async (req, res) => {
         nbPageViews: d.nbPageViews,
         nbPullRequests: d.nbPullRequests,
       }));
-      history = mergeCurrentStatsIntoHistory(rows, await computeStats());
+      history = mergeCurrentStatsIntoHistory(rows, await getCurrentStats());
     } catch {
       // DailyStats collection might not exist yet
     }
@@ -943,9 +963,7 @@ router.get("/stats", async (req, res) => {
   try {
     const [statusBreakdown, recentErrors, totalUsers, totalConferences] =
       await Promise.all([
-        AnonymizedRepositoryModel.aggregate([
-          { $group: { _id: "$status", count: { $sum: 1 }, storage: { $sum: "$size.storage" } } },
-        ]),
+        cachedStatusBreakdown(),
         AnonymizedRepositoryModel.countDocuments({
           status: "error",
           statusDate: { $gte: new Date(Date.now() - 1000 * 60 * 60 * 24) },
@@ -982,16 +1000,24 @@ router.get("/repos", async (req, res) => {
 
   // multi-field search: repoId, source.repositoryName, statusMessage, conference
   if (req.query.search) {
-    const escaped = escapeRegex(req.query.search as string);
-    const re = { $regex: escaped, $options: "i" };
-    query.push({
-      $or: [
-        { repoId: re },
-        { "source.repositoryName": re },
-        { statusMessage: re },
-        { conference: re },
-      ],
-    });
+    const search = req.query.search as string;
+    // Most searches are a repository ID or owner/name copied from a link or
+    // the errors page. Those use the indexes; a case-insensitive substring
+    // regex scans all 300k repositories (5 s, three times per page).
+    const exact = await exactRepositoryMatches(search);
+    if (exact.length) {
+      query.push({ _id: { $in: exact } });
+    } else {
+      const re = { $regex: escapeRegex(search), $options: "i" };
+      query.push({
+        $or: [
+          { repoId: re },
+          { "source.repositoryName": re },
+          { statusMessage: re },
+          { conference: re },
+        ],
+      });
+    }
   }
 
   // filter by owner username
