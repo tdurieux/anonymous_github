@@ -10,6 +10,7 @@ import { boundedZip } from "./bounded-zip";
 import GitHubDownload from "./source/GitHubDownload";
 import { classifyGitHubMissError } from "./source/GitHubBase";
 import AnonymousError from "./AnonymousError";
+import { codeUpstreamError } from "./upstream-error";
 import {
   AnonymizeTransformer,
   anonymizePathCompiled,
@@ -169,16 +170,27 @@ export async function streamAnonymizedZip(
     output.destroy();
     archive.abort();
   };
-  const fail = (error: Error) => {
+  const fail = (raw: Error) => {
     if (stopped) return;
+    // GitHub refusing or failing the archive is an upstream outcome with a
+    // code; only 5xx and unexpected errors are faults.
+    const error = codeUpstreamError(raw) as Error;
+    const status = (error as { httpStatus?: number }).httpStatus;
     recordResponseFailure(res, "unknown", "local_abort");
-    logger.error("zip stream failed", serializeError(error));
+    logger[error instanceof AnonymousError && status !== undefined && status < 500 ? "warn" : "error"](
+      "zip stream failed", serializeError(error));
     stop();
     const destroyable = res as unknown as {
+      headersSent?: boolean;
+      status?: (code: number) => { json: (body: unknown) => void };
       destroy?: (err?: Error) => void;
       end?: () => void;
     };
-    if (typeof destroyable.destroy === "function") {
+    // Before any archive byte, answer with the code so the API can relay it
+    // instead of reporting a cut connection as zip_not_available.
+    if (destroyable.headersSent === false && typeof destroyable.status === "function" && error instanceof AnonymousError) {
+      destroyable.status(status || 502).json({ error: error.message });
+    } else if (typeof destroyable.destroy === "function") {
       destroyable.destroy(error);
     } else if (typeof destroyable.end === "function") {
       destroyable.end();

@@ -112,7 +112,7 @@ export function jsDelivrFileUrl(owner: string, repo: string, commit: string, fil
   return `https://cdn.jsdelivr.net/gh/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}@${commit}/${path}`;
 }
 
-function downloadError(error: Error, filePath: string): AnonymousError {
+export function downloadError(error: Error, filePath: string): AnonymousError {
   if (error instanceof AnonymousError) return error;
   if (error instanceof RateLimitDelayError) return new AnonymousError("github_rate_limit_exceeded", { httpStatus: 429, cause: error });
   const response = error as Error & { response?: { statusCode?: number }; status?: number; httpStatus?: number };

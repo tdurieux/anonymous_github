@@ -11,12 +11,19 @@ import AnonymousError from "../core/AnonymousError";
 import { handleError } from "../server/routes/route-utils";
 import { lookup } from "mime-types";
 import { streamAnonymizedZip } from "../core/zipStream";
+import { isUpstreamError } from "../core/upstream-error";
+import { downloadError } from "../core/source/GitHubStream";
 
 // The API relays these replies and logs each request's end state, so expected
 // outcomes are only debug here. Faults keep their level and streamer stack.
 function replyError(error: unknown, res: express.Response) {
   handleError(error, res, undefined, { internal: true });
 }
+
+// A raw GitHub reply that escaped a file download (for example while checking
+// an LFS pointer) gets the file-level code the download path would give it.
+const fileError = (error: unknown, filePath: string) =>
+  isUpstreamError(error) ? downloadError(error as Error, filePath) : error;
 
 export const router = express.Router();
 
@@ -133,7 +140,7 @@ router.post("/", async (req: express.Request, res: express.Response) => {
         content.destroy();
       }
       const streaming = res.headersSent;
-      replyError(error, res);
+      replyError(fileError(error, filePath), res);
       if (streaming && !res.writableEnded) res.destroy();
       anonymizer.destroy();
     }
@@ -156,7 +163,7 @@ router.post("/", async (req: express.Request, res: express.Response) => {
       res.status(409).end();
       return;
     }
-    replyError(error, res);
+    replyError(fileError(error, filePath), res);
   }
 });
 
