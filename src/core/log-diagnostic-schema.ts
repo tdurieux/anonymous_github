@@ -969,11 +969,15 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   "src/core/folder-counts.ts": [
     "<anonymous>",
     "aggregate",
+    "clearFolderCountCache",
+    "countRows",
     "folderCounts"
   ],
   "build/core/folder-counts.js": [
     "<anonymous>",
     "aggregate",
+    "clearFolderCountCache",
+    "countRows",
     "folderCounts"
   ],
   "src/core/github-app.ts": [
@@ -1494,7 +1498,8 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "pump",
     "release",
     "settle",
-    "spawn"
+    "spawn",
+    "start"
   ],
   "build/core/preview-anonymizer.js": [
     "<anonymous>",
@@ -1510,7 +1515,8 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "pump",
     "release",
     "settle",
-    "spawn"
+    "spawn",
+    "start"
   ],
   "src/core/process-monitoring.ts": [
     "<anonymous>",
@@ -2567,9 +2573,11 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   "src/server/routes/admin.ts": [
     "<anonymous>",
     "adminUserFilter",
+    "cachedStatusBreakdown",
     "csvEscape",
     "dashboardCache",
     "escapeRegex",
+    "exactRepositoryMatches",
     "getErrorLogClient",
     "historyRows",
     "hourKey",
@@ -2585,9 +2593,11 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   "build/server/routes/admin.js": [
     "<anonymous>",
     "adminUserFilter",
+    "cachedStatusBreakdown",
     "csvEscape",
     "dashboardCache",
     "escapeRegex",
+    "exactRepositoryMatches",
     "getErrorLogClient",
     "historyRows",
     "hourKey",

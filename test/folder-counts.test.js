@@ -6,7 +6,7 @@ const Repository = require("../src/core/Repository").default;
 const Repo = require("../src/core/model/anonymizedRepositories/anonymizedRepositories.model").default;
 const File = require("../src/core/model/files/files.model").default;
 const Path = require("../src/core/model/anonymized-path").default;
-const { folderCounts } = require("../src/core/folder-counts");
+const { folderCounts, clearFolderCountCache } = require("../src/core/folder-counts");
 const { FILE_LISTING_LIMIT } = require("../src/core/file-tree");
 const uri = process.env.PERFORMANCE_MONGO_URI;
 
@@ -45,6 +45,7 @@ describe("folder count request validation", () => {
   });
   after(async () => { db.isConnected = false; await mongoose.connection.dropDatabase(); await mongoose.disconnect(); });
   beforeEach(async () => {
+    clearFolderCountCache(); // Tests reuse one repository ID and generation with new files.
     await Promise.all([Repo, File, Path].map(model => model.deleteMany({})));
     repo = new Repository(await Repo.create({ repoId: "counts", owner: new mongoose.Types.ObjectId(), status: "ready",
       statusDate: new Date(), anonymizeDate: new Date(), treeGeneration: "active", source: { type: "GitHubStream", repositoryName: "fixture/repo" }, options: { terms: [] } }));
@@ -136,6 +137,28 @@ describe("folder count request validation", () => {
       { path: "new", name: "c", size: 1, treeGeneration: "replacement" }]);
     repo.model.treeGeneration = "replacement"; await repo.model.save();
     expect(await folderCounts(new Repository(await Repo.findById(repo.model._id)), "")).to.deep.equal({ "": 2, new: 2 });
+  });
+
+  it("counts a tree generation once, then serves it from cache with the current terms", async () => {
+    await insert([{ path: "src", name: "a.js", size: 1 }, { path: "src", name: "b.js", size: 1 }]);
+    expect(await folderCounts(repo, "")).to.deep.equal({ "": 2, src: 2 });
+    const original = File.aggregate;
+    let queries = 0;
+    File.aggregate = function (...args) { queries++; return original.apply(this, args); };
+    try {
+      repo.model.options.terms = ["src"];
+      expect(await folderCounts(repo, "")).to.deep.equal({ "": 2, "XXXX-1": 2 });
+      expect(queries).to.equal(0);
+    } finally { File.aggregate = original; }
+  });
+
+  it("finds admin repository searches by exact ID or source name through the indexes", async () => {
+    const { exactRepositoryMatches } = require("../src/server/routes/admin");
+    const ids = matches => matches.map(String);
+    expect(ids(await exactRepositoryMatches("COUNTS"))).to.deep.equal([String(repo.model._id)]);
+    expect(ids(await exactRepositoryMatches("fixture/repo"))).to.deep.equal([String(repo.model._id)]);
+    expect(await exactRepositoryMatches("fixture")).to.deep.equal([]);
+    expect(await exactRepositoryMatches("not a repo id")).to.deep.equal([]);
   });
 
   it("keeps a hard bound for over-wide responses", async () => {
