@@ -11,6 +11,8 @@ export interface IFile {
   /** Internal source metadata, never returned by the public tree API. */
   upstream?: UpstreamFile;
   submodule?: "included" | "unsupported" | "unavailable" | "limit" | "nested";
+  /** Git symbolic link (mode 120000): its content is the target path. */
+  symlink?: boolean;
   name: string;
   path: string;
   repoId: string;

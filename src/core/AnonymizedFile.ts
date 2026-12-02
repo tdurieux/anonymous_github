@@ -6,7 +6,7 @@ import { probeStreamerCache } from "./streamer-cache-probe";
 import { notifyOwnerAccessProblem } from "./owner-notifications";
 import { sendSharedContent } from "./cached-response";
 import { streamResponse } from "./response-stream";
-import { join, basename, dirname } from "path";
+import { join, basename, dirname, posix } from "path";
 import { Response } from "express";
 import { Readable } from "stream";
 import { lookup } from "mime-types";
@@ -315,6 +315,42 @@ export default class AnonymizedFile {
    *
    * @returns the origin relative path of the file
    */
+  /**
+   * A git symbolic link is stored as a small file holding its target path.
+   * Serve the file it points to when that target is inside the repository,
+   * so a linked notebook renders instead of showing the link's path.
+   */
+  async followSymlink(maxHops = 5): Promise<AnonymizedFile> {
+    const file = await this.getFileInfo();
+    if (!file.symlink) return this;
+    if (maxHops <= 0) throw new AnonymousError("symlink_loop", { httpStatus: 422, object: this });
+    if (file.size != null && file.size > 4096) throw new AnonymousError("symlink_not_supported", { httpStatus: 422, object: this });
+    let target = "";
+    for await (const chunk of await this.content()) {
+      target += chunk.toString();
+      if (target.length > 4096) throw new AnonymousError("symlink_not_supported", { httpStatus: 422, object: this });
+    }
+    const resolved = posix.normalize(posix.join(file.path || "", target.trim()));
+    if (!target.trim() || posix.isAbsolute(target.trim()) || resolved === ".." || resolved.startsWith("../")) {
+      throw new AnonymousError("symlink_outside_repository", { httpStatus: 404, object: this });
+    }
+    const parent = posix.dirname(resolved);
+    const linked = await FileModel.findOne({
+      repoId: this.repository.repoId,
+      treeGeneration: this.repository.model?.treeGeneration || { $exists: false },
+      path: parent === "." ? "" : parent,
+      name: posix.basename(resolved),
+    });
+    // Links to folders and missing targets have nothing to serve.
+    if (!linked || linked.size == null) throw new AnonymousError("file_not_found", { httpStatus: 404, object: this });
+    const next = new AnonymizedFile({
+      repository: this.repository,
+      anonymizedPath: anonymizePathCompiled(resolved, compileTerms(this.repository.options.terms || [])),
+    });
+    next._file = this.visibleFile(linked);
+    return next.followSymlink(maxHops - 1);
+  }
+
   async originalPath(): Promise<string> {
     if (this.anonymizedPath == null) {
       throw new AnonymousError("path_not_specified", {

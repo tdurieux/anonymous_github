@@ -708,7 +708,7 @@ export default class GitHubStream extends GitHubBase {
         mediaType: { format: "object" },
       });
       const data = res.data as { type?: string; sha?: string; size?: number };
-      if (data.type !== "file" || !data.sha) return null;
+      if ((data.type !== "file" && data.type !== "symlink") || !data.sha) return null;
       const parent = dirname(filePath);
       return {
         name: basename(filePath),
@@ -716,6 +716,7 @@ export default class GitHubStream extends GitHubBase {
         repoId: this.data.repoId,
         sha: data.sha,
         size: data.size,
+        ...(data.type === "symlink" ? { symlink: true } : {}),
       };
     } catch (error) {
       if ((error as { status?: number }).status !== 404) throw error;
@@ -883,6 +884,7 @@ export default class GitHubStream extends GitHubBase {
         repoId: this.data.repoId,
         size: elem.size,
         ...(elem.type === "commit" ? { submodule: "unsupported" as const } : {}),
+        ...(elem.mode === "120000" ? { symlink: true } : {}),
         sha: elem.sha,
       };
     });

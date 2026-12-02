@@ -11,6 +11,8 @@ const FileSchema = new Schema({
   metadataPending: Boolean,
   upstream: { type: UpstreamFileSchema, default: undefined },
   submodule: { type: String, enum: ["included", "unsupported", "unavailable", "limit", "nested"] },
+  /** Git symbolic link (mode 120000): its content is the target path. */
+  symlink: { type: Boolean, default: undefined },
   sha: {
     type: String,
   },

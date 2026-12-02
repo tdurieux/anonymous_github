@@ -110,10 +110,10 @@ router.get(
           httpStatus: 425,
         });
       }
-      const f = new AnonymizedFile({
+      const f = await new AnonymizedFile({
         repository: repo,
         anonymizedPath,
-      });
+      }).followSymlink();
       const originalPath = await f.originalPath();
       await f.assertContentFile();
       if (!f.isFileSupported()) {
