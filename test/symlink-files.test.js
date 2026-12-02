@@ -80,6 +80,38 @@ describe("GitHub tree listing", () => {
     expect(await code("docs/folder")).to.equal("file_not_found");
   });
 
+  it("never lets a link reach outside the repository's own files", async () => {
+    await File.insertMany([
+      { repoId: "other", treeGeneration: "g1", path: "", name: "private.txt", sha: "p", size: 1 },
+      { repoId: "links", treeGeneration: "old", path: "", name: "retired.txt", sha: "r", size: 1 },
+      { repoId: "links", treeGeneration: "g1", path: "", name: ".gitmodules", sha: "m", size: 1 },
+      { repoId: "links", treeGeneration: "g1", path: "", name: "vendor", sha: "s", size: 0, submodule: "unsupported" },
+    ]);
+    const traversals = {
+      "../../../etc/passwd": "symlink_outside_repository",
+      "/etc/passwd": "symlink_outside_repository",
+      "//etc/passwd": "symlink_outside_repository",
+      "..\\..\\etc\\passwd": "symlink_outside_repository",
+      "C:/Windows/win.ini": "symlink_outside_repository",
+      "../notebooks/../../../etc/passwd": "symlink_outside_repository",
+      "..": "symlink_outside_repository",
+      ".": "file_not_found", // the docs folder itself
+      "../../": "symlink_outside_repository",
+      "": "symlink_outside_repository",
+      "nb.ipynb\0../../etc/passwd": "symlink_outside_repository",
+      "%2e%2e/%2e%2e/etc/passwd": "file_not_found",
+      "../../other/private.txt": "symlink_outside_repository",
+      "../retired.txt": "file_not_found",
+      "../.gitmodules": "file_not_found",
+      "../vendor": "file_not_found",
+    };
+    for (const [target, expected] of Object.entries(traversals)) {
+      links["docs/escape.txt"] = target;
+      const outcome = await open("docs/escape.txt").then(file => `served ${file.filePath}`, error => error.message);
+      expect(outcome, JSON.stringify(target)).to.equal(expected);
+    }
+  });
+
   it("gives the target its anonymized path", async () => {
     links["docs/hop.ipynb"] = "../notebooks/secret/data.csv";
     const file = await open("docs/hop.ipynb");

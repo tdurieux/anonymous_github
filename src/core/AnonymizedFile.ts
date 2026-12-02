@@ -330,8 +330,17 @@ export default class AnonymizedFile {
       target += chunk.toString();
       if (target.length > 4096) throw new AnonymousError("symlink_not_supported", { httpStatus: 422, object: this });
     }
-    const resolved = posix.normalize(posix.join(file.path || "", target.trim()));
-    if (!target.trim() || posix.isAbsolute(target.trim()) || resolved === ".." || resolved.startsWith("../")) {
+    // The target is untrusted repository content. It is only ever used to
+    // look up a file record of this repository's tree, never as a storage or
+    // filesystem path: what is served is that record's own path. Anything
+    // that is not a plain relative path inside the repository is refused.
+    if (!target || target.includes("\0") || target.includes("\\") || /^[a-zA-Z]:/.test(target) ||
+        posix.isAbsolute(target)) {
+      throw new AnonymousError("symlink_outside_repository", { httpStatus: 404, object: this });
+    }
+    const resolved = posix.normalize(posix.join(file.path || "", target));
+    if (resolved === "." || resolved === ".." || resolved.startsWith("../") || resolved.startsWith("/") ||
+        resolved.split("/").some(part => part === "" || part === "." || part === "..")) {
       throw new AnonymousError("symlink_outside_repository", { httpStatus: 404, object: this });
     }
     const parent = posix.dirname(resolved);
@@ -341,8 +350,8 @@ export default class AnonymizedFile {
       path: parent === "." ? "" : parent,
       name: posix.basename(resolved),
     });
-    // Links to folders and missing targets have nothing to serve.
-    if (!linked || linked.size == null) throw new AnonymousError("file_not_found", { httpStatus: 404, object: this });
+    // Links to folders, submodules and missing targets have nothing to serve.
+    if (!linked || linked.size == null || linked.submodule) throw new AnonymousError("file_not_found", { httpStatus: 404, object: this });
     const next = new AnonymizedFile({
       repository: this.repository,
       anonymizedPath: anonymizePathCompiled(resolved, compileTerms(this.repository.options.terms || [])),
