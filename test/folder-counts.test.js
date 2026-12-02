@@ -159,6 +159,19 @@ describe("folder count request validation", () => {
     expect(ids(await exactRepositoryMatches("fixture/repo"))).to.deep.equal([String(repo.model._id)]);
     expect(await exactRepositoryMatches("fixture")).to.deep.equal([]);
     expect(await exactRepositoryMatches("not a repo id")).to.deep.equal([]);
+    // Pasted links resolve to the same repository.
+    expect(ids(await exactRepositoryMatches("r/COUNTS/"))).to.deep.equal([String(repo.model._id)]);
+    expect(ids(await exactRepositoryMatches("https://anonymous.4open.science/r/counts/src/a.js"))).to.deep.equal([String(repo.model._id)]);
+    expect(ids(await exactRepositoryMatches("https://github.com/fixture/repo/tree/main"))).to.deep.equal([String(repo.model._id)]);
+  });
+
+  it("reduces pasted links to a repository ID or owner/name", () => {
+    const { repositorySearchTerm } = require("../src/server/routes/admin");
+    expect(repositorySearchTerm("r/asda-7E23/")).to.equal("asda-7E23");
+    expect(repositorySearchTerm("/w/abc/docs")).to.equal("abc");
+    expect(repositorySearchTerm("github.com/o/r.git")).to.equal("o/r");
+    expect(repositorySearchTerm(" my.org/repo ")).to.equal("my.org/repo");
+    expect(repositorySearchTerm("nmdbahjdba")).to.equal("nmdbahjdba");
   });
 
   it("keeps a hard bound for over-wide responses", async () => {

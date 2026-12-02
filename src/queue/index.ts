@@ -1,5 +1,5 @@
 import { jobTrace } from "../core/log-context";
-import { isQuotaFailure } from "../core/repository-failure-status";
+import { isExpectedDownloadFailure } from "../core/repository-failure-status";
 import UserModel from "../core/model/users/users.model";
 import { JobsOptions, Queue, Worker } from "bullmq";
 import config from "../config";
@@ -335,7 +335,7 @@ export function startWorker() {
   downloadWorker.on("failed", async (job, err) => {
     if (job) recordMetric("download", "failed", Date.now() - (job.processedOn || job.timestamp));
     const repoId = job?.data?.repoId;
-    logger[isQuotaFailure(err?.message) ? "warn" : "error"]("download failed", {
+    logger[isExpectedDownloadFailure(err?.message) ? "warn" : "error"]("download failed", {
       ...serializeError(err),
       repoId,
     });
