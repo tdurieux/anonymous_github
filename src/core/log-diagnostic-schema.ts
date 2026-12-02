@@ -1596,11 +1596,15 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   ],
   "src/core/repository-failure-status.ts": [
     "<anonymous>",
+    "isExpectedDownloadFailure",
+    "isOwnerFailure",
     "isQuotaFailure",
     "repositoryFailureStatus"
   ],
   "build/core/repository-failure-status.js": [
     "<anonymous>",
+    "isExpectedDownloadFailure",
+    "isOwnerFailure",
     "isQuotaFailure",
     "repositoryFailureStatus"
   ],
@@ -2588,6 +2592,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "parseSort",
     "pickQueue",
     "queueStats",
+    "repositorySearchTerm",
     "sendCsv"
   ],
   "build/server/routes/admin.js": [
@@ -2608,6 +2613,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "parseSort",
     "pickQueue",
     "queueStats",
+    "repositorySearchTerm",
     "sendCsv"
   ],
   "src/server/routes/anonymize-preview.ts": [

@@ -1,6 +1,6 @@
 import { loggedJob } from "../log-job";
 import { githubQuotaKey } from "../../core/github-token-context";
-import { isQuotaFailure } from "../../core/repository-failure-status";
+import { isExpectedDownloadFailure } from "../../core/repository-failure-status";
 import { SandboxedJob, UnrecoverableError } from "bullmq";
 import { config } from "dotenv";
 config();
@@ -146,8 +146,8 @@ export default loggedJob("download", async function (job: SandboxedJob<RepoJobDa
       throw error;
     }
     await notifyOwnerAccessProblem(repo.owner.id, error, { kind: "repository", id: String(repo.model._id) });
-    const quotaDenied = error instanceof Error && isQuotaFailure(error.message);
-    logger[quotaDenied ? "warn" : "error"]("finished with error", {
+    const expected = error instanceof Error && isExpectedDownloadFailure(error.message);
+    logger[expected ? "warn" : "error"]("finished with error", {
       ...serializeError(error),
       repoId: job.data.repoId,
       url: `/api/repo/${job.data.repoId}`,
@@ -165,8 +165,9 @@ export default loggedJob("download", async function (job: SandboxedJob<RepoJobDa
       });
     }
     // Permanent for this attempt, not for the repository: owner refresh
-    // performs admission again after capacity or the plan changes.
-    if (quotaDenied) throw new UnrecoverableError((error as Error).message);
+    // performs admission again after capacity, the plan or access changes.
+    // Retrying two seconds later fails the same way.
+    if (expected) throw new UnrecoverableError((error as Error).message);
     throw error;
   } finally {
     clearInterval(statusInterval);

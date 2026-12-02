@@ -5,6 +5,7 @@ import { logContext, validProjectId, validTraceId, validUserId } from "../core/l
 import { createLogger, reportOutputDrops } from "../core/logger";
 import type { RepoJobData } from "./index";
 import { installExternalRequestLogging } from "../core/external-request-logging";
+import { isExpectedDownloadFailure } from "../core/repository-failure-status";
 const logger = createLogger("queue");
 export function loggedJob(queue: "download" | "remove" | "cache", work: (job: SandboxedJob<RepoJobData, void>) => Promise<void>) {
   // Sandboxed processors run in their own process.
@@ -26,8 +27,10 @@ export function loggedJob(queue: "download" | "remove" | "cache", work: (job: Sa
       await work(job);
       reportOutputDrops(drops => logger.info("job completed", { queue, ms: Date.now() - started, ...drops }));
     } catch (error) {
-      const expected = error instanceof Error && ["DelayedError", "RateLimitDelayError"].includes(error.name);
-      reportOutputDrops(drops => logger[expected ? "info" : "error"]("job failed", { queue, ms: Date.now() - started, ...drops }));
+      const delayed = error instanceof Error && ["DelayedError", "RateLimitDelayError"].includes(error.name);
+      // Owner access or quota: the job gives up on purpose (UnrecoverableError).
+      const givenUp = error instanceof Error && (error.name === "UnrecoverableError" || isExpectedDownloadFailure(error.message));
+      reportOutputDrops(drops => logger[delayed ? "info" : givenUp ? "warn" : "error"]("job failed", { queue, ms: Date.now() - started, ...drops }));
       throw error;
     } finally { clearInterval(heartbeat); }
   });

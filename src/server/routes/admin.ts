@@ -212,8 +212,25 @@ function pickQueue(name: string): Queue | null {
 }
 
 /** IDs of repositories whose repoId or source owner/name equals the search, through their indexes. */
+/**
+ * Admins often paste a link instead of an ID: an anonymized URL
+ * (`https://host/r/<id>/path`, `r/<id>/`) or a GitHub one
+ * (`https://github.com/owner/repo/tree/main`). Reduce those to the repository
+ * ID or owner/name so the search can use the indexes.
+ */
+export function repositorySearchTerm(search: string): string {
+  let term = search.trim();
+  const url = /^(?:https?:\/\/)?([^/\s]+\.[^/\s]+)(\/.*)?$/i.exec(term);
+  const host = url && /\//.test(term) ? url[1].toLowerCase() : "";
+  if (host) term = url![2] || "";
+  const parts = term.split("/").filter(Boolean);
+  if (/^(?:r|w|repository)$/i.test(parts[0] || "") && parts[1]) return parts[1];
+  if (host === "github.com" || host === "www.github.com") return parts.slice(0, 2).join("/").replace(/\.git$/i, "");
+  return host ? search.trim() : parts.join("/") || search.trim();
+}
+
 export async function exactRepositoryMatches(search: string) {
-  const term = search.trim();
+  const term = repositorySearchTerm(search);
   if (!/^[A-Za-z0-9_.-]{1,200}(?:\/[A-Za-z0-9_.-]{1,200})?$/.test(term)) return [];
   const [byId, bySource] = await Promise.all([
     term.includes("/") ? [] : AnonymizedRepositoryModel.find({ repoId: term }, { _id: 1 })
@@ -1008,7 +1025,7 @@ router.get("/repos", async (req, res) => {
     if (exact.length) {
       query.push({ _id: { $in: exact } });
     } else {
-      const re = { $regex: escapeRegex(search), $options: "i" };
+      const re = { $regex: escapeRegex(repositorySearchTerm(search)), $options: "i" };
       query.push({
         $or: [
           { repoId: re },
