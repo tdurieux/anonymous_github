@@ -1,15 +1,21 @@
-import Repository from "./Repository";
+import type Repository from "./Repository";
 import AnonymizedFile from "./AnonymizedFile";
 import AnonymousError from "./AnonymousError";
 import FileModel from "./model/files/files.model";
 import { FILE_LISTING_LIMIT } from "./file-tree";
 import { anonymizePathCompiled, compileTerms } from "./anonymize-utils";
 import { AsyncCache } from "./async-cache";
+import FolderCountModel from "./model/folder-counts";
+import { isConnected } from "../server/database";
+import { createLogger, serializeError } from "./logger";
+
+const logger = createLogger("folder-counts");
 
 // Counting a large repository's files scans its whole index range (0.5-1.5 s
 // for 400k+ files) and the tree browser asks again on every folder it opens.
-// A tree generation never changes, so its counts are cached; legacy trees are
-// keyed by commit and kept briefly.
+// A tree generation never changes, so its counts are cached in memory and
+// stored in MongoDB (computed once, at download); legacy trees are keyed by
+// commit and kept briefly in memory only.
 const generationCounts = new AsyncCache<{ _id: string; count: number }[]>(30 * 60_000, 512);
 const legacyCounts = new AsyncCache<{ _id: string; count: number }[]>(5 * 60_000, 128);
 
@@ -47,7 +53,10 @@ export async function folderCounts(repo: Repository, requestedPath: unknown): Pr
   const generation = repo.model.treeGeneration;
   const cache = generation ? generationCounts : legacyCounts;
   const key = JSON.stringify([repo.repoId, generation || `legacy:${repo.model.source?.commit || ""}`, originalPath]);
-  const rows = await cache.get(key, () => countRows(!!generation, aggregate));
+  // Recovering a file of a truncated tree adds rows to the active
+  // generation, so only complete trees have stable counts to store.
+  const stored = !!generation && !repo.model.truncatedFolders?.length && isConnected;
+  const rows = await cache.get(key, () => stored ? storedRows(key, aggregate) : countRows(!!generation, aggregate));
   if (rows.length > FILE_LISTING_LIMIT) throw new AnonymousError("file_listing_too_large", { httpStatus: 413 });
   const counts: Record<string, number> = Object.create(null);
   const compiled = compileTerms(repo.options.terms || []);
@@ -75,6 +84,30 @@ async function countRows(generation: boolean, aggregate: () => ReturnType<typeof
         !/hint provided does not correspond to an existing index/.test(error.message || "")) throw error;
     return await aggregate().exec();
   }
+}
+
+async function storedRows(key: string, aggregate: Parameters<typeof countRows>[1]): Promise<CountRows> {
+  const saved = await FolderCountModel.findById(key, { rows: 1 }).lean().maxTimeMS(1000).exec()
+    .catch(error => { logger.warn("stored folder counts unavailable", serializeError(error)); return null; });
+  if (saved) return saved.rows;
+  const rows = await countRows(true, aggregate);
+  // An over-wide listing is rejected on every request; don't store it.
+  if (rows.length <= FILE_LISTING_LIMIT) {
+    await FolderCountModel.updateOne({ _id: key }, { $setOnInsert: { rows, createdAt: new Date() } }, { upsert: true })
+      .maxTimeMS(2000).exec().catch(error => logger.warn("storing folder counts failed", serializeError(error)));
+  }
+  return rows;
+}
+
+/**
+ * Count the root of a freshly downloaded tree in the background job, so the
+ * first visitor of a large repository doesn't wait for it.
+ */
+export async function warmFolderCounts(repo: Repository): Promise<void> {
+  if (!repo.model.treeGeneration || repo.model.truncatedFolders?.length) return;
+  await folderCounts(repo, "").catch(error => {
+    if (!(error instanceof AnonymousError)) logger.warn("folder count warm-up failed", serializeError(error));
+  });
 }
 
 /** Test hook. */

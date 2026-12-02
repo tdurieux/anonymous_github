@@ -971,14 +971,18 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "aggregate",
     "clearFolderCountCache",
     "countRows",
-    "folderCounts"
+    "folderCounts",
+    "storedRows",
+    "warmFolderCounts"
   ],
   "build/core/folder-counts.js": [
     "<anonymous>",
     "aggregate",
     "clearFolderCountCache",
     "countRows",
-    "folderCounts"
+    "folderCounts",
+    "storedRows",
+    "warmFolderCounts"
   ],
   "src/core/github-app.ts": [
     "<anonymous>",
@@ -1314,6 +1318,12 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "<anonymous>"
   ],
   "build/core/model/files/files.types.js": [
+    "<anonymous>"
+  ],
+  "src/core/model/folder-counts.ts": [
+    "<anonymous>"
+  ],
+  "build/core/model/folder-counts.js": [
     "<anonymous>"
   ],
   "src/core/model/github-installation.ts": [

@@ -94,6 +94,7 @@ async function buildPathIndex(repoId: string, key: string, terms: string[], gene
 }
 import { IFile, IFileDocument } from "./model/files/files.types";
 import AnonymizedFile from "./AnonymizedFile";
+import { warmFolderCounts } from "./folder-counts";
 import { FilterQuery, UpdateQuery } from "mongoose";
 function anonymizeTreeRecursive(
   tree: IFile[],
@@ -889,6 +890,8 @@ export default class Repository {
     // are handled by the route layer; nothing to materialise here.
     await this.updateStatus(RepositoryStatus.READY);
     await this.computeSize();
+    // Count the root now, off the request path: 0.1-0.4 s on large trees.
+    await warmFolderCounts(this);
   }
 
   /**
