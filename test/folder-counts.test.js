@@ -6,6 +6,7 @@ const Repository = require("../src/core/Repository").default;
 const Repo = require("../src/core/model/anonymizedRepositories/anonymizedRepositories.model").default;
 const File = require("../src/core/model/files/files.model").default;
 const Path = require("../src/core/model/anonymized-path").default;
+const Stored = require("../src/core/model/folder-counts").default;
 const { folderCounts, clearFolderCountCache } = require("../src/core/folder-counts");
 const { FILE_LISTING_LIMIT } = require("../src/core/file-tree");
 const uri = process.env.PERFORMANCE_MONGO_URI;
@@ -41,12 +42,12 @@ describe("folder count request validation", () => {
   before(async () => {
     if (!/\/perf_test_[A-Za-z0-9_-]+(?:\?|$)/.test(uri)) throw Error("An isolated perf_test_ database is required");
     await mongoose.connect(uri); db.isConnected = true;
-    await Promise.all([Repo, File, Path].map(model => model.createIndexes()));
+    await Promise.all([Repo, File, Path, Stored].map(model => model.createIndexes()));
   });
   after(async () => { db.isConnected = false; await mongoose.connection.dropDatabase(); await mongoose.disconnect(); });
   beforeEach(async () => {
     clearFolderCountCache(); // Tests reuse one repository ID and generation with new files.
-    await Promise.all([Repo, File, Path].map(model => model.deleteMany({})));
+    await Promise.all([Repo, File, Path, Stored].map(model => model.deleteMany({})));
     repo = new Repository(await Repo.create({ repoId: "counts", owner: new mongoose.Types.ObjectId(), status: "ready",
       statusDate: new Date(), anonymizeDate: new Date(), treeGeneration: "active", source: { type: "GitHubStream", repositoryName: "fixture/repo" }, options: { terms: [] } }));
   });
@@ -150,6 +151,29 @@ describe("folder count request validation", () => {
       expect(await folderCounts(repo, "")).to.deep.equal({ "": 2, "XXXX-1": 2 });
       expect(queries).to.equal(0);
     } finally { File.aggregate = original; }
+  });
+
+  it("stores a complete generation's counts so a restarted API doesn't count again", async () => {
+    await insert([{ path: "src", name: "a.js", size: 1 }, { path: "docs", name: "b.md", size: 1 }]);
+    const { warmFolderCounts } = require("../src/core/folder-counts");
+    await warmFolderCounts(repo); // the download job
+    clearFolderCountCache(); // a restart
+    const original = File.aggregate;
+    let queries = 0;
+    File.aggregate = function (...args) { queries++; return original.apply(this, args); };
+    try { expect(await folderCounts(repo, "")).to.deep.equal({ "": 2, src: 1, docs: 1 }); }
+    finally { File.aggregate = original; }
+    expect(queries).to.equal(0);
+  });
+
+  it("does not store counts of a truncated tree, which recovered files can still grow", async () => {
+    repo.model.truncatedFolders = ["src"];
+    await insert([{ path: "src", name: "a.js", size: 1 }]);
+    expect(await folderCounts(repo, "")).to.deep.equal({ "": 1, src: 1 });
+    expect(await Stored.countDocuments()).to.equal(0);
+    clearFolderCountCache();
+    await insert([{ path: "src", name: "recovered.js", size: 1 }]);
+    expect(await folderCounts(repo, "")).to.deep.equal({ "": 2, src: 2 });
   });
 
   it("finds admin repository searches by exact ID or source name through the indexes", async () => {
