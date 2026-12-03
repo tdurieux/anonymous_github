@@ -321,7 +321,7 @@ export default class AnonymizedFile {
    * so a linked notebook renders instead of showing the link's path.
    */
   async followSymlink(maxHops = 5): Promise<AnonymizedFile> {
-    const file = await this.getFileInfo();
+    const file = this._file ? this.visibleFile(this._file) : await this.getFileInfo();
     if (!file.symlink) return this;
     if (maxHops <= 0) throw new AnonymousError("symlink_loop", { httpStatus: 422, object: this });
     if (file.size != null && file.size > 4096) throw new AnonymousError("symlink_not_supported", { httpStatus: 422, object: this });

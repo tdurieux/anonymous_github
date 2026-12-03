@@ -110,10 +110,13 @@ router.get(
           httpStatus: 425,
         });
       }
-      const f = await new AnonymizedFile({
+      const requested = new AnonymizedFile({
         repository: repo,
         anonymizedPath,
-      }).followSymlink();
+      });
+      await requested.originalPath();
+      // A git symbolic link serves the file it points to (inside the repository only).
+      const f = await requested.followSymlink();
       const originalPath = await f.originalPath();
       await f.assertContentFile();
       if (!f.isFileSupported()) {
