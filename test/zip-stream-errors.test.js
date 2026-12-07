@@ -10,12 +10,13 @@ const GitHubDownload = require("../src/core/source/GitHubDownload").default;
 const { AnonymizeTransformer } = require("../src/core/anonymize-utils");
 const { streamAnonymizedZip } = require("../src/core/zipStream");
 
-async function fixture() {
+async function fixture(extra = []) {
   const zip = archiver("zip");
   const chunks = [];
   zip.on("data", chunk => chunks.push(chunk));
   const finished = once(zip, "end");
   zip.append("private source content", { name: "repo/README.md" });
+  for (const name of extra) zip.append("dots", { name });
   await zip.finalize();
   await finished;
   return Buffer.concat(chunks);
@@ -57,6 +58,28 @@ describe("ZIP stream errors", function () {
     }
   });
   }
+
+  it("skips files named with dots only instead of failing the whole archive", async function () {
+    const input = await fixture(["repo/...", "repo/data/...", "repo/..../x.txt"]);
+    const previous = got.stream;
+    const response = new PassThrough();
+    const parser = require("unzip-stream").Parse();
+    const names = [], errors = [];
+    parser.on("entry", entry => { names.push(entry.path); entry.autodrain(); });
+    response.on("error", error => errors.push(error));
+    const finished = once(parser, "finish");
+    response.pipe(parser);
+    try {
+      got.stream = () => Readable.from([input]);
+      await streamAnonymizedZip({
+        repoId: "test", organization: "owner", repoName: "public", commit: "abc",
+        getToken: () => "", anonymizerOptions: { terms: [] },
+      }, response);
+      await finished;
+      expect(errors).to.deep.equal([]);
+      expect(names).to.deep.equal(["README.md"]);
+    } finally { got.stream = previous; response.destroy(); }
+  });
 
   it("rejects backslash archive entries with a specific safe error, without emitting their contents", async function () {
     const input = await fixture();
