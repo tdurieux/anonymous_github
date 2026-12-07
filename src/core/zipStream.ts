@@ -225,6 +225,15 @@ export async function streamAnonymizedZip(
         if (entry.type === "File") {
           try {
             const relativePath = entry.path.substring(entry.path.indexOf("/") + 1);
+            // unzip-stream rewrites every all-dots segment of two or more dots
+            // to ".". Git refuses "." and "..", so such an entry is a legal
+            // file such as "..." whose real name is lost: leave it out
+            // instead of failing the whole archive.
+            if (relativePath.split("/").includes(".")) {
+              logger.warn("zip entry with an all-dots name skipped", { repoId: opt.repoId });
+              entry.autodrain();
+              return;
+            }
             if (!safeRepositoryPath(relativePath)) throw new AnonymousError("zip_unsafe_entry_path", { httpStatus: 502 });
             if (relativePath.split("/").pop() === ".gitmodules") { entry.autodrain(); return; }
             if (prefix && ++childEntries > MAX_SUBMODULE_ENTRIES) throw new AnonymousError("file_too_big", { httpStatus: 413 });

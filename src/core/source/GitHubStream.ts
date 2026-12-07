@@ -80,6 +80,14 @@ export function githubRawFileUrl(
 }
 
 const LFS_POINTER = "version https://git-lfs.github.com/spec/";
+const DOWNLOAD_HOSTS = ["raw.githubusercontent.com", "media.githubusercontent.com"];
+
+// The stored size of an LFS file is its pointer's, so the size checks made
+// before streaming pass. Refuse an oversized payload from its declared length,
+// before any byte is sent, rather than cutting the response off at the limit.
+function assertDownloadSize(length: string | undefined) {
+  if (length && Number(length) > config.MAX_FILE_SIZE) throw new AnonymousError("file_too_big", { httpStatus: 413 });
+}
 
 // Yields the content unchanged, but fails with upstream_error when it is a Git LFS pointer.
 async function* lfsPointerGuard(input: AsyncIterable<Buffer | string>) {
@@ -173,9 +181,15 @@ export default class GitHubStream extends GitHubBase {
       filePath
     );
     logger.debug("downloading via raw URL (LFS)");
-    const assertDownloadUrl = (value: URL) => {
+    // GitHub answers a renamed or transferred repository's web URL with a
+    // redirect to the same raw URL under its new name, so that github.com
+    // hop is allowed. Any other github.com page (a folder's tree page, a
+    // login page) stays refused, and the bytes must come from a content host.
+    const renamedRawHop = (value: URL) =>
+      value.hostname === "github.com" && /^\/[^/]+\/[^/]+\/raw\//.test(value.pathname);
+    const assertDownloadUrl = (value: URL, hop = false) => {
       if (value.protocol !== "https:" || value.username || value.password || value.port ||
-          !["raw.githubusercontent.com", "media.githubusercontent.com"].includes(value.hostname)) {
+          !(DOWNLOAD_HOSTS.includes(value.hostname) || (hop && renamedRawHop(value)))) {
         logger.warn("rejected upstream download destination", {
           hostname: value.hostname, protocol: value.protocol,
           reason: value.protocol !== "https:" ? "protocol" : value.username || value.password ? "credentials" : value.port ? "port" : "host",
@@ -191,14 +205,14 @@ export default class GitHubStream extends GitHubBase {
         active = got.stream(url, {
           hooks: {
             beforeRequest: [async () => { await githubTokenContext(token)?.renew(); }],
-            beforeRedirect: [options => { assertDownloadUrl(options.url); }],
+            beforeRedirect: [options => { assertDownloadUrl(options.url, true); }],
           },
           headers: !token || githubTokenContext(token)?.publicRepository ? {} : { authorization: `token ${token}` },
           followRedirect: true,
         });
         active.once("response", response => {
           if (response.statusCode !== 200) return;
-          try { assertDownloadUrl(new URL(response.url)); }
+          try { assertDownloadUrl(new URL(response.url)); assertDownloadSize(response.headers["content-length"]); }
           catch (error) { active?.destroy(error as Error); }
         });
         for await (const chunk of active) yield chunk;
@@ -230,6 +244,10 @@ export default class GitHubStream extends GitHubBase {
         // owner's token to the download host or a redirect destination.
         active = got.stream(metadata.download_url, {
           hooks: { beforeRedirect: [options => { assertDownloadUrl(options.url); }] },
+        });
+        active.once("response", response => {
+          try { assertDownloadSize(response.headers["content-length"]); }
+          catch (error) { active?.destroy(error as Error); }
         });
         yield* lfsPointerGuard(active);
       }

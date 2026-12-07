@@ -3,7 +3,8 @@ const express = require("express");
 const session = require("express-session");
 const { Passport } = require("passport");
 const http = require("node:http");
-const { Readable } = require("node:stream");
+const { Readable, PassThrough } = require("node:stream");
+const { setImmediate } = require("node:timers");
 const { once } = require("node:events");
 const { randomBytes } = require("node:crypto");
 const { URL } = require("node:url");
@@ -205,6 +206,57 @@ describe("production follow-up fixes", function () {
       expect(error.message).to.equal("upstream_error"); expect(error.httpStatus).to.equal(502); expect(calls).to.have.length(1);
     });
   }
+  function rawResponse(headers, responseUrl = "https://media.githubusercontent.com/media/owner/repo/pinned/file.bin") {
+    const calls = [];
+    stub(got, "stream", (url, options) => {
+      const s = new PassThrough();
+      calls.push({ url, options, stream: s });
+      setImmediate(() => { s.emit("response", { statusCode: 200, url: responseUrl, headers }); s.end("payload"); });
+      return s;
+    });
+    return calls;
+  }
+  it("follows a renamed repository's github.com redirect but only reads from a content host", async () => {
+    const calls = rawResponse({ "content-length": "7" });
+    const s = new GitHubStream({ repoId: "renamed", organization: "owner", repoName: "old-name", commit: "pinned", getToken: () => "" });
+    expect((await collect(s.downloadFileViaRaw("", "file.bin"))).toString()).to.equal("payload");
+    const [redirect] = calls[0].options.hooks.beforeRedirect;
+    expect(() => redirect({ url: new URL("https://github.com/owner/new-name/raw/pinned/file.bin") })).not.to.throw();
+    expect(() => redirect({ url: new URL("https://media.githubusercontent.com/media/owner/new-name/pinned/file.bin") })).not.to.throw();
+    for (const url of ["https://attacker.test/file", "http://github.com/owner/repo/raw/pinned/file.bin", "https://github.com:8443/owner/repo/raw/pinned/file.bin",
+      "https://github.com/owner/repo/tree/main/folder", "https://github.com/login?return_to=/owner/repo/raw/pinned/file.bin", "https://github.com/owner/raw/pinned"])
+      expect(() => redirect({ url: new URL(url) })).to.throw("upstream_error");
+  });
+  it("does not accept content served from github.com itself", async () => {
+    rawResponse({}, "https://github.com/login");
+    const s = new GitHubStream({ repoId: "login-page", organization: "owner", repoName: "repo", commit: "pinned", getToken: () => "" });
+    const error = await collect(s.downloadFileViaRaw("", "file.bin")).catch(error => error);
+    expect(error.message).to.equal("upstream_error");
+  });
+  it("refuses an LFS payload over the size limit before sending any of it", async () => {
+    rawResponse({ "content-length": String(config.MAX_FILE_SIZE + 1) });
+    const s = new GitHubStream({ repoId: "large-lfs", organization: "owner", repoName: "repo", commit: "pinned", getToken: () => "" });
+    const received = [];
+    const error = await new Promise(resolve => {
+      const input = s.downloadFileViaRaw("", "file.bin");
+      input.on("data", chunk => received.push(chunk)).on("error", resolve).on("end", () => resolve(null));
+    });
+    expect(error.message).to.equal("file_too_big"); expect(error.httpStatus).to.equal(413);
+    expect(received).to.deep.equal([]);
+  });
+  it("refuses an oversized payload from the private contents download URL", async () => {
+    const { stream, calls } = rawFallback("https://media.githubusercontent.com/media/owner/repo/pinned/file.bin", Buffer.from("x"));
+    const original = got.stream;
+    stub(got, "stream", (url, options) => {
+      if (!calls.length) return original(url, options);
+      calls.push({ url, options });
+      const result = new PassThrough();
+      setImmediate(() => { result.emit("response", { statusCode: 200, headers: { "content-length": String(config.MAX_FILE_SIZE + 1) } }); result.end("x"); });
+      return result;
+    });
+    const error = await collect(stream).catch(error => error);
+    expect(error.message).to.equal("file_too_big");
+  });
   for (const mode of ["short", "long", "fragmented"]) {
     it(`does not serve a ${mode} unresolved LFS pointer as file content`, async () => {
       const extension = mode === "short" ? "" : "ext-0-test sha256:" + "b".repeat(64) + "\n";
