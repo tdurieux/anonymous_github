@@ -182,12 +182,14 @@ export default class GitHubStream extends GitHubBase {
     );
     logger.debug("downloading via raw URL (LFS)");
     // GitHub answers a renamed or transferred repository's web URL with a
-    // redirect to its new github.com location, so github.com is allowed as
-    // an intermediate hop. The bytes must still come from a content host.
+    // redirect to the same raw URL under its new name, so that github.com
+    // hop is allowed. Any other github.com page (a folder's tree page, a
+    // login page) stays refused, and the bytes must come from a content host.
+    const renamedRawHop = (value: URL) =>
+      value.hostname === "github.com" && /^\/[^/]+\/[^/]+\/raw\//.test(value.pathname);
     const assertDownloadUrl = (value: URL, hop = false) => {
-      const hosts = hop ? ["github.com", ...DOWNLOAD_HOSTS] : DOWNLOAD_HOSTS;
       if (value.protocol !== "https:" || value.username || value.password || value.port ||
-          !hosts.includes(value.hostname)) {
+          !(DOWNLOAD_HOSTS.includes(value.hostname) || (hop && renamedRawHop(value)))) {
         logger.warn("rejected upstream download destination", {
           hostname: value.hostname, protocol: value.protocol,
           reason: value.protocol !== "https:" ? "protocol" : value.username || value.password ? "credentials" : value.port ? "port" : "host",

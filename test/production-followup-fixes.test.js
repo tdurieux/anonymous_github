@@ -223,7 +223,8 @@ describe("production follow-up fixes", function () {
     const [redirect] = calls[0].options.hooks.beforeRedirect;
     expect(() => redirect({ url: new URL("https://github.com/owner/new-name/raw/pinned/file.bin") })).not.to.throw();
     expect(() => redirect({ url: new URL("https://media.githubusercontent.com/media/owner/new-name/pinned/file.bin") })).not.to.throw();
-    for (const url of ["https://attacker.test/file", "http://github.com/owner/repo", "https://github.com:8443/owner/repo"])
+    for (const url of ["https://attacker.test/file", "http://github.com/owner/repo/raw/pinned/file.bin", "https://github.com:8443/owner/repo/raw/pinned/file.bin",
+      "https://github.com/owner/repo/tree/main/folder", "https://github.com/login?return_to=/owner/repo/raw/pinned/file.bin", "https://github.com/owner/raw/pinned"])
       expect(() => redirect({ url: new URL(url) })).to.throw("upstream_error");
   });
   it("does not accept content served from github.com itself", async () => {
