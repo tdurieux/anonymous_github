@@ -38,7 +38,7 @@ describe("AnonymizedGistSchema gist.files", function () {
 
   it("compiles gist.files as a sub-document array, not a string array", function () {
     const path = AnonymizedGistSchema.path("gist.files");
-    expect(path.constructor.name).to.equal("DocumentArrayPath");
+    expect(path.$isMongooseDocumentArray).to.equal(true);
   });
 
   it("keeps file objects when set via sub-paths (download() flow)", function () {

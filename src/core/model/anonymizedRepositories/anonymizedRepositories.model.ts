@@ -1,14 +1,12 @@
+import "../mongoose-options";
 import { model } from "mongoose";
 
-import {
-  IAnonymizedRepositoryDocument,
-  IAnonymizedRepositoryModel,
-} from "./anonymizedRepositories.types";
+import { IAnonymizedRepository, IAnonymizedRepositoryModel } from "./anonymizedRepositories.types";
 import AnonymizedRepositorySchema from "./anonymizedRepositories.schema";
 
-const AnonymizedRepositoryModel = model<IAnonymizedRepositoryDocument>(
+const AnonymizedRepositoryModel = model<IAnonymizedRepository, IAnonymizedRepositoryModel>(
   "AnonymizedRepository",
   AnonymizedRepositorySchema
-) as IAnonymizedRepositoryModel;
+);
 
 export default AnonymizedRepositoryModel;

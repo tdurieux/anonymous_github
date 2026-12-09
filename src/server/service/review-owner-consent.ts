@@ -98,6 +98,8 @@ export function createReviewOwnerConsent(
   signingKey: Buffer,
 ) {
   if (!Buffer.isBuffer(signingKey) || signingKey.length !== 32) deny("invalid");
+  // Mongoose 9 types `connection.db` as undefined until the connection opens.
+  const db = () => connection.db ?? deny("unavailable");
   const key = Buffer.from(signingKey);
   let activeTransactions = 0;
   let activeReads = 0;
@@ -161,21 +163,19 @@ export function createReviewOwnerConsent(
       // Touch the authority documents in the same transaction as the receipt.
       // Concurrent disablement, ownership changes and coauthor removal then
       // conflict with this transaction instead of producing a stale consent.
-      const user = (
-        await connection.db.collection("users").findOneAndUpdate(
-          {
-            _id: new Types.ObjectId(who.accountId),
-            $or: [{ status: "active" }, { status: { $exists: false } }],
-          },
-          { $inc: { reviewConsentRevision: 1 } },
-          {
-            session,
-            returnDocument: "after",
-            maxTimeMS: 3000,
-            projection: { externalIDs: 1 },
-          },
-        )
-      ).value;
+      const user = await db().collection("users").findOneAndUpdate(
+        {
+          _id: new Types.ObjectId(who.accountId),
+          $or: [{ status: "active" }, { status: { $exists: false } }],
+        },
+        { $inc: { reviewConsentRevision: 1 } },
+        {
+          session,
+          returnDocument: "after",
+          maxTimeMS: 3000,
+          projection: { externalIDs: 1 },
+        },
+      );
       if (!user) return deny("forbidden");
       const githubId = user.externalIDs?.github;
       const roles: Record<string, unknown>[] = [
@@ -183,20 +183,18 @@ export function createReviewOwnerConsent(
       ];
       if (typeof githubId === "string" && /^[1-9][0-9]{0,19}$/.test(githubId))
         roles.push({ "coauthors.githubId": githubId });
-      const repo = (
-        await connection.db
-          .collection("anonymizedrepositories")
-          .findOneAndUpdate(
-            { ...repository, status: "ready", $or: roles },
-            { $inc: { reviewConsentRevision: 1 } },
-            {
-              session,
-              returnDocument: "after",
-              maxTimeMS: 3000,
-              projection: { repoId: 1, owner: 1, options: 1 },
-            },
-          )
-      ).value;
+      const repo = await db()
+        .collection("anonymizedrepositories")
+        .findOneAndUpdate(
+          { ...repository, status: "ready", $or: roles },
+          { $inc: { reviewConsentRevision: 1 } },
+          {
+            session,
+            returnDocument: "after",
+            maxTimeMS: 3000,
+            projection: { repoId: 1, owner: 1, options: 1 },
+          },
+        );
       if (!repo) return deny("forbidden");
       if (
         repo.options?.expirationMode !== "never" &&
@@ -247,7 +245,7 @@ export function createReviewOwnerConsent(
         async (authority, session) => {
           decode(ticket, who);
           const id = quote.intent.clientId + ":" + quote.intent.intentId;
-          const consent = await connection.db
+          const consent = await db()
             .collection<SavedConsent>("review_owner_consents")
             .findOne({ _id: id }, { session, maxTimeMS: 3000 });
           if (
@@ -259,7 +257,7 @@ export function createReviewOwnerConsent(
           )
             return deny("forbidden");
           const collection =
-            connection.db.collection<SavedCompletion>("review_completions");
+            db().collection<SavedCompletion>("review_completions");
           let saved = await collection.findOne(
             { _id: id },
             { session, maxTimeMS: 3000 },
@@ -340,7 +338,7 @@ export function createReviewOwnerConsent(
         return deny("unavailable");
       const id = command.clientId + ":" + command.intentId;
       const collection =
-        connection.db.collection<SavedCompletion>("review_completions");
+        db().collection<SavedCompletion>("review_completions");
       const read = async (session?: ClientSession) => {
         const saved = await collection.findOne(
           { _id: id },
@@ -384,7 +382,7 @@ export function createReviewOwnerConsent(
             )
               return deny("expired");
             // The unique request document detects a reused key on another intent.
-            const requests = connection.db.collection<{
+            const requests = db().collection<{
               _id: string;
               intentId: string;
             }>("review_completion_requests");
@@ -405,7 +403,7 @@ export function createReviewOwnerConsent(
               policy: { ...saved.intent.policy },
               entitlementId: saved.intent.entitlementId,
             };
-            await connection.db
+            await db()
               .collection<{
                 _id: string;
                 clientId: string;
@@ -462,7 +460,7 @@ export function createReviewOwnerConsent(
         return deny("unavailable");
       activeReads++;
       try {
-        const saved = await connection.db
+        const saved = await db()
           .collection<SavedCompletion>("review_completions")
           .findOne(
             { _id: authenticatedClientId + ":" + intentId },
@@ -550,7 +548,7 @@ export function createReviewOwnerConsent(
         { _id: new Types.ObjectId(quote.repositoryId) },
         async (authority, session) => {
           decode(ticket, who); // Recheck expiry after waiting for authority locks.
-          const collection = connection.db.collection<SavedConsent>(
+          const collection = db().collection<SavedConsent>(
             "review_owner_consents",
           );
           const id = quote.intent.clientId + ":" + quote.intent.intentId;

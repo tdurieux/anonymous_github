@@ -1,4 +1,4 @@
-import { Document, Model } from "mongoose";
+import { HydratedDocument, Model } from "mongoose";
 
 export interface UpstreamFile {
   organization: string;
@@ -23,7 +23,10 @@ export interface IFile {
   size?: number;
 }
 
-export interface IFileDocument extends IFile, Document {
-  toString: (this: IFileDocument) => string;
+/** Instance methods defined on FileSchema. */
+export interface IFileMethods {
+  toString(): string;
 }
-export interface IFileModel extends Model<IFileDocument> {}
+/** A hydrated File document (`_id`, the `id` virtual and document methods). */
+export type IFileDocument = HydratedDocument<IFile, IFileMethods>;
+export type IFileModel = Model<IFile, object, IFileMethods>;

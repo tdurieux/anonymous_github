@@ -1,6 +1,7 @@
+import { IConference } from "./conferences.types";
 import { Schema } from "mongoose";
 
-const RepositorySchema = new Schema({
+const ConferenceSchema = new Schema<IConference>({
   name: String,
   conferenceID: {
     type: String,
@@ -55,7 +56,7 @@ const RepositorySchema = new Schema({
   },
 });
 
-RepositorySchema.index({ owners: 1 });
-RepositorySchema.index({ status: 1, endDate: 1 });
+ConferenceSchema.index({ owners: 1 });
+ConferenceSchema.index({ status: 1, endDate: 1 });
 
-export default RepositorySchema;
+export default ConferenceSchema;

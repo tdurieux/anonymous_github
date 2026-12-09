@@ -4,7 +4,7 @@ export async function hasVisibleSubmodules(repoId: string, generation?: string):
   const scope = { repoId, treeGeneration: generation || { $exists: false } };
   // Separate probes prevent the OR planner choosing a scan of every generation row.
   if (await FileModel.exists({ ...scope, name: ".gitmodules", path: "" })) return true;
-  const filter = { ...scope, submodule: { $exists: true, $ne: "included" } };
+  const filter = { ...scope, submodule: { $exists: true, $ne: "included" as const } };
   try { return !!await FileModel.exists(filter).hint("file_submodule_status"); }
   catch (error) {
     // Rolling upgrades may receive requests before the additive index is installed.

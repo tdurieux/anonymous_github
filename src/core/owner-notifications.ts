@@ -22,8 +22,8 @@ export async function resetOwnerAccessAlerts(ownerId: string, resource?: AlertRe
     const owner = new Types.ObjectId(ownerId);
     const reset = await users.findOneAndUpdate({ _id: owner }, { $inc: { accessAlertResetRevision: 1 },
       $set: { accessAlertResetUntil: new Date(Date.now() + 60000) } }, { returnDocument: "after" });
-    if (!reset.value) return;
-    const revision = reset.value.accessAlertResetRevision;
+    if (!reset) return;
+    const revision = reset.accessAlertResetRevision;
     const heartbeat = setInterval(() => {
       void users.updateOne({ _id: owner, accessAlertResetRevision: revision, accessAlertResetUntil: { $exists: true } },
         { $set: { accessAlertResetUntil: new Date(Date.now() + 60000) } }).catch(() => {});
@@ -67,7 +67,7 @@ type AlertRecord = { _id: string; state?: string; lease?: string; leaseUntil?: D
   progress?: Record<string, { claimedAt: Date; id: Types.ObjectId }>; legacyClaims?: LegacyClaim[];
   resourceRevision?: number; deferredRecoveries?: DeferredRecovery[]; dispatchPrepared?: boolean;
   deliveryProgress?: { completedAt: Date; id: string }; failureCode?: string };
-const alertCollection = (name = RECIPIENT_ALERTS) => UserModel.db.collection(name) as unknown as mongo.Collection<AlertRecord>;
+const alertCollection = (name = RECIPIENT_ALERTS) => UserModel.db.collection<AlertRecord>(name);
 const MIGRATION = "recipient-alerts-v2";
 const PENDING_LEASE_MS = 60000;
 const expiredPending = () => ({ state: "pending", claimedAt: { $lte: new Date(Date.now() - PENDING_LEASE_MS) } });

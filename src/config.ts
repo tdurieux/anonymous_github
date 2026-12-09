@@ -258,7 +258,6 @@ if (!config.SESSION_SECRET || config.SESSION_SECRET === "SESSION_SECRET") {
     );
   }
   config.SESSION_SECRET = randomBytes(32).toString("hex");
-  // eslint-disable-next-line no-console
   console.warn(
     "SESSION_SECRET not set — generated a random development secret. " +
       "Sessions will not persist across restarts. Set SESSION_SECRET in production."

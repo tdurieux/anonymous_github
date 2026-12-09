@@ -19,7 +19,7 @@ router.get(
         user = await getUser(req);
       } catch { /* not logged in */ }
       const canEdit =
-        !!user && (user.isAdmin || user.id == pr.model.owner);
+        !!user && (user.isAdmin || user.id === String(pr.model.owner));
 
       let redirectURL = null;
       if (!canEdit && pr.status == "expired" && pr.options.expirationMode == "redirect") {
@@ -70,7 +70,7 @@ router.get(
         url: redirectURL,
         lastUpdateDate: pr.model.statusDate,
         isAdmin: user?.isAdmin === true,
-        isOwner: user?.id == pr.model.owner,
+        isOwner: user?.id === String(pr.model.owner),
       });
     } catch (error) {
       handleError(error, res, req);

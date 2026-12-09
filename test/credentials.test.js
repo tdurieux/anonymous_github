@@ -56,7 +56,7 @@ describe("credential storage boundary", () => {
     expect(await getCredentialToken(owner)).to.equal("legacy");
   });
   it("uses a unique owner/provider index and hides envelopes by default", () => {
-    expect(Model.schema.indexes()).to.deep.include([{ ownerId: 1, provider: 1 }, { unique: true, background: true }]);
+    expect(Model.schema.indexes()).to.deep.include([{ ownerId: 1, provider: 1 }, { unique: true }]);
     expect(Model.schema.path("encryptedToken").options.select).to.equal(false);
     expect(credentialCipher()).to.have.property("encrypt");
   });

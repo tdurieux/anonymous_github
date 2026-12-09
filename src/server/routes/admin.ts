@@ -1,3 +1,4 @@
+import { RepositoryStatus } from "../../core/types";
 import { investigateLogs, issueRecords, logOptions, safeRedisLog } from "../admin-log-investigation";
 import { buildIssues, filterRows, issueOptions, IssueQuery, Row } from "../admin-error-issues";
 import { jobTrace } from "../../core/log-context";
@@ -13,8 +14,9 @@ import AnonymousError from "../../core/AnonymousError";
 import AnonymizedRepositoryModel from "../../core/model/anonymizedRepositories/anonymizedRepositories.model";
 import { REPOSITORY_ID_COLLATION } from "../../core/repository-id";
 import ConferenceModel from "../../core/model/conference/conferences.model";
+import { conferencePrice } from "../../core/Conference";
 import UserModel from "../../core/model/users/users.model";
-import { addRemovalJob, cacheQueue, downloadQueue, removeQueue } from "../../queue";
+import { addRemovalJob, cacheQueue, downloadQueue, removeQueue, WORKER_CONCURRENCY } from "../../queue";
 import { queryMetrics } from "../../queue/queueMetrics";
 import {
   getCurrentStats,
@@ -340,7 +342,7 @@ router.delete("/queue/:name/:repo_id", async (req, res) => {
 
     if (state === "active") {
       // Active jobs hold a worker lock — delete it so remove() succeeds
-      const client = await (queue as any).client;
+      const client = await queue.client;
       const lockKey = queue.toKey(jobId) + ":lock";
       await client.del(lockKey);
       logger.info("cleared lock for active job", { queue: queue.name, jobId });
@@ -434,7 +436,7 @@ const queueStatsCache = new Map<
 >();
 const QUEUE_STATS_CACHE_TTL = 15_000;
 
-async function queueStats(queueKey: string, queue: Queue) {
+async function queueStats(queueKey: keyof typeof WORKER_CONCURRENCY, queue: Queue) {
   const cached = queueStatsCache.get(queueKey);
   if (cached && Date.now() - cached.ts < QUEUE_STATS_CACHE_TTL) return cached.data;
 
@@ -447,7 +449,8 @@ async function queueStats(queueKey: string, queue: Queue) {
     ]);
 
   const workerCount = workers.length;
-  const concurrency = workerCount > 0 ? (workers as any)[0]?.opts?.concurrency ?? null : null;
+  // getWorkers() returns Redis client entries, which carry no worker options.
+  const concurrency = workerCount > 0 ? WORKER_CONCURRENCY[queueKey] : null;
 
   let completed24h = 0;
   let failed24h = 0;
@@ -493,7 +496,7 @@ const queuesCache = new AsyncCache<{ queues: unknown; selectedQueue: string; job
 router.get("/queues", dashboardCache, async (req, res) => {
   const search = req.query.search ? String(req.query.search).toLowerCase() : "";
   const queueName = req.query.queue ? String(req.query.queue) : "";
-  const allQueues: { key: string; label: string; queue: Queue }[] = [
+  const allQueues: { key: keyof typeof WORKER_CONCURRENCY; label: string; queue: Queue }[] = [
     { key: "download", label: "Download", queue: downloadQueue },
     { key: "remove", label: "Remove", queue: removeQueue },
     { key: "cache", label: "Cache cleanup", queue: cacheQueue },
@@ -837,7 +840,7 @@ router.get("/overview", async (req, res) => {
     ] = await Promise.all([
       cachedStatusBreakdown(),
       AnonymizedRepositoryModel.countDocuments({
-        status: "error",
+        status: RepositoryStatus.ERROR,
         statusDate: { $gte: now24h },
       }),
       UserModel.estimatedDocumentCount(),
@@ -982,7 +985,7 @@ router.get("/stats", async (req, res) => {
       await Promise.all([
         cachedStatusBreakdown(),
         AnonymizedRepositoryModel.countDocuments({
-          status: "error",
+          status: RepositoryStatus.ERROR,
           statusDate: { $gte: new Date(Date.now() - 1000 * 60 * 60 * 24) },
         }),
         UserModel.estimatedDocumentCount(),
@@ -1369,7 +1372,7 @@ router.post(
         { $set: { status: "banned" } }
       );
       const repos = await AnonymizedRepositoryModel.find(
-        { owner: user._id, status: { $nin: ["removed", "removing"] } },
+        { owner: user._id, status: { $nin: [RepositoryStatus.REMOVED, RepositoryStatus.REMOVING] } },
         { repoId: 1 }
       ).lean();
       let queued = 0;
@@ -1488,14 +1491,14 @@ router.get("/conferences", async (req, res) => {
 
   if (req.query.format === "csv") {
     const all = await ConferenceModel.find(filter).sort(sort).limit(50000).lean();
-    const rows = all.map((c: Record<string, unknown>) => ({
+    const rows = all.map((c) => ({
       conferenceID: c.conferenceID,
       name: c.name,
       status: c.status,
-      price: c.price || 0,
-      repoCount: ((c.repositories as unknown[]) || []).length,
-      startDate: c.startDate ? new Date(c.startDate as Date).toISOString() : "",
-      endDate: c.endDate ? new Date(c.endDate as Date).toISOString() : "",
+      price: conferencePrice(c),
+      repoCount: (c.repositories || []).length,
+      startDate: c.startDate ? new Date(c.startDate).toISOString() : "",
+      endDate: c.endDate ? new Date(c.endDate).toISOString() : "",
     }));
     return sendCsv(
       res,

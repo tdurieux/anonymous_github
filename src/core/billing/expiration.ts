@@ -1,3 +1,4 @@
+import { RepositoryStatus } from "../types";
 import { reconcileBillingAccount } from "./reconciliation";
 import { createLogger } from "../logger";
 import config from "../../config";
@@ -75,7 +76,7 @@ export async function reconcileNeverExpiration(now = new Date(), reconcile = rec
   const addons = new Set((await BillingGrant.find({ planId: "repo_never", revoked: false, until: { $gt: now } }).select("owner scope status until revoked").lean())
     .filter(g => usableGrant(g, now)).map(g => `${g.owner} ${g.scope}`));
   const cursor = Repo.find({ "options.expirationMode": "never", billingNeverExpiresUntil: { $exists: true },
-    status: { $nin: ["removed", "expired", "expiring", "removing"] } }).select("owner repoId billingNeverExpiresUntil").cursor();
+    status: { $nin: [RepositoryStatus.REMOVED, RepositoryStatus.EXPIRED, RepositoryStatus.EXPIRING, RepositoryStatus.REMOVING] } }).select("owner repoId billingNeverExpiresUntil").cursor();
   const deadlines = new Map<string, number>();
   const verified = new Set<string>();
   const deferred = new Set<string>();
@@ -112,7 +113,7 @@ export async function reconcileNeverExpiration(now = new Date(), reconcile = rec
         continue;
       }
     }
-    const filter = { _id: repo._id, "options.expirationMode": "never", billingNeverExpiresUntil: previous };
+    const filter = { _id: repo._id, "options.expirationMode": "never" as const, billingNeverExpiresUntil: previous };
     if (deadline <= now) {
       await Repo.updateOne(filter, { $set: { "options.expirationMode": "remove", "options.expirationDate": deadline },
         $unset: { billingNeverExpiresUntil: 1 } });

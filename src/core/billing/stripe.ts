@@ -300,7 +300,7 @@ export async function createCheckout(owner: string, planId: string, target = "",
     // Subscriptions too: their price must stay recognizable after a price change.
     const acceptedPrice = (account.checkout.params as Stripe.Checkout.SessionCreateParams).line_items?.[0]?.price;
     if (acceptedPrice) await BillingPrice.updateOne({ _id: acceptedPrice }, { $setOnInsert: { planId } }, { upsert: true });
-    const session = await stripe.checkout.sessions.create(account.checkout.params as Stripe.Checkout.SessionCreateParams, { idempotencyKey: account.checkout.key });
+    const session = await stripe.checkout.sessions.create(account.checkout.params as Stripe.Checkout.SessionCreateParams, { idempotencyKey: account.checkout.key ?? undefined });
     account.checkout.id = session.id;
     await account.save();
     return session.url;

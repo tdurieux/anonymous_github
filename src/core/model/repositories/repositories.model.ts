@@ -1,11 +1,12 @@
+import "../mongoose-options";
 import { model } from "mongoose";
 
-import { IRepositoryDocument, IRepositoryModel } from "./repositories.types";
+import { IRepository, IRepositoryModel } from "./repositories.types";
 import RepositorySchema from "./repositories.schema";
 
-const RepositoryModel = model<IRepositoryDocument>(
+const RepositoryModel = model<IRepository, IRepositoryModel>(
   "Repository",
   RepositorySchema
-) as IRepositoryModel;
+);
 
 export default RepositoryModel;
