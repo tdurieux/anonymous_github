@@ -75,7 +75,7 @@
     "mermaid": "^12.2.0",
     "mime-types": "^3.0.2",
     "minimatch": "^11.0.1",
-    "mongoose": "^7.8.13",
+    "mongoose": "^9.13.3",
     "node-schedule": "^2.1.2",
     "parse-github-url": "^1.0.4",
     "passport": "^0.7.0",
@@ -84,8 +84,8 @@
     "re2js": "^2.9.1",
     "redis": "^5.12.1",
     "sanitize-html": "^2.18.1",
-    "topojson-client": "^3.1.0",
     "stripe": "^23.1.0",
+    "topojson-client": "^3.1.0",
     "ts-custom-error": "^3.3.1",
     "unzip-stream": "^0.3.4"
   },

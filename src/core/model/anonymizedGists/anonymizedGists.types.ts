@@ -55,6 +55,8 @@ export interface IAnonymizedGist {
 }
 
 export interface IAnonymizedGistDocument extends IAnonymizedGist, Document {
+  /** String form of `_id` (Mongoose virtual, untyped on bare Document since v9). */
+  id: string;
   setLastUpdated: (this: IAnonymizedGistDocument) => Promise<void>;
 }
 export interface IAnonymizedGistModel extends Model<IAnonymizedGistDocument> {}

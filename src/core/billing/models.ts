@@ -1,3 +1,4 @@
+import "../model/mongoose-options";
 import { Schema, model } from "mongoose";
 
 // Billing records are separate from public user/repository serialization.

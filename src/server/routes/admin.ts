@@ -1,3 +1,4 @@
+import { RepositoryStatus } from "../../core/types";
 import { investigateLogs, issueRecords, logOptions, safeRedisLog } from "../admin-log-investigation";
 import { buildIssues, filterRows, issueOptions, IssueQuery, Row } from "../admin-error-issues";
 import { jobTrace } from "../../core/log-context";
@@ -837,7 +838,7 @@ router.get("/overview", async (req, res) => {
     ] = await Promise.all([
       cachedStatusBreakdown(),
       AnonymizedRepositoryModel.countDocuments({
-        status: "error",
+        status: RepositoryStatus.ERROR,
         statusDate: { $gte: now24h },
       }),
       UserModel.estimatedDocumentCount(),
@@ -982,7 +983,7 @@ router.get("/stats", async (req, res) => {
       await Promise.all([
         cachedStatusBreakdown(),
         AnonymizedRepositoryModel.countDocuments({
-          status: "error",
+          status: RepositoryStatus.ERROR,
           statusDate: { $gte: new Date(Date.now() - 1000 * 60 * 60 * 24) },
         }),
         UserModel.estimatedDocumentCount(),
@@ -1369,7 +1370,7 @@ router.post(
         { $set: { status: "banned" } }
       );
       const repos = await AnonymizedRepositoryModel.find(
-        { owner: user._id, status: { $nin: ["removed", "removing"] } },
+        { owner: String(user._id), status: { $nin: [RepositoryStatus.REMOVED, RepositoryStatus.REMOVING] } },
         { repoId: 1 }
       ).lean();
       let queued = 0;
@@ -1487,7 +1488,7 @@ router.get("/conferences", async (req, res) => {
   const filter = query.length ? { $and: query } : {};
 
   if (req.query.format === "csv") {
-    const all = await ConferenceModel.find(filter).sort(sort).limit(50000).lean();
+    const all = await ConferenceModel.find(filter).sort(sort).limit(50000).lean<Record<string, unknown>[]>();
     const rows = all.map((c: Record<string, unknown>) => ({
       conferenceID: c.conferenceID,
       name: c.name,

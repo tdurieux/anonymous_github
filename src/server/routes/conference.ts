@@ -43,7 +43,7 @@ router.get("/", async (req: express.Request, res: express.Response) => {
     const conferences = await Promise.all(
       (
         await ConferenceModel.find({
-          owners: { $in: user.model.id },
+          owners: { $in: [user.model.id] },
         })
       ).map(async (data) => {
         const conf = new Conference(data);

@@ -76,6 +76,8 @@ export interface IAnonymizedPullRequest {
 export interface IAnonymizedPullRequestDocument
   extends IAnonymizedPullRequest,
     Document {
+  /** String form of `_id` (Mongoose virtual, untyped on bare Document since v9). */
+  id: string;
   setLastUpdated: (this: IAnonymizedPullRequestDocument) => Promise<void>;
 }
 export interface IAnonymizedPullRequestModel

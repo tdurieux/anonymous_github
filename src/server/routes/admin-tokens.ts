@@ -47,7 +47,7 @@ router.post("/", async (req, res) => {
     const updated = await UserModel.findByIdAndUpdate(
       user.model.id,
       { $push: { apiTokens: entry } },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!updated) return res.status(404).json({ error: "user_not_found" });
 

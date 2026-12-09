@@ -1,3 +1,4 @@
+import "../mongoose-options";
 import { model } from "mongoose";
 
 import AnonymizedPullRequestSchema from "./anonymizedPullRequests.schema";

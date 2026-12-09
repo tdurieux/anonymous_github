@@ -1,3 +1,4 @@
+import "../mongoose-options";
 import { model, Schema, Types } from "mongoose";
 import { EncryptedToken } from "../../credential-crypto";
 

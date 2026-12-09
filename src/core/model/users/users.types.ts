@@ -32,7 +32,7 @@ export interface IUser {
   photo?: string;
   projectNames?: Map<string, string>;
 
-  repositories?: number[];
+  repositories?: string[];
   default?: {
     terms: string[];
     options: {
@@ -51,6 +51,8 @@ export interface IUser {
 }
 
 export interface IUserDocument extends IUser, Document {
+  /** String form of `_id` (Mongoose virtual, untyped on bare Document since v9). */
+  id: string;
   setLastUpdated: (this: IUserDocument) => Promise<void>;
 }
 export interface IUserModel extends Model<IUserDocument> {}

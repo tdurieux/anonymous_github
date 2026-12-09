@@ -174,7 +174,7 @@ export async function recoverStuckRemoving() {
             $or: [
               { status: RepositoryStatus.REMOVING },
               ...(bannedOwners.length ? [{
-                owner: { $in: bannedOwners },
+                owner: { $in: bannedOwners.map(String) },
                 status: { $ne: RepositoryStatus.REMOVED },
               }] : []),
               ...(job.timestamp

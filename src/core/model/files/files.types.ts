@@ -24,6 +24,8 @@ export interface IFile {
 }
 
 export interface IFileDocument extends IFile, Document {
+  /** String form of `_id` (Mongoose virtual, untyped on bare Document since v9). */
+  id: string;
   toString: (this: IFileDocument) => string;
 }
 export interface IFileModel extends Model<IFileDocument> {}

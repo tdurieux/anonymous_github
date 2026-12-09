@@ -26,7 +26,7 @@ import AnonymousError from "./AnonymousError";
 import { handleError } from "../server/routes/route-utils";
 import FileModel from "./model/files/files.model";
 import { IFile } from "./model/files/files.types";
-import { FilterQuery } from "mongoose";
+import { QueryFilter } from "mongoose";
 import { createLogger, serializeError } from "./logger";
 import { githubTokenForStreamer } from "./github-token-context";
 import { requestHeaders, startStage } from "./request-monitoring";
@@ -182,7 +182,7 @@ export default class AnonymizedFile {
 
     // Always try the path verbatim first. Most paths contain no configured
     // term, even when the repository uses custom replacements.
-    const exactQuery: FilterQuery<IFile> = {
+    const exactQuery: QueryFilter<IFile> = {
       repoId: this.repository.repoId,
       path: fileDir,
       treeGeneration: this.repository.model?.treeGeneration || { $exists: false },

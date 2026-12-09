@@ -1,3 +1,4 @@
+import { RepositoryStatus } from "../types";
 import { REPOSITORY_ID_COLLATION } from "../repository-id";
 import { randomUUID } from "crypto";
 import { createLogger } from "../logger";
@@ -39,8 +40,8 @@ export async function reserveRepository(owner: string, repoId: string, bytes: nu
   // Seed existing repositories once. Legacy review links are preserved, but they
   // count toward the owner's capacity when creating new work.
   if (!await BillingQuota.exists({ _id: limits.scope })) {
-    const existing = await RepositoryModel.find(limits.scope.startsWith("user:") ? { owner, status: { $nin: ["removed", "expired"] } }
-      : limits.scope.startsWith("conference:") ? { conference, status: { $nin: ["removed", "expired"] } } : { repoId, status: { $nin: ["removed", "expired"] } }, null,
+    const existing = await RepositoryModel.find(limits.scope.startsWith("user:") ? { owner, status: { $nin: [RepositoryStatus.REMOVED, RepositoryStatus.EXPIRED] } }
+      : limits.scope.startsWith("conference:") ? { conference, status: { $nin: [RepositoryStatus.REMOVED, RepositoryStatus.EXPIRED] } } : { repoId, status: { $nin: [RepositoryStatus.REMOVED, RepositoryStatus.EXPIRED] } }, null,
       limits.scope.startsWith("repo:") ? { collation: REPOSITORY_ID_COLLATION } : {})
       .select("repoId size owner conference").lean();
     const funded = [];
@@ -53,7 +54,7 @@ export async function reserveRepository(owner: string, repoId: string, bytes: nu
   // Only confirmed terminal repositories release capacity. Unknown reservations
   // remain until reconciled by an operator, so a crash cannot oversell capacity.
   const ledger = await BillingQuota.findById(limits.scope).lean();
-  const terminal = await RepositoryModel.find({ repoId: { $in: ledger?.allocations.map(a => a.repoId) || [] }, status: "removed" }, null, { collation: REPOSITORY_ID_COLLATION }).select("repoId").lean();
+  const terminal = await RepositoryModel.find({ repoId: { $in: ledger?.allocations.flatMap(a => a.repoId ? [a.repoId] : []) || [] }, status: RepositoryStatus.REMOVED }, null, { collation: REPOSITORY_ID_COLLATION }).select("repoId").lean();
   if (terminal.length) await BillingQuota.updateOne({ _id: limits.scope }, { $pull: { allocations: { $or: terminal.map(r => ({
     repoId: r.repoId, reservationId: ledger?.allocations.find(a => a.repoId === r.repoId)?.reservationId || { $exists: false },
   })) } } });

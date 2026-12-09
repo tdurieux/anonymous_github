@@ -1,3 +1,4 @@
+import "../mongoose-options";
 import { model } from "mongoose";
 
 import { IDailyStatsDocument, IDailyStatsModel } from "./dailyStats.types";

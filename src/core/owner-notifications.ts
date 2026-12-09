@@ -22,8 +22,8 @@ export async function resetOwnerAccessAlerts(ownerId: string, resource?: AlertRe
     const owner = new Types.ObjectId(ownerId);
     const reset = await users.findOneAndUpdate({ _id: owner }, { $inc: { accessAlertResetRevision: 1 },
       $set: { accessAlertResetUntil: new Date(Date.now() + 60000) } }, { returnDocument: "after" });
-    if (!reset.value) return;
-    const revision = reset.value.accessAlertResetRevision;
+    if (!reset) return;
+    const revision = reset.accessAlertResetRevision;
     const heartbeat = setInterval(() => {
       void users.updateOne({ _id: owner, accessAlertResetRevision: revision, accessAlertResetUntil: { $exists: true } },
         { $set: { accessAlertResetUntil: new Date(Date.now() + 60000) } }).catch(() => {});

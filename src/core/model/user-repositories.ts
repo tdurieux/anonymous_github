@@ -1,3 +1,4 @@
+import "./mongoose-options";
 import { model, Schema } from "mongoose";
 
 export type RepositoryConnection = "oauth" | "github-app";

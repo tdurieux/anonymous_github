@@ -1,8 +1,12 @@
+import { RepositoryStatus } from "../../core/types";
 import { createLogger } from "../../core/logger";
 import { REPOSITORY_ID_COLLATION } from "../../core/repository-id";
 import { notificationEmail, normalizeEmail, resetOwnerAccessAlerts } from "../../core/owner-notifications";
 import { saveRegistrationEmail } from "../../core/registration-email";
 import * as express from "express";
+import { QueryFilter } from "mongoose";
+import { IAnonymizedRepositoryDocument } from "../../core/model/anonymizedRepositories/anonymizedRepositories.types";
+import { IAnonymizedPullRequestDocument } from "../../core/model/anonymizedPullRequests/anonymizedPullRequests.types";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "crypto";
 import config from "../../config";
 import UserModel from "../../core/model/users/users.model";
@@ -179,9 +183,9 @@ router.get("/connections", async (req, res) => {
       }
       catch (error) { appErrorCode = error instanceof Error ? error.message : "github_app_reconnect_required"; }
     }
-    const repos = await RepositoryModel.find({ owner: user.id, status: { $ne: "removed" } }).select("repoId source.repositoryName githubAccess status statusDate").lean();
-    const prs = await PullRequestModel.find({ owner: user.id, status: { $ne: "removed" } }).select("pullRequestId source.repositoryFullName githubAccess status statusDate").lean();
-    const gistCount = await GistModel.countDocuments({ owner: user.id, status: { $ne: "removed" } });
+    const repos = await RepositoryModel.find({ owner: user.id, status: { $ne: RepositoryStatus.REMOVED } }).select("repoId source.repositoryName githubAccess status statusDate").lean();
+    const prs = await PullRequestModel.find({ owner: user.id, status: { $ne: RepositoryStatus.REMOVED } }).select("pullRequestId source.repositoryFullName githubAccess status statusDate").lean();
+    const gistCount = await GistModel.countDocuments({ owner: user.id, status: { $ne: RepositoryStatus.REMOVED } });
     res.json({ notificationEmail: notificationEmail(user.model.emails, user.model.notificationEmail), emailNotificationsEnabled: !!(config.RESEND_API_KEY && config.EMAIL_FROM),
       csrf: req.session.githubConnectionCSRF, appEnabled: config.GITHUB_APP_ENABLED && config.GITHUB_APP_NEW_CONNECTIONS,
       gistConnection: config.GITHUB_APP_ENABLED && credentials.some(c => c.provider === APP_PROVIDER) ? "github-app" : "oauth",
@@ -266,7 +270,10 @@ router.post("/connections/migrate", async (req, res) => {
       ...(selected.fullName && selected.fullName !== name
         ? { [isRepo ? "source.repositoryName" : "source.repositoryFullName"]: selected.fullName } : {}),
     } };
-    const result = isRepo ? await RepositoryModel.updateOne(filter, change) : await PullRequestModel.updateOne(filter, change);
+    // One filter serves both models; their `source` subdocument types differ.
+    const result = isRepo
+      ? await RepositoryModel.updateOne(filter as QueryFilter<IAnonymizedRepositoryDocument>, change)
+      : await PullRequestModel.updateOne(filter as QueryFilter<IAnonymizedPullRequestDocument>, change);
     if (!result.modifiedCount) throw appError("connection_changed", 409);
     await resetOwnerAccessAlerts(user.id, { kind: isRepo ? "repository" : "pull-request", id: String(model._id) });
     res.json({ connection, fullName: selected.fullName || name });
@@ -295,7 +302,7 @@ router.post("/connections/disconnect-oauth", async (req, res) => {
     if (!(await CredentialModel.exists({ ownerId: user.id, provider: APP_PROVIDER, revoked: { $ne: true } }))) throw appError("another_login_required", 409);
     // Confirm the remaining login still works on GitHub before revoking OAuth.
     await userInstallations(user.id);
-    const active = { owner: user.id, status: { $ne: "removed" }, "githubAccess.kind": { $ne: "github-app" } };
+    const active = { owner: user.id, status: { $ne: RepositoryStatus.REMOVED }, "githubAccess.kind": { $ne: "github-app" as const } };
     if (await RepositoryModel.exists(active) || await PullRequestModel.exists(active)) {
       throw appError("oauth_resources_remaining", 409);
     }

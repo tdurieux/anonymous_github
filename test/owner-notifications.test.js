@@ -28,9 +28,9 @@ describe("owner access notifications", () => {
       if (name === "users") return {
         findOne: async filter => String(filter._id) === ownerId ? { ...ownerState } : null,
         findOneAndUpdate: async (filter, update) => {
-          if (String(filter._id) !== ownerId) return { value: null };
+          if (String(filter._id) !== ownerId) return null;
           ownerState.accessAlertResetRevision = (ownerState.accessAlertResetRevision || 0) + update.$inc.accessAlertResetRevision;
-          Object.assign(ownerState, update.$set); return { value: { ...ownerState } };
+          Object.assign(ownerState, update.$set); return { ...ownerState };
         },
         updateOne: async (filter, update) => {
           if (String(filter._id) !== ownerId) return { matchedCount: 0 };

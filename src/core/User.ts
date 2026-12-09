@@ -1,3 +1,4 @@
+import { RepositoryStatus } from "./types";
 import config from "../config";
 import { GitHubRepositoryInfo, APP_PROVIDER, appRepositories, appUserToken } from "./github-app";
 import CredentialModel from "./model/credentials/credentials.model";
@@ -215,7 +216,7 @@ export default class User {
   }
 
   async quotaRepositories() {
-    return AnonymizedRepositoryModel.find({ owner: this.id, status: "ready",
+    return AnonymizedRepositoryModel.find({ owner: this.id, status: RepositoryStatus.READY,
       $or: [{ "options.expirationMode": "never" }, { "options.expirationDate": { $exists: false } },
         { "options.expirationDate": null }, { "options.expirationDate": { $gt: new Date() } }] })
       .select("repoId conference size sizeComputedAt treeGeneration fileMetadataRevision").lean().exec();

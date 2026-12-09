@@ -45,5 +45,8 @@ export interface IConference {
   };
 }
 
-export interface IConferenceDocument extends IConference, Document {}
+export interface IConferenceDocument extends IConference, Document {
+  /** String form of `_id` (Mongoose virtual, untyped on bare Document since v9). */
+  id: string;
+}
 export interface IConferenceModel extends Model<IConferenceDocument> {}

@@ -26,7 +26,7 @@ async function main() {
   }
   const uri = config.MONGODB_URI || `mongodb://${config.DB_USERNAME}:${config.DB_PASSWORD}@${config.DB_HOSTNAME}:27017/production`;
   await mongoose.connect(uri, { ...(config.MONGODB_URI ? {} : { authSource: "admin" }), autoIndex: false });
-  const counts = await recoverRepositoryOwners(mongoose.connection.db, {
+  const counts = await recoverRepositoryOwners(mongoose.connection.db!, {
     apply, repositoryId, concurrency, archiveUnrecoverable: args.includes("--archive-unrecoverable"),
     archiveAllOwnerless: args.includes("--archive-all-ownerless"),
     report: event => process.stdout.write(JSON.stringify(event) + "\n"),

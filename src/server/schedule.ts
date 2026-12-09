@@ -52,7 +52,7 @@ export function repositoryMaintenanceQuery(now: Date) {
     status: RepositoryStatus.READY,
     $or: [
       {
-        "options.expirationMode": { $in: ["redirect", "remove"] },
+        "options.expirationMode": { $in: ["redirect" as const, "remove" as const] },
         "options.expirationDate": { $lte: now },
       },
       {

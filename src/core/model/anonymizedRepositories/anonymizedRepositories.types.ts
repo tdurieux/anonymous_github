@@ -77,6 +77,8 @@ export interface IAnonymizedRepository {
 export interface IAnonymizedRepositoryDocument
   extends IAnonymizedRepository,
     Document {
+  /** String form of `_id` (Mongoose virtual, untyped on bare Document since v9). */
+  id: string;
   setLastUpdated: (this: IAnonymizedRepositoryDocument) => Promise<void>;
 }
 export interface IAnonymizedRepositoryModel

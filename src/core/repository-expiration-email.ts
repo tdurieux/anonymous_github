@@ -1,3 +1,4 @@
+import { Types } from "mongoose";
 import { sendTrackedEmail } from "./email-history";
 import config from "../config";
 import RepositoryModel from "./model/anonymizedRepositories/anonymizedRepositories.model";
@@ -12,7 +13,7 @@ const logger = createLogger("repository-expiration-email");
 export async function notifyRepositoryExpired(id: unknown): Promise<void> {
   if (!config.RESEND_API_KEY || !config.EMAIL_FROM) return;
   try {
-    const repo = await RepositoryModel.findOne({ _id: id, status: RepositoryStatus.EXPIRED }).lean();
+    const repo = await RepositoryModel.findOne({ _id: id as Types.ObjectId, status: RepositoryStatus.EXPIRED }).lean();
     const expirationDate = repo?.options.expirationDate;
     if (!repo || repo.options.expirationMode === "never" || !expirationDate || expirationDate > new Date()) return;
     const owner = await UserModel.findOne({ _id: repo.owner, status: { $nin: ["removed", "banned"] } }).lean();
