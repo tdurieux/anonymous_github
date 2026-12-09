@@ -160,6 +160,14 @@ for app in "${apps[@]}"; do
     [[ $protocol == recipient-v2 ]] || legacy_alerts=1
 done
 
+# Traefik adds a proxy hop in front of the API. A TRUST_PROXY hop count would
+# then resolve every visitor to Traefik's side of the bridge and the rate
+# limiters would treat all traffic as one client; the subnet form is immune.
+if grep -Eq '^[[:space:]]*TRUST_PROXY[[:space:]]*=[[:space:]]*["'\'']?-?[0-9]+["'\'']?[[:space:]]*$' .env 2>/dev/null; then
+    warn "TRUST_PROXY in .env is a hop count; use the subnet form (default: loopback,uniquelocal,cloudflare)"
+    exit 1
+fi
+
 # 1. Build
 log "Building image"
 before="$(image_id "$IMAGE")"

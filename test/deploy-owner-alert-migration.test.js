@@ -12,7 +12,7 @@ describe("owner alert migration deployment", function () {
     fs.mkdirSync(path.join(directory, "scripts"));
     fs.copyFileSync(path.join(__dirname, "../scripts/deploy.sh"), path.join(directory, "scripts/deploy.sh"));
     fs.writeFileSync(statePath, JSON.stringify({ ...options }));
-    fs.writeFileSync(path.join(directory, ".env"), "SESSION_SECRET=x\nSHARED_CACHE_ENABLED=true\nSHARED_CACHE_BYTES=\"95\"\n");
+    fs.writeFileSync(path.join(directory, ".env"), "SESSION_SECRET=x\nSHARED_CACHE_ENABLED=true\nSHARED_CACHE_BYTES=\"95\"\n" + (options.trustProxy ? `TRUST_PROXY=${options.trustProxy}\n` : ""));
     fs.writeFileSync(path.join(directory, "git"), `#!/usr/bin/env node
 const fs = require("fs"), state = JSON.parse(fs.readFileSync(process.env.TASK_DOCKER_STATE));
 fs.appendFileSync(process.env.TASK_DOCKER_LOG, JSON.stringify(["git", ...process.argv.slice(2)]) + "\\n");
@@ -166,6 +166,14 @@ finish("unexpected docker call", 2);
     expect(newWeb).to.be.greaterThan(-1); expect(stopOldApi).to.be.greaterThan(newWeb); expect(traefik).to.be.greaterThan(stopOldApi);
     expect(result.calls[stopOldApi]).to.include.members(["-t", "5"]);
     expect(composeCall(result, "stop")).to.equal(-1);
+  });
+  it("refuses to deploy while TRUST_PROXY is a hop count", () => {
+    const hopCount = deploy({ oldProtocol: "recipient-v2", trustProxy: "1" });
+    expect(hopCount.status).not.to.equal(0);
+    expect(hopCount.stderr).to.include("TRUST_PROXY");
+    expect(hopCount.calls.some(args => args[1] === "build" || args[1] === "up")).to.equal(false);
+    const subnets = deploy({ oldProtocol: "recipient-v2", trustProxy: "loopback,uniquelocal,cloudflare" });
+    expect(subnets.status, subnets.stderr).to.equal(0);
   });
   it("coordinates when shared cache settings change", () => {
     expectCoordinated(deploy({ oldProtocol: "recipient-v2", sharedCache: true, oldBytes: "90" }));
