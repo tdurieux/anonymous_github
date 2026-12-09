@@ -97,10 +97,12 @@ after="$(image_id "$IMAGE")"
 
 # Validate replacement configuration before stopping any working container.
 # A healthy HTTP endpoint does not prove that the GitHub App key is mounted.
+log "Checking GitHub App configuration in anonymous_github and streamer"
+checks=()
 for service in anonymous_github streamer; do
-    log "Checking GitHub App configuration in ${service}"
-    docker compose run --rm --no-deps --entrypoint node "$service" ./build/scripts/check-github-app-key.js
+    docker compose run --rm --no-deps --entrypoint node "$service" ./build/scripts/check-github-app-key.js & checks+=($!)
 done
+for check in "${checks[@]}"; do wait "$check"; done
 
 if [[ $legacy_alerts == 1 ]]; then
     protocol="$(docker image inspect -f '{{index .Config.Labels "science.4open.owner-alert-protocol"}}' "$IMAGE")"
@@ -129,9 +131,24 @@ if [[ $legacy_alerts == 1 ]]; then
 fi
 
 # Cache index upgrades and budget changes must not overlap old/new writers.
-# Set this explicitly when enabling shared caching for the first time.
+# Set COORDINATED_RESTART=1 explicitly when enabling shared caching for the
+# first time. With caching already on, coordinate only when a writer's cache
+# settings or the cache index code differ from the replacement; any doubt
+# (unknown release, unreadable history) coordinates too.
+CACHE_CODE=(src/core/blob-cache.ts src/core/cache-coordination.ts)
+new_release="${APP_RELEASE:-$(git rev-parse HEAD 2>/dev/null || true)}"
+cache_settings() { grep -E '^SHARED_CACHE_[A-Z_]*=' | sed -E 's/[[:space:]]+$//; s/=(["'\''])(.*)\1$/=\2/' | sort; }
+new_cache="$(cache_settings < .env 2>/dev/null || true)"
 for app in "${apps[@]}"; do
-    if docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$app" | grep -qx 'SHARED_CACHE_ENABLED=true'; then
+    env_lines="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$app")"
+    grep -qx 'SHARED_CACHE_ENABLED=true' <<<"$env_lines" || continue
+    old_release="$(sed -n 's/^APP_RELEASE=//p' <<<"$env_lines")"
+    if [[ $(cache_settings <<<"$env_lines") != "$new_cache" ]]; then
+        log "Shared cache settings changed in $app"
+        COORDINATED_RESTART=1
+    elif [[ ! $old_release =~ ^[a-f0-9]{7,40}$ || ! $new_release =~ ^[a-f0-9]{7,40}$ ]] \
+        || ! git diff --quiet "$old_release" "$new_release" -- "${CACHE_CODE[@]}" 2>/dev/null; then
+        log "Shared cache code changed (or unknown) since ${old_release:-unknown release} in $app"
         COORDINATED_RESTART=1
     fi
 done
@@ -200,13 +217,15 @@ fi
 
 # Drop olds and reconcile scale.
 restart_event
-docker rm -f "${olds[@]}" >/dev/null
+# Old streamers finish in-flight responses (they exit on SIGTERM), then go.
+docker stop -t 20 "${olds[@]}" >/dev/null
+docker rm "${olds[@]}" >/dev/null
 docker compose up -d --no-deps --no-recreate --scale "streamer=${REPLICAS}" streamer >/dev/null
 
 # 5. Recreate API. --no-deps: we already manage every dependency above,
 #    skipping compose's own depends_on health re-poll (~5–10s).
 log "Recreating API"
-docker compose up -d --no-deps --remove-orphans anonymous_github
+docker compose up -d --no-deps --remove-orphans --timeout 20 anonymous_github
 api="$(docker compose ps -q anonymous_github | head -1)"
 [[ -n $api ]] || { warn "API container missing after restart"; exit 1; }
 wait_healthy "$api"

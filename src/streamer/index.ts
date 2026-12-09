@@ -15,6 +15,8 @@ import { startTemporaryStorageMaintenance } from "../core/temporary-storage";
 import { monitorRequests } from "../core/request-monitoring";
 import { startPerformanceMonitoring } from "../core/performance-monitoring";
 import { getAnonymizationPoolStats } from "../core/anonymization-pool";
+import { closeServer, installShutdownHandlers, onShutdown } from "../core/shutdown";
+import mongoose from "mongoose";
 
 const logger = createLogger("streamer");
 installFatalErrorLogging("streamer");
@@ -56,10 +58,13 @@ async function start() {
   startPerformanceMonitoring("streamer", getAnonymizationPoolStats);
   await connect({ appName: "Anonymous GitHub Streamer", maxPoolSize: 10, minPoolSize: 0 });
   await startTemporaryStorageMaintenance();
-  app.listen(config.PORT, (error?: Error) => {
+  const server = app.listen(config.PORT, (error?: Error) => {
     if (error) throw error;
     logger.info("streamer started", { port: config.PORT });
   });
+  onShutdown("http", () => closeServer(server, 10_000));
+  onShutdown("mongodb", () => mongoose.disconnect());
+  installShutdownHandlers();
 }
 void start().catch(error => {
   logger.error("streamer startup failed", serializeError(error));

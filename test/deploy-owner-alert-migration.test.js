@@ -12,6 +12,12 @@ describe("owner alert migration deployment", function () {
     fs.mkdirSync(path.join(directory, "scripts"));
     fs.copyFileSync(path.join(__dirname, "../scripts/deploy.sh"), path.join(directory, "scripts/deploy.sh"));
     fs.writeFileSync(statePath, JSON.stringify({ ...options }));
+    fs.writeFileSync(path.join(directory, ".env"), "SESSION_SECRET=x\nSHARED_CACHE_ENABLED=true\nSHARED_CACHE_BYTES=\"95\"\n");
+    fs.writeFileSync(path.join(directory, "git"), `#!/usr/bin/env node
+const fs = require("fs"), state = JSON.parse(fs.readFileSync(process.env.TASK_DOCKER_STATE));
+fs.appendFileSync(process.env.TASK_DOCKER_LOG, JSON.stringify(["git", ...process.argv.slice(2)]) + "\\n");
+process.exit(state.cacheCodeChanged ? 1 : 0);
+`, { mode: 0o755 });
     fs.writeFileSync(path.join(directory, "docker"), `#!/usr/bin/env node
 const fs = require("fs");
 const args = process.argv.slice(2), state = JSON.parse(fs.readFileSync(process.env.TASK_DOCKER_STATE));
@@ -22,11 +28,12 @@ if (args[0] === "image" && args[1] === "inspect") {
   finish(state.built ? "sha:new" : "sha:old");
 }
 if (args[0] === "inspect") {
-  if (args.some(a => a.includes("Config.Env"))) finish(state.sharedCache ? "SHARED_CACHE_ENABLED=true\\n" : "");
+  if (args.some(a => a.includes("Config.Env"))) finish(state.sharedCache ? "SHARED_CACHE_ENABLED=true\\nSHARED_CACHE_BYTES=" + (state.oldBytes || "95") + "\\nAPP_RELEASE=" + (state.oldRelease ?? "1234567") + "\\n" : "");
   if (args.some(a => a.includes("Labels"))) finish(state.oldProtocol || "<no value>");
   if (args.includes("{{.State.Running}}")) finish(state.stopped && !state.refuseStop ? "false" : "true");
   finish(state.unhealthy ? "unhealthy" : "healthy");
 }
+if (args[0] === "stop" || args[0] === "rm") finish();
 if (args[0] === "compose") {
   if (args[1] === "build") { if (state.signal) { process.kill(process.ppid, state.signal); finish(); } if (state.buildFails) finish("", 1); state.built = true; finish(); }
   if (args[1] === "stop") { state.stopped = true; finish(); }
@@ -89,14 +96,35 @@ finish("unexpected docker call", 2);
       expect(result.calls[check]).to.include.members(["--no-deps", "--rm", "--entrypoint", "node"]);
     }
   });
-  for (const sharedCache of [true, false]) it(`coordinates cache rollout with ${sharedCache ? "existing" : "new"} caching`, () => {
-    const result = deploy({ oldProtocol: "recipient-v2", sharedCache, coordinated: sharedCache ? 0 : 1 });
+  const composeCall = (result, verb) => result.calls.findIndex(args => args[0] === "compose" && args[1] === verb);
+  function expectCoordinated(result) {
     expect(result.status, result.stderr).to.equal(0);
-    const stop = result.calls.findIndex(args => args[0] === "compose" && args[1] === "stop");
-    const up = result.calls.findIndex(args => args[0] === "compose" && args[1] === "up");
+    const stop = composeCall(result, "stop"), up = composeCall(result, "up");
     expect(stop).to.be.greaterThan(-1); expect(up).to.be.greaterThan(stop);
     expect(result.calls[up]).to.include.members(["--force-recreate", "streamer=4"]);
     expect(result.calls.some(args => args.includes("streamer=8"))).to.equal(false);
+  }
+  it("swaps streamers without stopping the site when shared cache settings and code are unchanged", () => {
+    const result = deploy({ oldProtocol: "recipient-v2", sharedCache: true });
+    expect(result.status, result.stderr).to.equal(0);
+    expect(composeCall(result, "stop")).to.equal(-1);
+    expect(result.calls.some(args => args.includes("streamer=8"))).to.equal(true);
+    expect(result.calls.find(args => args[0] === "git")).to.include.members(["1234567", "abcdef1", "src/core/blob-cache.ts"]);
+    const stopOld = result.calls.findIndex(args => args[0] === "stop"), rm = result.calls.findIndex(args => args[0] === "rm");
+    expect(result.calls[stopOld]).to.include.members(["-t", "old-1", "old-4"]);
+    expect(rm).to.be.greaterThan(stopOld); expect(result.calls[rm]).to.include.members(["old-1", "old-4"]);
+  });
+  it("coordinates when shared cache settings change", () => {
+    expectCoordinated(deploy({ oldProtocol: "recipient-v2", sharedCache: true, oldBytes: "90" }));
+  });
+  it("coordinates when the cache index code changed since the running release", () => {
+    expectCoordinated(deploy({ oldProtocol: "recipient-v2", sharedCache: true, cacheCodeChanged: true }));
+  });
+  it("coordinates when the running release is unknown", () => {
+    expectCoordinated(deploy({ oldProtocol: "recipient-v2", sharedCache: true, oldRelease: "" }));
+  });
+  it("coordinates when requested explicitly", () => {
+    expectCoordinated(deploy({ oldProtocol: "recipient-v2", sharedCache: false, coordinated: 1 }));
   });
   it("does not start new cache writers when an old writer fails to stop", () => {
     const result = deploy({ oldProtocol: "recipient-v2", coordinated: 1, refuseStop: true });

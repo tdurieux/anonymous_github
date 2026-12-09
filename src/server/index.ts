@@ -31,6 +31,7 @@ import {
 } from "./schedule";
 import {
   startWorker,
+  closeWorkers,
   recoverStuckPreparing,
   recoverStuckRemoving,
 } from "../queue";
@@ -49,6 +50,9 @@ import { serverOptions } from "./server-options";
 import { monitorRequests } from "../core/request-monitoring";
 import { startPerformanceMonitoring } from "../core/performance-monitoring";
 import { getAnonymizationPoolStats } from "../core/anonymization-pool";
+import { closeServer, installShutdownHandlers, onShutdown } from "../core/shutdown";
+import * as schedule from "node-schedule";
+import mongoose from "mongoose";
 
 import { createReviewCapabilities } from "./service/review-capabilities";
 
@@ -361,7 +365,17 @@ export default async function start() {
   await connect();
   await startBillingMaintenance();
   await startTemporaryStorageMaintenance();
-  app.listen(config.PORT);
+  const server = app.listen(config.PORT);
+  // Requests and jobs drain together, so the API is down for the longer of
+  // the two rather than their sum.
+  onShutdown("http and workers", () => Promise.all([
+    closeServer(server, 8_000),
+    closeWorkers(8_000),
+    schedule.gracefulShutdown(),
+  ]));
+  onShutdown("redis", () => redisClient.quit());
+  onShutdown("mongodb", () => mongoose.disconnect());
+  installShutdownHandlers();
   logger.info("server started", { port: config.PORT });
   ensureTodaySnapshot().catch((err) =>
     logger.error("ensureTodaySnapshot failed", serializeError(err))
