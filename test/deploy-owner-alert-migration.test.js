@@ -22,7 +22,8 @@ process.exit(state.cacheCodeChanged ? 1 : 0);
 const fs = require("fs");
 const args = process.argv.slice(2), state = JSON.parse(fs.readFileSync(process.env.TASK_DOCKER_STATE));
 fs.appendFileSync(process.env.TASK_DOCKER_LOG, JSON.stringify(args) + "\\n");
-const finish = (output = "", code = 0) => { fs.writeFileSync(process.env.TASK_DOCKER_STATE, JSON.stringify(state)); process.stdout.write(output); process.exit(code); };
+// deploy.sh runs some docker calls in parallel: write the state atomically.
+const finish = (output = "", code = 0) => { const tmp = process.env.TASK_DOCKER_STATE + "." + process.pid; fs.writeFileSync(tmp, JSON.stringify(state)); fs.renameSync(tmp, process.env.TASK_DOCKER_STATE); process.stdout.write(output); process.exit(code); };
 // Containers per compose service; "stopped" holds names that are not running.
 state.containers ??= { anonymous_github: ["old-api"], worker: ["old-worker"], streamer: ["old-1", "old-2", "old-3", "old-4"],
   traefik: state.noTraefik ? [] : ["traefik-1"], "docker-socket-proxy": state.noTraefik ? [] : ["proxy-1"] };
