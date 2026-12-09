@@ -1,11 +1,12 @@
+import "../mongoose-options";
 import { model } from "mongoose";
 
-import { IDailyStatsDocument, IDailyStatsModel } from "./dailyStats.types";
+import { IDailyStats, IDailyStatsModel } from "./dailyStats.types";
 import DailyStatsSchema from "./dailyStats.schema";
 
-const DailyStatsModel = model<IDailyStatsDocument>(
+const DailyStatsModel = model<IDailyStats, IDailyStatsModel>(
   "DailyStats",
   DailyStatsSchema
-) as IDailyStatsModel;
+);
 
 export default DailyStatsModel;

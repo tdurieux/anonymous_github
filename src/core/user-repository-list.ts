@@ -108,7 +108,7 @@ async function acquireLock(ownerId: string, connection: RepositoryConnection) {
     const row = await UserRepositorySyncModel.findOneAndUpdate(
       { ownerId, connection, $or: [{ lockUntil: { $exists: false } }, { lockUntil: null }, { lockUntil: { $lt: startedAt } }] },
       { $set: { lockId, lockUntil: new Date(startedAt.getTime() + LOCK_MS), startedAt } },
-      { upsert: true, new: true }).lean();
+      { upsert: true, returnDocument: "after" }).lean();
     return row?.lockId === lockId ? { lockId, startedAt } : null;
   } catch (error) {
     // The upsert races an existing, locked row: someone else is syncing.

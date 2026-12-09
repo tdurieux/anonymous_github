@@ -1,8 +1,22 @@
+import { OwnerAlertClaim } from "../owner-alert-claim.types";
 import { RepositoryAccess } from "../../repository-access.types";
-import { Document, Model } from "mongoose";
+import { HydratedDocument, Model, Types } from "mongoose";
 import { RepositoryStatus } from "../../types";
 
-export interface IAnonymizedRepository {
+export interface IAnonymizedRepository extends OwnerAlertClaim {
+  dateOfEntry?: Date;
+  /** Expiration date an expiration email was already claimed for. */
+  expirationEmailClaimedFor?: Date;
+  /** Bumped inside review-consent transactions to serialize them. */
+  reviewConsentRevision?: number;
+  /** Lease held by the worker refreshing this repository. */
+  refreshToken?: string;
+  refreshUntil?: Date;
+  /** Lease held by the worker cleaning up this repository. */
+  cleanupToken?: string;
+  cleanupUntil?: Date;
+  /** Legacy OAuth token storage, cleared on credential migration. */
+  accessToken?: string;
   billingManaged?: boolean;
   billingNeverExpiresUntil?: Date;
   repoId: string;
@@ -25,7 +39,7 @@ export interface IAnonymizedRepository {
     repositoryName?: string;
     accessToken?: string;
   };
-  owner: string;
+  owner: Types.ObjectId;
   githubAccess?: RepositoryAccess;
   coauthors?: {
     username: string;
@@ -74,10 +88,6 @@ export interface IAnonymizedRepository {
   isReseted: boolean;
 }
 
-export interface IAnonymizedRepositoryDocument
-  extends IAnonymizedRepository,
-    Document {
-  setLastUpdated: (this: IAnonymizedRepositoryDocument) => Promise<void>;
-}
-export interface IAnonymizedRepositoryModel
-  extends Model<IAnonymizedRepositoryDocument> {}
+/** A hydrated AnonymizedRepository document (`_id`, the `id` virtual and document methods). */
+export type IAnonymizedRepositoryDocument = HydratedDocument<IAnonymizedRepository>;
+export type IAnonymizedRepositoryModel = Model<IAnonymizedRepository>;

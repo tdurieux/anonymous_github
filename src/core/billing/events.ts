@@ -29,7 +29,7 @@ export async function processBillingInbox(limit = 25, processEvent = processBill
       { state: "pending", nextAttemptAt: { $lte: now } },
       { state: "processing", leaseUntil: { $lte: now } },
     ] }, { $set: { state: "processing", token, leaseUntil: new Date(now.getTime() + 300_000) }, $inc: { attempts: 1 } },
-    { new: true, sort: { receivedAt: 1 } });
+    { returnDocument: "after", sort: { receivedAt: 1 } });
     if (!event) break;
     try {
       await processEvent({ id: event.eventId, type: event.type, data: { object: event.object } } as Stripe.Event);

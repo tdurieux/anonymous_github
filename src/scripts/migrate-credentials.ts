@@ -22,7 +22,7 @@ async function main() {
   const cipher = credentialCipher();
   const uri = config.MONGODB_URI || `mongodb://${config.DB_USERNAME}:${config.DB_PASSWORD}@${config.DB_HOSTNAME}:27017/production`;
   await mongoose.connect(uri, config.MONGODB_URI ? {} : { authSource: "admin" });
-  const db = mongoose.connection.db;
+  const db = mongoose.connection.db!;
   if (args.has("--enforce")) {
     process.stdout.write(JSON.stringify(await enforceCredentialStorage(db, cipher)) + "\n");
   } else if (args.has("--verify")) {

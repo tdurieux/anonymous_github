@@ -415,7 +415,7 @@ export async function getRepositoryFromGitHub(opt: {
     model = await RepositoryModel.findOneAndUpdate(
       { externalId: "gh_" + r.id },
       update,
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
     );
   } catch (error) {
     // Mongo can still raise E11000 on a concurrent upsert insert; retry

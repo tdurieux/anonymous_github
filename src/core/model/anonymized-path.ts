@@ -1,3 +1,4 @@
+import "./mongoose-options";
 import { UpstreamFileSchema } from "./files/files.schema";
 import { IFile } from "./files/files.types";
 import { model, Schema } from "mongoose";

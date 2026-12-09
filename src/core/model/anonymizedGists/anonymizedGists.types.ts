@@ -1,7 +1,9 @@
-import { Document, Model } from "mongoose";
+import { OwnerAlertClaim } from "../owner-alert-claim.types";
+import { HydratedDocument, Model, Types } from "mongoose";
 import { RepositoryStatus } from "../../types";
 
-export interface IAnonymizedGist {
+export interface IAnonymizedGist extends OwnerAlertClaim {
+  dateOfEntry?: Date;
   gistId: string;
   status?: RepositoryStatus;
   statusMessage?: string;
@@ -11,7 +13,7 @@ export interface IAnonymizedGist {
     gistId: string;
     accessToken?: string;
   };
-  owner: string;
+  owner: Types.ObjectId;
   conference: string;
   options: {
     terms: string[];
@@ -54,7 +56,6 @@ export interface IAnonymizedGist {
   };
 }
 
-export interface IAnonymizedGistDocument extends IAnonymizedGist, Document {
-  setLastUpdated: (this: IAnonymizedGistDocument) => Promise<void>;
-}
-export interface IAnonymizedGistModel extends Model<IAnonymizedGistDocument> {}
+/** A hydrated AnonymizedGist document (`_id`, the `id` virtual and document methods). */
+export type IAnonymizedGistDocument = HydratedDocument<IAnonymizedGist>;
+export type IAnonymizedGistModel = Model<IAnonymizedGist>;

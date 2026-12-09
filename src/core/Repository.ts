@@ -48,7 +48,7 @@ const logger = createLogger("repository");
 const snapshotValue = <T>(value: T | undefined) => value === undefined ? { $exists: false } : value;
 /** Capture and retire the stored key while clearing it, including concurrent index publication. */
 async function updateRetiringPathIndex(
-  filter: () => FilterQuery<IAnonymizedRepositoryDocument>,
+  filter: () => QueryFilter<IAnonymizedRepositoryDocument>,
   update: UpdateQuery<IAnonymizedRepositoryDocument>
 ): Promise<{ matchedCount: number }> {
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -95,7 +95,7 @@ async function buildPathIndex(repoId: string, key: string, terms: string[], gene
 import { IFile, IFileDocument } from "./model/files/files.types";
 import AnonymizedFile from "./AnonymizedFile";
 import { warmFolderCounts } from "./folder-counts";
-import { FilterQuery, UpdateQuery } from "mongoose";
+import { QueryFilter, UpdateQuery } from "mongoose";
 function anonymizeTreeRecursive(
   tree: IFile[],
   terms: string[],
@@ -223,7 +223,7 @@ export default class Repository {
       pathQuery = opt.path || "";
     }
 
-    const query: FilterQuery<IFile> = {
+    const query: QueryFilter<IFile> = {
       repoId: this.repoId,
       treeGeneration: this.model.treeGeneration || { $exists: false },
     };

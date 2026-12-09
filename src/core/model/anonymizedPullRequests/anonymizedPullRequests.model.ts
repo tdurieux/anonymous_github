@@ -1,14 +1,12 @@
+import "../mongoose-options";
 import { model } from "mongoose";
 
 import AnonymizedPullRequestSchema from "./anonymizedPullRequests.schema";
-import {
-  IAnonymizedPullRequestDocument,
-  IAnonymizedPullRequestModel,
-} from "./anonymizedPullRequests.types";
+import { IAnonymizedPullRequest, IAnonymizedPullRequestModel } from "./anonymizedPullRequests.types";
 
-const AnonymizedPullRequestModel = model<IAnonymizedPullRequestDocument>(
+const AnonymizedPullRequestModel = model<IAnonymizedPullRequest, IAnonymizedPullRequestModel>(
   "AnonymizedPullRequest",
   AnonymizedPullRequestSchema
-) as IAnonymizedPullRequestModel;
+);
 
 export default AnonymizedPullRequestModel;

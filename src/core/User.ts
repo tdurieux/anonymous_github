@@ -1,3 +1,4 @@
+import { RepositoryStatus } from "./types";
 import config from "../config";
 import { GitHubRepositoryInfo, APP_PROVIDER, appRepositories, appUserToken } from "./github-app";
 import CredentialModel from "./model/credentials/credentials.model";
@@ -150,7 +151,7 @@ export default class User {
       // collect ids in the order of the upstream repositories list
       this._model.repositories = externalIds
         .map((eid) => existingByExternalId.get(eid))
-        .filter((id) => !!id) as unknown as typeof this._model.repositories;
+        .filter((id): id is string => !!id);
 
       // have the model
       await UserModel.updateOne(
@@ -215,7 +216,7 @@ export default class User {
   }
 
   async quotaRepositories() {
-    return AnonymizedRepositoryModel.find({ owner: this.id, status: "ready",
+    return AnonymizedRepositoryModel.find({ owner: this.id, status: RepositoryStatus.READY,
       $or: [{ "options.expirationMode": "never" }, { "options.expirationDate": { $exists: false } },
         { "options.expirationDate": null }, { "options.expirationDate": { $gt: new Date() } }] })
       .select("repoId conference size sizeComputedAt treeGeneration fileMetadataRevision").lean().exec();

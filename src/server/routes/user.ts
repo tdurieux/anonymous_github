@@ -1,3 +1,4 @@
+import { RepositoryStatus } from "../../core/types";
 import { pickerConnection, repositoryListPage } from "../../core/user-repository-list";
 import AnonymousError from "../../core/AnonymousError";
 import { BillingQuota, BillingDraft } from "../../core/billing/models";
@@ -128,7 +129,7 @@ router.get("/quota", async (req, res) => {
             .filter((r) => uncachedSet.has(r.repoId))
             .map((r) =>
               AnonymizedRepositoryModel.updateOne(
-                { _id: r._id, status: "ready", treeGeneration: r.treeGeneration || { $exists: false },
+                { _id: r._id, status: RepositoryStatus.READY, treeGeneration: r.treeGeneration || { $exists: false },
                   fileMetadataRevision: r.fileMetadataRevision || { $exists: false } },
                 { $set: { size: r.size, sizeComputedAt: r.sizeComputedAt } }
               ).exec()

@@ -1,3 +1,4 @@
+import { RepositoryStatus } from "../../core/types";
 import * as express from "express";
 import { createHash, randomBytes } from "crypto";
 import { ensureAuthenticated } from "./connection";
@@ -82,7 +83,7 @@ router.get("/", async (req, res) => {
     await new Promise<void>((resolve, reject) => req.session.save(error => error ? reject(error) : resolve()));
     const account = await BillingAccount.findById(user.id).lean();
     const grants = await BillingGrant.find({ owner: user.id }).select("planId scope status until cancelAtPeriodEnd revoked revocationReason purchasedAt priceId").lean();
-    const repositories = config.BILLING_ENABLED ? await RepositoryModel.find({ owner: user.id, status: { $ne: "removed" } })
+    const repositories = config.BILLING_ENABLED ? await RepositoryModel.find({ owner: user.id, status: { $ne: RepositoryStatus.REMOVED } })
       .select("repoId status options.expirationMode options.expirationDate").sort({ anonymizeDate: -1 }).limit(500).lean() : [];
     const plans = config.BILLING_ENABLED ? await Promise.all(billingPlans().filter(p => p.priceId).map(async p => {
       const price = await displayedPrice(p.priceId);

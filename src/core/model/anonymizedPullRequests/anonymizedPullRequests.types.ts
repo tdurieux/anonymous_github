@@ -1,8 +1,10 @@
+import { OwnerAlertClaim } from "../owner-alert-claim.types";
 import { RepositoryAccess } from "../../repository-access.types";
-import { Document, Model } from "mongoose";
+import { HydratedDocument, Model, Types } from "mongoose";
 import { RepositoryStatus } from "../../types";
 
-export interface IAnonymizedPullRequest {
+export interface IAnonymizedPullRequest extends OwnerAlertClaim {
+  dateOfEntry?: Date;
   pullRequestId: string;
   status?: RepositoryStatus;
   statusMessage?: string;
@@ -13,7 +15,7 @@ export interface IAnonymizedPullRequest {
     repositoryFullName: string;
     accessToken?: string;
   };
-  owner: string;
+  owner: Types.ObjectId;
   githubAccess?: RepositoryAccess;
   conference: string;
   options: {
@@ -73,10 +75,6 @@ export interface IAnonymizedPullRequest {
   };
 }
 
-export interface IAnonymizedPullRequestDocument
-  extends IAnonymizedPullRequest,
-    Document {
-  setLastUpdated: (this: IAnonymizedPullRequestDocument) => Promise<void>;
-}
-export interface IAnonymizedPullRequestModel
-  extends Model<IAnonymizedPullRequestDocument> {}
+/** A hydrated AnonymizedPullRequest document (`_id`, the `id` virtual and document methods). */
+export type IAnonymizedPullRequestDocument = HydratedDocument<IAnonymizedPullRequest>;
+export type IAnonymizedPullRequestModel = Model<IAnonymizedPullRequest>;

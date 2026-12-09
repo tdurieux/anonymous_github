@@ -1,12 +1,14 @@
-import { Document, Model } from "mongoose";
+import { HydratedDocument, Model } from "mongoose";
 
 export interface IRepository {
+  dateOfEntry?: Date;
   externalId: string;
   name: string;
   url?: string;
   source: "github";
   size?: number;
   defaultBranch?: string;
+  status?: string;
   hasPage: boolean;
   /** GitHub visibility, refreshed each time the metadata is fetched. */
   private?: boolean;
@@ -21,7 +23,6 @@ export interface IRepository {
   }[];
 }
 
-export interface IRepositoryDocument extends IRepository, Document {
-  setLastUpdated: (this: IRepositoryDocument) => Promise<void>;
-}
-export interface IRepositoryModel extends Model<IRepositoryDocument> {}
+/** A hydrated Repository document (`_id`, the `id` virtual and document methods). */
+export type IRepositoryDocument = HydratedDocument<IRepository>;
+export type IRepositoryModel = Model<IRepository>;

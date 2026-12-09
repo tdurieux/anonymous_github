@@ -1,3 +1,4 @@
+import "./mongoose-options";
 import { model, Schema } from "mongoose";
 const schema = new Schema({ owner: { type: Schema.Types.ObjectId, required: true },
   type: { type: String, required: true }, artifactId: { type: String, required: true }, name: String });

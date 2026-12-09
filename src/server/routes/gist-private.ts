@@ -1,3 +1,4 @@
+import { Types } from "mongoose";
 import { resetOwnerAccessAlerts } from "../../core/owner-notifications";
 import * as express from "express";
 import { ensureAuthenticated } from "./connection";
@@ -250,7 +251,7 @@ router.post("/", async (req: express.Request, res: express.Response) => {
 
     gist.model.gistId = gistUpdate.gistId;
     gist.model.anonymizeDate = new Date();
-    gist.model.owner = user.id;
+    gist.model.owner = new Types.ObjectId(user.id);
 
     updateGistModel(gist.model, gistUpdate);
     gist.source.gistId = gistUpdate.source.gistId;

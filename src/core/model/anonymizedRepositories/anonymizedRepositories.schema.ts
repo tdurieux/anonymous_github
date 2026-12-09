@@ -1,8 +1,9 @@
+import { IAnonymizedRepository } from "./anonymizedRepositories.types";
 import { ownerAlertLifecycle } from "../owner-alert-lifecycle.schema";
 import { repositoryAccessSchema } from "../repository-access.schema";
 import { Schema } from "mongoose";
 
-const AnonymizedRepositorySchema = new Schema({
+const AnonymizedRepositorySchema = new Schema<IAnonymizedRepository>({
   billingManaged: Boolean,
   billingNeverExpiresUntil: Date,
   expirationEmailClaimedFor: { type: Date, select: false },

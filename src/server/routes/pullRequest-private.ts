@@ -1,3 +1,4 @@
+import { Types } from "mongoose";
 import { resetOwnerAccessAlerts } from "../../core/owner-notifications";
 import { selectRepositoryAccess } from "../../core/github-app";
 import * as express from "express";
@@ -270,7 +271,7 @@ router.post("/", async (req, res) => {
 
     pullRequest.model.pullRequestId = pullRequestUpdate.pullRequestId;
     pullRequest.model.anonymizeDate = new Date();
-    pullRequest.model.owner = user.id;
+    pullRequest.model.owner = new Types.ObjectId(user.id);
     const access = await selectRepositoryAccess(user.id, pullRequestUpdate.source.repositoryFullName, pullRequestUpdate.connection);
     pullRequest.model.githubAccess = access.binding;
 

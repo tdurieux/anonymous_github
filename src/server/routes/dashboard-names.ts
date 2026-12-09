@@ -1,3 +1,4 @@
+import { Cursor } from "mongoose";
 import { isConnected } from "../database";
 import { AsyncCache } from "../../core/async-cache";
 import DashboardName from "../../core/model/dashboard-name";
@@ -25,17 +26,13 @@ export function ensureDashboardNames(user: User) {
       if (batch.length) await DashboardName.bulkWrite(batch);
     } finally { await existing.close(); }
     if (!user.model.projectNames?.size) return;
-    const sources = [
-      { type: "repo", cursor: Repo.find(user.repositoryMembership()).select("repoId").lean().cursor(), field: "repoId" },
-      { type: "pr", cursor: PR.find({ owner: user.id }).select("pullRequestId").lean().cursor(), field: "pullRequestId" },
-      { type: "gist", cursor: Gist.find({ owner: user.id }).select("gistId").lean().cursor(), field: "gistId" },
-    ];
-    for (const { type, cursor, field } of sources) {
+    const names = user.model.projectNames;
+    const upsertNames = async <T>(type: string, cursor: Cursor<T, unknown>, idOf: (row: T) => string | undefined) => {
       try {
         let batch: Parameters<typeof DashboardName.bulkWrite>[0] = [];
         for await (const row of cursor) {
-          const id = String((row as unknown as Record<string, unknown>)[field] || "");
-          const name = user.model.projectNames!.get(projectNameKey(type, id));
+          const id = idOf(row) || "";
+          const name = names.get(projectNameKey(type, id));
           if (!name) continue;
           batch.push({ updateOne: { filter: { owner: user.model._id, type, artifactId: id },
             update: { $set: { name } }, upsert: true } });
@@ -43,6 +40,9 @@ export function ensureDashboardNames(user: User) {
         }
         if (batch.length) await DashboardName.bulkWrite(batch);
       } finally { await cursor.close(); }
-    }
+    };
+    await upsertNames("repo", Repo.find(user.repositoryMembership()).select("repoId").lean().cursor(), (r) => r.repoId);
+    await upsertNames("pr", PR.find({ owner: user.id }).select("pullRequestId").lean().cursor(), (r) => r.pullRequestId);
+    await upsertNames("gist", Gist.find({ owner: user.id }).select("gistId").lean().cursor(), (r) => r.gistId);
   });
 }
