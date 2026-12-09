@@ -1,6 +1,7 @@
+import { IUser } from "./users.types";
 import { Schema } from "mongoose";
 
-const UserSchema = new Schema({
+const UserSchema = new Schema<IUser>({
   reviewConsentRevision: { type: Number, select: false },
   accessTokens: {
     github: { type: String, select: false },

@@ -1,6 +1,7 @@
+import { IRepository } from "./repositories.types";
 import { Schema } from "mongoose";
 
-const RepositorySchema = new Schema({
+const RepositorySchema = new Schema<IRepository>({
   externalId: {
     type: String,
     index: { unique: true },

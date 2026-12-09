@@ -1,14 +1,15 @@
-import { Document, Model } from "mongoose";
+import { HydratedDocument, Model, Types } from "mongoose";
 import { ConferenceStatus } from "../../types";
 
 export interface IConference {
+  dateOfEntry?: Date;
   name: string;
   conferenceID: string;
   startDate: Date;
   endDate: Date;
   url: string;
   status: ConferenceStatus;
-  owners: string[];
+  owners: Types.ObjectId[];
   repositories: {
     id: string;
     addDate: Date;
@@ -45,8 +46,6 @@ export interface IConference {
   };
 }
 
-export interface IConferenceDocument extends IConference, Document {
-  /** String form of `_id` (Mongoose virtual, untyped on bare Document since v9). */
-  id: string;
-}
-export interface IConferenceModel extends Model<IConferenceDocument> {}
+/** A hydrated Conference document (`_id`, the `id` virtual and document methods). */
+export type IConferenceDocument = HydratedDocument<IConference>;
+export type IConferenceModel = Model<IConference>;

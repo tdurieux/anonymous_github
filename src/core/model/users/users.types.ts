@@ -1,6 +1,15 @@
-import { Document, Model } from "mongoose";
+import { HydratedDocument, Model } from "mongoose";
 
 export interface IUser {
+  /** Bumped inside review-consent transactions to serialize them. */
+  reviewConsentRevision?: number;
+  /** Owner access-alert state (select: false), see owner-notifications.ts. */
+  accessAlertAfter?: Date;
+  accessAlertResetRevision?: number;
+  accessAlertResetUntil?: Date;
+  accessAlertFenceRevision?: number;
+  accessAlertDeactivations?: string[];
+  accessAlertDispatches?: Record<string, unknown>;
   /** Legacy storage, read only when CREDENTIAL_LEGACY_READS is enabled. */
   accessTokens?: {
     github: string;
@@ -47,12 +56,8 @@ export interface IUser {
   };
   status?: "active" | "removed" | "banned";
   dateOfEntry?: Date;
-  lastUpdated?: Date;
 }
 
-export interface IUserDocument extends IUser, Document {
-  /** String form of `_id` (Mongoose virtual, untyped on bare Document since v9). */
-  id: string;
-  setLastUpdated: (this: IUserDocument) => Promise<void>;
-}
-export interface IUserModel extends Model<IUserDocument> {}
+/** A hydrated User document (`_id`, the `id` virtual and document methods). */
+export type IUserDocument = HydratedDocument<IUser>;
+export type IUserModel = Model<IUser>;

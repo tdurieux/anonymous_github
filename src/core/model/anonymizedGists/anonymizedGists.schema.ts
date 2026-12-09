@@ -1,7 +1,8 @@
+import { IAnonymizedGist } from "./anonymizedGists.types";
 import { ownerAlertLifecycle } from "../owner-alert-lifecycle.schema";
 import { Schema } from "mongoose";
 
-const AnonymizedGistSchema = new Schema({
+const AnonymizedGistSchema = new Schema<IAnonymizedGist>({
   accessAlertGeneration: { type: String, select: false },
   accessAlertClaimedAt: { type: Date, select: false },
   accessAlertAttemptId: { type: String, select: false },

@@ -163,20 +163,18 @@ export function createReviewOwnerConsent(
       // Touch the authority documents in the same transaction as the receipt.
       // Concurrent disablement, ownership changes and coauthor removal then
       // conflict with this transaction instead of producing a stale consent.
-      const user = (
-        await db().collection("users").findOneAndUpdate(
-          {
-            _id: new Types.ObjectId(who.accountId),
-            $or: [{ status: "active" }, { status: { $exists: false } }],
-          },
-          { $inc: { reviewConsentRevision: 1 } },
-          {
-            session,
-            returnDocument: "after",
-            maxTimeMS: 3000,
-            projection: { externalIDs: 1 },
-          },
-        )
+      const user = await db().collection("users").findOneAndUpdate(
+        {
+          _id: new Types.ObjectId(who.accountId),
+          $or: [{ status: "active" }, { status: { $exists: false } }],
+        },
+        { $inc: { reviewConsentRevision: 1 } },
+        {
+          session,
+          returnDocument: "after",
+          maxTimeMS: 3000,
+          projection: { externalIDs: 1 },
+        },
       );
       if (!user) return deny("forbidden");
       const githubId = user.externalIDs?.github;
@@ -185,20 +183,18 @@ export function createReviewOwnerConsent(
       ];
       if (typeof githubId === "string" && /^[1-9][0-9]{0,19}$/.test(githubId))
         roles.push({ "coauthors.githubId": githubId });
-      const repo = (
-        await db()
-          .collection("anonymizedrepositories")
-          .findOneAndUpdate(
-            { ...repository, status: "ready", $or: roles },
-            { $inc: { reviewConsentRevision: 1 } },
-            {
-              session,
-              returnDocument: "after",
-              maxTimeMS: 3000,
-              projection: { repoId: 1, owner: 1, options: 1 },
-            },
-          )
-      );
+      const repo = await db()
+        .collection("anonymizedrepositories")
+        .findOneAndUpdate(
+          { ...repository, status: "ready", $or: roles },
+          { $inc: { reviewConsentRevision: 1 } },
+          {
+            session,
+            returnDocument: "after",
+            maxTimeMS: 3000,
+            projection: { repoId: 1, owner: 1, options: 1 },
+          },
+        );
       if (!repo) return deny("forbidden");
       if (
         repo.options?.expirationMode !== "never" &&

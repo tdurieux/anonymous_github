@@ -259,8 +259,8 @@ export default class Repository {
     // look like a GitHub SHA.
     if (hasFile && this.source instanceof GitHubStream) {
       const sample = await FileModel.findOne(
-        { repoId: this.repoId, treeGeneration: this.model.treeGeneration || { $exists: false }, sha: { $exists: true, $ne: null } } as QueryFilter<IFileDocument>,
-        "sha"
+        { repoId: this.repoId, treeGeneration: this.model.treeGeneration || { $exists: false }, sha: { $exists: true, $ne: null } },
+        { sha: 1 }
       ).exec();
       if (sample?.sha && sample.sha.length !== 40) {
         hasFile = null;

@@ -302,7 +302,7 @@ router.get(
       const canEdit =
         !!user &&
         (user.isAdmin ||
-          user.id == repo.model.owner ||
+          user.id === String(repo.model.owner) ||
           isCoauthor(repo, user));
 
       let redirectURL = null;
@@ -390,7 +390,7 @@ router.get(
             ? repo.options.expirationDate || null
             : null,
         isAdmin: user?.isAdmin === true,
-        isOwner: user?.id == repo.model.owner,
+        isOwner: user?.id === String(repo.model.owner),
         hasWebsite: !!repo.options.page && !!repo.options.pageSource,
         truncatedFolders: (repo.model.truncatedFolders || []).map((path) =>
           anonymizePath(path, repo.options.terms || [])

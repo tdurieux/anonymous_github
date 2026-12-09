@@ -1,3 +1,4 @@
+import { Types } from "mongoose";
 import { isResponseCancellation } from "../../core/response-cancellation";
 import * as express from "express";
 import AnonymousError from "../../core/AnonymousError";
@@ -149,8 +150,8 @@ export async function getRepo(
   }
 }
 
-export function isOwnerOrAdmin(authorizedUsers: string[], user: User) {
-  if (authorizedUsers.indexOf(user.model.id) == -1 && !user.isAdmin) {
+export function isOwnerOrAdmin(authorizedUsers: ReadonlyArray<Types.ObjectId | string>, user: User) {
+  if (!authorizedUsers.some((id) => String(id) === user.model.id) && !user.isAdmin) {
     throw new AnonymousError("not_authorized", {
       httpStatus: 401,
     });

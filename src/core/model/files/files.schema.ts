@@ -1,8 +1,9 @@
+import { IFile, IFileMethods, IFileModel } from "./files.types";
 import { Schema } from "mongoose";
 
 export const UpstreamFileSchema = new Schema({ organization: String, repoName: String, commit: String, path: String }, { _id: false });
 
-const FileSchema = new Schema({
+const FileSchema = new Schema<IFile, IFileModel, IFileMethods>({
   name: { type: String, index: true },
   path: { type: String },
   repoId: { type: String, index: true },

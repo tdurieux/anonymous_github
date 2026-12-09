@@ -1,4 +1,4 @@
-import { Document, Model } from "mongoose";
+import { HydratedDocument, Model } from "mongoose";
 
 export interface IDailyStats {
   date: Date;
@@ -8,8 +8,6 @@ export interface IDailyStats {
   nbPullRequests: number;
 }
 
-export interface IDailyStatsDocument extends IDailyStats, Document {
-  /** String form of `_id` (Mongoose virtual, untyped on bare Document since v9). */
-  id: string;
-}
-export interface IDailyStatsModel extends Model<IDailyStatsDocument> {}
+/** A hydrated DailyStats document (`_id`, the `id` virtual and document methods). */
+export type IDailyStatsDocument = HydratedDocument<IDailyStats>;
+export type IDailyStatsModel = Model<IDailyStats>;

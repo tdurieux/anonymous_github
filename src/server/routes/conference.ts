@@ -1,3 +1,4 @@
+import { Types } from "mongoose";
 import config from "../../config";
 import { billingError, billingPlans, isConferencePlan } from "../../core/billing/config";
 import { BillingGrant } from "../../core/billing/models";
@@ -184,7 +185,7 @@ router.post(
       applyConferenceForm(model, req.body, !req.params.conferenceID);
 
       if (!req.params.conferenceID) {
-        model.owners.push(user.model.id);
+        model.owners.push(new Types.ObjectId(user.id));
         model.conferenceID = req.body.conferenceID;
 
         const chosen = conferencePlans().find((p) => p.id == req.body.plan.planID)!;

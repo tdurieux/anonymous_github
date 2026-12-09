@@ -10,10 +10,10 @@ import { RepositoryStatus } from "./types";
 const logger = createLogger("repository-expiration-email");
 
 /** Attempt delivery once per repository expiration date, across all workers. */
-export async function notifyRepositoryExpired(id: unknown): Promise<void> {
+export async function notifyRepositoryExpired(id: Types.ObjectId): Promise<void> {
   if (!config.RESEND_API_KEY || !config.EMAIL_FROM) return;
   try {
-    const repo = await RepositoryModel.findOne({ _id: id as Types.ObjectId, status: RepositoryStatus.EXPIRED }).lean();
+    const repo = await RepositoryModel.findOne({ _id: id, status: RepositoryStatus.EXPIRED }).lean();
     const expirationDate = repo?.options.expirationDate;
     if (!repo || repo.options.expirationMode === "never" || !expirationDate || expirationDate > new Date()) return;
     const owner = await UserModel.findOne({ _id: repo.owner, status: { $nin: ["removed", "banned"] } }).lean();

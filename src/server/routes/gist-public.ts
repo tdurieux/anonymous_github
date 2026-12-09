@@ -19,7 +19,7 @@ router.get(
         user = await getUser(req);
       } catch { /* not logged in */ }
       const canEdit =
-        !!user && (user.isAdmin || user.id == gist.model.owner);
+        !!user && (user.isAdmin || user.id === String(gist.model.owner));
 
       let redirectURL = null;
       if (
@@ -71,7 +71,7 @@ router.get(
         url: redirectURL,
         lastUpdateDate: gist.model.statusDate,
         isAdmin: user?.isAdmin === true,
-        isOwner: user?.id == gist.model.owner,
+        isOwner: user?.id === String(gist.model.owner),
       });
     } catch (error) {
       handleError(error, res, req);

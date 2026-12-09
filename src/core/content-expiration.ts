@@ -1,7 +1,7 @@
-import { Document, Model } from "mongoose";
+import { HydratedDocument, Model, QueryFilter } from "mongoose";
 import { RepositoryStatus } from "./types";
 
-type ContentSnapshot = Document & {
+type ContentFields = {
   status?: RepositoryStatus;
   statusDate?: Date;
   anonymizeDate?: Date;
@@ -11,8 +11,8 @@ type ContentSnapshot = Document & {
 
 // Embedded content and lifecycle state live in one document. Claim and clear
 // them in one conditional write so an extension or rebuild cannot interleave.
-export async function expireEmbeddedContent<T extends ContentSnapshot>(
-  model: Model<T>, data: T, fields: Record<string, unknown>, unset: Record<string, ""> = {}
+export async function expireEmbeddedContent<T extends ContentFields>(
+  model: Model<T>, data: HydratedDocument<T>, fields: Record<string, unknown>, unset: Record<string, ""> = {}
 ) {
   const now = new Date();
   const result = await model.updateOne({
@@ -28,7 +28,8 @@ export async function expireEmbeddedContent<T extends ContentSnapshot>(
       { "options.expirationMode": { $ne: "never" } },
       { "options.expirationDate": { $lte: now } },
     ],
-  }, { $set: { ...fields, status: RepositoryStatus.EXPIRED, statusDate: now }, $unset: unset }).exec();
+    // Generic over the model, so TypeScript cannot check these paths against T.
+  } as QueryFilter<T>, { $set: { ...fields, status: RepositoryStatus.EXPIRED, statusDate: now }, $unset: unset }).exec();
   if (!result.matchedCount) return;
   data.set({ ...fields, status: RepositoryStatus.EXPIRED, statusDate: now });
   for (const key of Object.keys(unset)) data.set(key, undefined);

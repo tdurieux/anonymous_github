@@ -1,3 +1,5 @@
+import { QueryFilter, Types } from "mongoose";
+import { IAnonymizedRepository } from "../core/model/anonymizedRepositories/anonymizedRepositories.types";
 import { jobTrace } from "../core/log-context";
 import { isExpectedDownloadFailure } from "../core/repository-failure-status";
 import UserModel from "../core/model/users/users.model";
@@ -162,31 +164,34 @@ export async function recoverStuckRemoving() {
     // Older ban jobs could fail before persisting REMOVING. A banned owner
     // still has a current removal request even if that old job left READY.
     const bannedOwners = failedJobs.length
-      ? await UserModel.distinct("_id", { status: "banned" }).exec()
+      ? // IUser does not declare `_id`, so distinct() cannot infer its type.
+        ((await UserModel.distinct("_id", { status: "banned" }).exec()) as Types.ObjectId[])
       : [];
     for (const job of failedJobs) {
       const repoId = job.data?.repoId;
       if (!repoId) continue;
       try {
+        // Still being removed, owned by a banned user, or failed before this job ran.
+        const stillPending: QueryFilter<IAnonymizedRepository>[] = [
+          { status: RepositoryStatus.REMOVING },
+          ...(bannedOwners.length ? [{
+            owner: { $in: bannedOwners },
+            status: { $ne: RepositoryStatus.REMOVED },
+          }] : []),
+          ...(job.timestamp
+            ? [{
+                status: RepositoryStatus.ERROR,
+                $or: [
+                  { anonymizeDate: { $lte: new Date(job.timestamp) } },
+                  { anonymizeDate: { $exists: false } },
+                ],
+              }]
+            : []),
+        ];
         const pending = await AnonymizedRepositoryModel.findOneAndUpdate(
           {
             repoId,
-            $or: [
-              { status: RepositoryStatus.REMOVING },
-              ...(bannedOwners.length ? [{
-                owner: { $in: bannedOwners.map(String) },
-                status: { $ne: RepositoryStatus.REMOVED },
-              }] : []),
-              ...(job.timestamp
-                ? [{
-                    status: RepositoryStatus.ERROR,
-                    $or: [
-                      { anonymizeDate: { $lte: new Date(job.timestamp) } },
-                      { anonymizeDate: { $exists: false } },
-                    ],
-                  }]
-                : []),
-            ],
+            $or: stillPending,
           },
           { $set: { status: RepositoryStatus.REMOVING } }
         ).collation({ locale: "en", strength: 2 }).exec();

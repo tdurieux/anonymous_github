@@ -1,8 +1,9 @@
+import { IAnonymizedPullRequest } from "./anonymizedPullRequests.types";
 import { ownerAlertLifecycle } from "../owner-alert-lifecycle.schema";
 import { repositoryAccessSchema } from "../repository-access.schema";
 import { Schema } from "mongoose";
 
-const AnonymizedPullRequestSchema = new Schema({
+const AnonymizedPullRequestSchema = new Schema<IAnonymizedPullRequest>({
   accessAlertGeneration: { type: String, select: false },
   accessAlertClaimedAt: { type: Date, select: false },
   accessAlertAttemptId: { type: String, select: false },

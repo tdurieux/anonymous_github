@@ -1,6 +1,6 @@
 import { REPOSITORY_ID_COLLATION } from "../core/repository-id";
 import { reconcileNeverExpiration } from "../core/billing/expiration";
-import { Model, Document } from "mongoose";
+import { HydratedDocument, Model, QueryFilter } from "mongoose";
 import * as schedule from "node-schedule";
 import AnonymizedGistModel from "../core/model/anonymizedGists/anonymizedGists.model";
 import AnonymizedPullRequestModel from "../core/model/anonymizedPullRequests/anonymizedPullRequests.model";
@@ -201,8 +201,8 @@ export async function runRepositoryStatusCheck(now = new Date()) {
   }
   await flushBatch();
 }
-async function expireContent<T extends Document>(model: Model<T>, create: (data: T) => Gist | PullRequest, now: Date) {
-    const cursor = model.find(contentMaintenanceQuery(now)).cursor();
+async function expireContent<T>(model: Model<T>, create: (data: HydratedDocument<T>) => Gist | PullRequest, now: Date) {
+    const cursor = model.find(contentMaintenanceQuery(now) as QueryFilter<T>).cursor();
     for await (const data of cursor) {
       try { await create(data).expire(); } catch (error) { logger.error("content expiration failed", serializeError(error)); }
     }

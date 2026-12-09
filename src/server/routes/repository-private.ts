@@ -1,3 +1,4 @@
+import { Types } from "mongoose";
 import { jobTrace, setLogContext } from "../../core/log-context";
 import Repository from "../../core/Repository";
 import { sourceStorageSize } from "../../core/source/Source";
@@ -835,7 +836,7 @@ router.post("/", async (req, res) => {
     repo.repoId = repoUpdate.repoId;
     repo.anonymizeDate = new Date();
     repo.settingsSavedAt = repo.anonymizeDate;
-    repo.owner = user.id;
+    repo.owner = new Types.ObjectId(user.id);
     repo.githubAccess = selectedAccess.binding;
     setLogContext({ repoId: repo.repoId });
 

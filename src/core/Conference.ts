@@ -1,5 +1,5 @@
 import AnonymizedRepositoryModel from "./model/anonymizedRepositories/anonymizedRepositories.model";
-import { IConferenceDocument } from "./model/conference/conferences.types";
+import { IConference, IConferenceDocument } from "./model/conference/conferences.types";
 import Repository from "./Repository";
 import { ConferenceStatus } from "./types";
 
@@ -106,21 +106,7 @@ export default class Conference {
   }
 
   toJSON(_opt?: { billing: boolean }): Record<string, unknown> {
-    const pricePerHourPerRepo = this._data.plan.pricePerRepository / 30;
-    let price = 0;
-    const today =
-      new Date() > this._data.endDate ? this._data.endDate : new Date();
-    this._data.repositories.forEach((r) => {
-      const removeDate =
-        r.removeDate && r.removeDate < today ? r.removeDate : today;
-      price +=
-        (Math.max(removeDate.getTime() - r.addDate.getTime(), 0) /
-          1000 /
-          60 /
-          60 /
-          24) *
-        pricePerHourPerRepo;
-    });
+    const price = conferencePrice(this._data);
     return {
       conferenceID: this._data.conferenceID,
       name: this._data.name,
@@ -136,4 +122,21 @@ export default class Conference {
         .length,
     };
   }
+}
+
+/** Accrued cost: each repository is billed per day it stayed in the conference. */
+export function conferencePrice(
+  data: Pick<IConference, "plan" | "repositories" | "endDate">,
+  now = new Date()
+): number {
+  const pricePerDayPerRepo = data.plan.pricePerRepository / 30;
+  const today = now > data.endDate ? data.endDate : now;
+  let price = 0;
+  for (const r of data.repositories) {
+    const removeDate = r.removeDate && r.removeDate < today ? r.removeDate : today;
+    price +=
+      (Math.max(removeDate.getTime() - r.addDate.getTime(), 0) / 86_400_000) *
+      pricePerDayPerRepo;
+  }
+  return price;
 }

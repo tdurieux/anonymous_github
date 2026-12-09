@@ -14,6 +14,7 @@ import AnonymousError from "../../core/AnonymousError";
 import AnonymizedRepositoryModel from "../../core/model/anonymizedRepositories/anonymizedRepositories.model";
 import { REPOSITORY_ID_COLLATION } from "../../core/repository-id";
 import ConferenceModel from "../../core/model/conference/conferences.model";
+import { conferencePrice } from "../../core/Conference";
 import UserModel from "../../core/model/users/users.model";
 import { addRemovalJob, cacheQueue, downloadQueue, removeQueue } from "../../queue";
 import { queryMetrics } from "../../queue/queueMetrics";
@@ -1370,7 +1371,7 @@ router.post(
         { $set: { status: "banned" } }
       );
       const repos = await AnonymizedRepositoryModel.find(
-        { owner: String(user._id), status: { $nin: [RepositoryStatus.REMOVED, RepositoryStatus.REMOVING] } },
+        { owner: user._id, status: { $nin: [RepositoryStatus.REMOVED, RepositoryStatus.REMOVING] } },
         { repoId: 1 }
       ).lean();
       let queued = 0;
@@ -1488,15 +1489,15 @@ router.get("/conferences", async (req, res) => {
   const filter = query.length ? { $and: query } : {};
 
   if (req.query.format === "csv") {
-    const all = await ConferenceModel.find(filter).sort(sort).limit(50000).lean<Record<string, unknown>[]>();
-    const rows = all.map((c: Record<string, unknown>) => ({
+    const all = await ConferenceModel.find(filter).sort(sort).limit(50000).lean();
+    const rows = all.map((c) => ({
       conferenceID: c.conferenceID,
       name: c.name,
       status: c.status,
-      price: c.price || 0,
-      repoCount: ((c.repositories as unknown[]) || []).length,
-      startDate: c.startDate ? new Date(c.startDate as Date).toISOString() : "",
-      endDate: c.endDate ? new Date(c.endDate as Date).toISOString() : "",
+      price: conferencePrice(c),
+      repoCount: (c.repositories || []).length,
+      startDate: c.startDate ? new Date(c.startDate).toISOString() : "",
+      endDate: c.endDate ? new Date(c.endDate).toISOString() : "",
     }));
     return sendCsv(
       res,

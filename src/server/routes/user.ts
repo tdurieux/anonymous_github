@@ -223,15 +223,15 @@ router.delete("/", async (req, res) => {
     // duplicated OAuth credentials stored on each source record.
     await Promise.all([
       AnonymizedRepositoryModel.updateMany(
-        { owner: user.model.id },
+        { owner: user.model._id },
         { $unset: { "source.accessToken": "", accessToken: "" } }
       ).exec(),
       AnonymizedPullRequestModel.updateMany(
-        { owner: user.model.id },
+        { owner: user.model._id },
         { $unset: { "source.accessToken": "", accessToken: "" } }
       ).exec(),
       AnonymizedGistModel.updateMany(
-        { owner: user.model.id },
+        { owner: user.model._id },
         { $unset: { "source.accessToken": "", accessToken: "" } }
       ).exec(),
     ]);
