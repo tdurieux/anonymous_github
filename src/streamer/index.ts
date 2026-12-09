@@ -15,13 +15,14 @@ import { startTemporaryStorageMaintenance } from "../core/temporary-storage";
 import { monitorRequests } from "../core/request-monitoring";
 import { startPerformanceMonitoring } from "../core/performance-monitoring";
 import { getAnonymizationPoolStats } from "../core/anonymization-pool";
-import { closeServer, installShutdownHandlers, onShutdown } from "../core/shutdown";
+import { closeServer, healthGate, installShutdownHandlers, onShutdown } from "../core/shutdown";
 import mongoose from "mongoose";
 
 const logger = createLogger("streamer");
 installFatalErrorLogging("streamer");
 
 const app = express();
+app.use(healthGate(["/healthcheck"]));
 app.use(monitorRequests("streamer"));
 app.use(express.json());
 
@@ -64,7 +65,7 @@ async function start() {
   });
   onShutdown("http", () => closeServer(server, 10_000));
   onShutdown("mongodb", () => mongoose.disconnect());
-  installShutdownHandlers();
+  installShutdownHandlers({ drainMs: config.SHUTDOWN_DRAIN_MS });
 }
 void start().catch(error => {
   logger.error("streamer startup failed", serializeError(error));

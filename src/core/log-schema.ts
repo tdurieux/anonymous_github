@@ -122,6 +122,7 @@ export const LOG_EVENTS: Record<string, string> = {
   "verify failed": "verify_failed",
   "waiting for rate limit gate": "waiting_for_rate_limit_gate",
   "webhook processing failed": "webhook_processing_failed",
+  "worker startup failed": "worker_startup_failed",
   "write failed": "write_failed",
   "zip stream failed": "zip_stream_failed",
   "anonymization preview": "anonymization_preview",

@@ -4,7 +4,7 @@ services:
   anonymous_github:
     volumes:
       - ./secrets/github-app.pem:/run/secrets/github-app.pem:ro
-  anonymous_github_standby:
+  worker:
     volumes:
       - ./secrets/github-app.pem:/run/secrets/github-app.pem:ro
   streamer:

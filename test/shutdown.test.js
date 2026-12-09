@@ -41,6 +41,25 @@ describe("graceful shutdown", function () {
     expect(Date.now() - started).to.be.within(100, 1000);
   });
 
+  function probe(gate, path) {
+    const res = { headers: {}, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, status(code) { this.code = code; return this; }, json(body) { this.body = body; } };
+    let passed = false;
+    gate({ path }, res, () => { passed = true; });
+    return { res, passed };
+  }
+
+  it("answers health checks itself and passes other requests on", () => {
+    const { healthGate, isDraining } = require("../src/core/shutdown");
+    expect(isDraining()).to.equal(false);
+    const gate = healthGate(["/healthcheck"]);
+    const health = probe(gate, "/healthcheck");
+    expect(health.passed).to.equal(false);
+    expect(health.res.code).to.equal(200);
+    const page = probe(gate, "/");
+    expect(page.passed).to.equal(true);
+    expect(page.res.headers.connection).to.equal(undefined);
+  });
+
   it("runs every step in order, survives a failing step and exits 0", async () => {
     const shutdownModule = require("../src/core/shutdown");
     const order = [];
@@ -51,11 +70,22 @@ describe("graceful shutdown", function () {
     let code;
     process.exit = (value) => { code = value; };
     try {
-      await shutdownModule.shutdown("SIGTERM", 1000);
+      await shutdownModule.shutdown("SIGTERM", { timeoutMs: 1000 });
     } finally {
       process.exit = exit;
     }
     expect(order).to.deep.equal(["first", "last"]);
     expect(code).to.equal(0);
+  });
+
+  it("fails health checks and closes connections once draining", () => {
+    const { healthGate, isDraining } = require("../src/core/shutdown");
+    expect(isDraining()).to.equal(true); // set by the shutdown test above
+    const gate = healthGate(["/healthcheck"]);
+    const health = probe(gate, "/healthcheck");
+    expect(health.res.code).to.equal(503);
+    const page = probe(gate, "/");
+    expect(page.passed).to.equal(true);
+    expect(page.res.headers.connection).to.equal("close");
   });
 });

@@ -78,8 +78,11 @@ interface Config {
    * Allow to download repository and files
    */
   ENABLE_DOWNLOAD: boolean;
-  /** Run queue workers, schedules and maintenance. Off for the standby API. */
-  BACKGROUND_JOBS: boolean;
+  /**
+   * On SIGTERM, keep serving with failing health checks for this long so the
+   * proxy stops routing here before the listener closes.
+   */
+  SHUTDOWN_DRAIN_MS: number;
   STREAMER_ENTRYPOINT: string | null;
   ANONYMIZATION_MASK: string;
   PORT: number;
@@ -189,7 +192,7 @@ const config: Config = {
   AUTO_DOWNLOAD_REPO_SIZE: 150, // in kb, 150kb
   FREE_DOWNLOAD_REPO_SIZE: 150, // in kb, 150kb
   ENABLE_DOWNLOAD: true,
-  BACKGROUND_JOBS: true,
+  SHUTDOWN_DRAIN_MS: 0,
   AUTH_CALLBACK: "http://localhost:5000/github/auth",
   ANONYMIZATION_MASK: "XXXX",
   PORT: 5000,

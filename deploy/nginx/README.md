@@ -42,15 +42,3 @@ Rollback by removing the server/location includes, validating, and reloading; th
 
 Run `python3 scripts/test-nginx-bulk-limits.py deploy/nginx` on a host with Nginx to test these limits against an isolated mock origin. It checks budgets, per-client separation, targeted blocks and ZIP/navigation/write exclusions without sending a traffic burst to production.
 
-## API failover during deploys
-
-`docker compose` runs two API containers: the primary on `$EXPOSED_PORT` (5000), which serves all traffic and runs queue workers, schedules and maintenance, and an HTTP-only standby on `127.0.0.1:${STANDBY_PORT:-5001}` (`BACKGROUND_JOBS=false`). `scripts/deploy.sh` restarts the standby first, waits for it to be healthy, then restarts the primary.
-
-Install `anonymous-api-upstream.conf` in `/etc/nginx/conf.d/` and `anonymous-api-failover.conf` in `/etc/nginx/snippets/`. In the application's `location /`, replace `proxy_pass http://127.0.0.1:5000;` with:
-
-```nginx
-proxy_pass http://anonymous_api;
-include /etc/nginx/snippets/anonymous-api-failover.conf;
-```
-
-Back up the site file, run `sudo nginx -t`, then reload. The standby is a `backup` server: nginx uses it only while the primary refuses connections, so in normal operation all traffic still reaches the primary. Rollback: restore `proxy_pass http://127.0.0.1:5000;`, validate and reload.

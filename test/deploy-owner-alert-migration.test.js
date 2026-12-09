@@ -23,26 +23,49 @@ const fs = require("fs");
 const args = process.argv.slice(2), state = JSON.parse(fs.readFileSync(process.env.TASK_DOCKER_STATE));
 fs.appendFileSync(process.env.TASK_DOCKER_LOG, JSON.stringify(args) + "\\n");
 const finish = (output = "", code = 0) => { fs.writeFileSync(process.env.TASK_DOCKER_STATE, JSON.stringify(state)); process.stdout.write(output); process.exit(code); };
+// Containers per compose service; "stopped" holds names that are not running.
+state.containers ??= { anonymous_github: ["old-api"], worker: ["old-worker"], streamer: ["old-1", "old-2", "old-3", "old-4"],
+  traefik: state.noTraefik ? [] : ["traefik-1"], "docker-socket-proxy": state.noTraefik ? [] : ["proxy-1"] };
+if (typeof state.stopped === "boolean") state.stopped = state.stopped ? ["old-api", "old-worker", "old-1", "old-2", "old-3", "old-4"] : [];
+state.stopped ??= []; state.next ??= 0;
+const services = Object.keys(state.containers);
+const prefix = { anonymous_github: "new-api-", worker: "new-worker-", streamer: "new-", traefik: "traefik-", "docker-socket-proxy": "proxy-" };
+const running = (service) => state.containers[service].filter(name => !state.stopped.includes(name));
+const add = (service) => { state.containers[service].push(service === "streamer" ? "new-" + (++state.next) : prefix[service] + (++state.next)); };
+const lines = (names) => names.map(name => name + "\\n").join("");
 if (args[0] === "image" && args[1] === "inspect") {
   if (args.some(a => a.includes("Labels"))) finish(state.badProtocol ? "<no value>" : "recipient-v2");
   finish(state.built ? "sha:new" : "sha:old");
 }
 if (args[0] === "inspect") {
+  const name = args.at(-1);
   if (args.some(a => a.includes("Config.Env"))) finish(state.sharedCache ? "SHARED_CACHE_ENABLED=true\\nSHARED_CACHE_BYTES=" + (state.oldBytes || "95") + "\\nAPP_RELEASE=" + (state.oldRelease ?? "1234567") + "\\n" : "");
   if (args.some(a => a.includes("Labels"))) finish(state.oldProtocol || "<no value>");
-  if (args.includes("{{.State.Running}}")) finish(state.stopped && !state.refuseStop ? "false" : "true");
-  finish(state.unhealthy ? "unhealthy" : "healthy");
+  if (args.includes("{{.State.Running}}")) finish(state.stopped.includes(name) && !state.refuseStop ? "false" : "true");
+  finish(state.unhealthy && name.startsWith("new") ? "unhealthy" : "healthy");
 }
-if (args[0] === "stop" || args[0] === "rm") finish();
+if (args[0] === "stop") { state.stopped.push(...args.slice(3)); finish(); }
+if (args[0] === "rm") { for (const service of services) state.containers[service] = state.containers[service].filter(name => !args.includes(name)); finish(); }
 if (args[0] === "compose") {
+  const targets = args.slice(2).filter(a => services.includes(a));
   if (args[1] === "build") { if (state.signal) { process.kill(process.ppid, state.signal); finish(); } if (state.buildFails) finish("", 1); state.built = true; finish(); }
-  if (args[1] === "stop") { state.stopped = true; finish(); }
+  if (args[1] === "stop") { if (!state.refuseStop) for (const service of targets) state.stopped.push(...state.containers[service]); state.stoppedApplication = true; finish(); }
   if (args[1] === "run" && args.at(-1).endsWith("check-github-app-key.js")) { finish("", args.includes(state.preflightFails) ? 1 : 0); }
   if (args[1] === "run") { if (state.reconcileFails) finish("", 1); state.reconciled = true; finish(); }
-  if (args[1] === "up") { if (args.includes("streamer")) state.streamers = true; else state.api = true; finish(); }
+  if (args[1] === "up") {
+    const scales = Object.fromEntries(args.filter(a => /^[a-z_-]+=\\d+$/.test(a)).map(a => a.split("=")).map(([k, v]) => [k, Number(v)]));
+    for (const service of targets.length ? targets : services) {
+      const want = scales[service] ?? Math.max(1, running(service).length);
+      if (args.includes("--force-recreate")) { state.stopped.push(...state.containers[service]); state.containers[service] = []; }
+      state.containers[service] = state.containers[service].filter(name => !state.stopped.includes(name) || !args.includes("--force-recreate"));
+      while (running(service).length < want) add(service);
+      while (running(service).length > want) { const drop = running(service).at(-1); state.containers[service] = state.containers[service].filter(name => name !== drop); }
+    }
+    finish();
+  }
   if (args[1] === "ps") {
-    if (args.includes("-q")) finish(args.includes("streamer") ? "old-api\\nold-1\\nold-2\\nold-3\\nold-4\\n" : "new-api");
-    if (args.includes("streamer")) finish(state.streamers ? "new-1\\nnew-2\\nnew-3\\nnew-4\\n" : "old-1\\nold-2\\nold-3\\nold-4\\n");
+    if (args.includes("--all")) finish(lines(targets.flatMap(service => state.containers[service])));
+    if (targets.length) finish(lines(targets.flatMap(running)));
     finish();
   }
 }
@@ -52,7 +75,7 @@ finish("unexpected docker call", 2);
       const result = spawnSync("bash", [path.join(directory, "scripts/deploy.sh")], {
         encoding: "utf8", timeout: 8000,
         env: { ...process.env, PATH: directory + path.delimiter + process.env.PATH,
-          APP_RELEASE: "abcdef1", DEPLOY_OPERATION: options.operation || "deploy", HEALTH_TIMEOUT: options.unhealthy ? "1" : "90", MIGRATION_HEALTH_TIMEOUT: options.unhealthy ? "1" : "900", COORDINATED_RESTART: String(options.coordinated ?? 0), FORCE: String(options.force ?? 1), STREAMER_REPLICAS: "4", TASK_DOCKER_STATE: statePath, TASK_DOCKER_LOG: logPath },
+          APP_RELEASE: "abcdef1", DEPLOY_OPERATION: options.operation || "deploy", HEALTH_TIMEOUT: options.unhealthy ? "1" : "90", MIGRATION_HEALTH_TIMEOUT: options.unhealthy ? "1" : "900", COORDINATED_RESTART: String(options.coordinated ?? 0), FORCE: String(options.force ?? 1), STREAMER_REPLICAS: "4", WEB_REPLICAS: "2", ROUTING_SETTLE_SECONDS: "0", TASK_DOCKER_STATE: statePath, TASK_DOCKER_LOG: logPath },
       });
       return { ...result, calls: fs.readFileSync(logPath, "utf8").trim().split("\n").map(line => JSON.parse(line)) };
     } finally { fs.rmSync(directory, { recursive: true, force: true }); }
@@ -96,7 +119,7 @@ finish("unexpected docker call", 2);
       expect(result.calls[check]).to.include.members(["--no-deps", "--rm", "--entrypoint", "node"]);
     }
   });
-  const composeCall = (result, verb) => result.calls.findIndex(args => args[0] === "compose" && args[1] === verb);
+  const composeCall = (result, verb) => result.calls.findIndex(args => args[0] === "compose" && args[1] === verb && (verb !== "up" || args.includes("streamer")));
   function expectCoordinated(result) {
     expect(result.status, result.stderr).to.equal(0);
     const stop = composeCall(result, "stop"), up = composeCall(result, "up");
@@ -114,14 +137,35 @@ finish("unexpected docker call", 2);
     expect(result.calls[stopOld]).to.include.members(["-t", "old-1", "old-4"]);
     expect(rm).to.be.greaterThan(stopOld); expect(result.calls[rm]).to.include.members(["old-1", "old-4"]);
   });
-  it("restarts the standby API and waits for it before restarting the primary", () => {
+  it("rolls web replicas behind Traefik, then restarts the worker", () => {
     const result = deploy({ oldProtocol: "recipient-v2", sharedCache: true });
     expect(result.status, result.stderr).to.equal(0);
-    const upOf = (service) => result.calls.findIndex(args => args[0] === "compose" && args[1] === "up" && args.at(-1) === service);
-    const standby = upOf("anonymous_github_standby"), primary = upOf("anonymous_github");
-    expect(standby).to.be.greaterThan(-1); expect(primary).to.be.greaterThan(standby);
-    expect(result.calls[primary]).to.include.members(["--force-recreate", "--timeout", "20"]);
-    expect(result.calls.slice(standby + 1, primary).some(args => args[0] === "inspect" && args.at(-1) === "new-api")).to.equal(true);
+    const scaleUp = result.calls.findIndex(args => args[1] === "up" && args.includes("anonymous_github=3"));
+    const stopOldApi = result.calls.findIndex(args => args[0] === "stop" && args.includes("old-api"));
+    const worker = result.calls.findIndex(args => args[1] === "up" && args.at(-1) === "worker");
+    expect(scaleUp).to.be.greaterThan(-1); expect(stopOldApi).to.be.greaterThan(scaleUp); expect(worker).to.be.greaterThan(stopOldApi);
+    for (const name of ["new-api-5", "new-api-6"]) {
+      expect(result.calls.slice(scaleUp + 1, stopOldApi).some(args => args[0] === "inspect" && args.at(-1) === name)).to.equal(true);
+    }
+    expect(result.calls[worker]).to.include.members(["--force-recreate", "worker=1"]);
+    expect(composeCall(result, "stop")).to.equal(-1);
+  });
+  it("keeps old web replicas when the new ones are unhealthy", () => {
+    const result = deploy({ oldProtocol: "recipient-v2", unhealthy: true });
+    expect(result.status).not.to.equal(0);
+    expect(result.calls.some(args => args[0] === "stop" && args.includes("old-1"))).to.equal(false);
+    expect(result.calls.some(args => args[0] === "stop" && args.includes("old-api"))).to.equal(false);
+  });
+  it("switches from the published API to Traefik by starting replacements first", () => {
+    const result = deploy({ oldProtocol: "recipient-v2", noTraefik: true });
+    expect(result.status, result.stderr).to.equal(0);
+    expect(result.stdout).to.include("Switching to the Traefik layout");
+    const newWeb = result.calls.findIndex(args => args[1] === "up" && args.includes("anonymous_github=3"));
+    const stopOldApi = result.calls.findIndex(args => args[0] === "stop" && args.includes("old-api"));
+    const traefik = result.calls.findIndex(args => args[1] === "up" && args.includes("traefik") && args.includes("docker-socket-proxy"));
+    expect(newWeb).to.be.greaterThan(-1); expect(stopOldApi).to.be.greaterThan(newWeb); expect(traefik).to.be.greaterThan(stopOldApi);
+    expect(result.calls[stopOldApi]).to.include.members(["-t", "5"]);
+    expect(composeCall(result, "stop")).to.equal(-1);
   });
   it("coordinates when shared cache settings change", () => {
     expectCoordinated(deploy({ oldProtocol: "recipient-v2", sharedCache: true, oldBytes: "90" }));
@@ -144,13 +188,14 @@ finish("unexpected docker call", 2);
     const result = deploy();
     expect(result.status, result.stderr).to.equal(0);
     const stop = result.calls.findIndex(args => args[0] === "compose" && args[1] === "stop");
-    const up = result.calls.findIndex(args => args[0] === "compose" && args[1] === "up");
+    const up = composeCall(result, "up");
     expect(stop).to.be.greaterThan(-1); expect(up).to.be.greaterThan(stop);
     const reconcile = result.calls.findIndex(args => args.includes("./build/scripts/reconcile-legacy-owner-alerts.js"));
     expect(reconcile).to.be.greaterThan(stop); expect(reconcile).to.be.lessThan(up);
     expect(result.calls[reconcile]).to.include("./build/scripts/reconcile-legacy-owner-alerts.js");
-    const checked = result.calls.slice(stop + 1, up).filter(args => args[0] === "inspect").map(args => args.at(-1));
-    expect(checked).to.deep.equal(["old-api", "old-1", "old-2", "old-3", "old-4"]);
+    expect(result.calls[stop]).to.include("worker");
+    const checked = result.calls.slice(stop + 1, up).filter(args => args[0] === "inspect" && args.at(-1).startsWith("old-")).map(args => args.at(-1));
+    expect(checked).to.deep.equal(["old-api", "old-worker", "old-1", "old-2", "old-3", "old-4"]);
     expect(result.calls[stop]).to.include.members(["anonymous_github", "streamer"]);
     expect(result.calls[up]).to.include.members(["--force-recreate", "streamer=4"]);
     const api = result.calls.findIndex(args => args[0] === "compose" && args[1] === "up" && args.at(-1) === "anonymous_github");

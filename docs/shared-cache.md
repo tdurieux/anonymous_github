@@ -175,7 +175,7 @@ and restart them on the same version; do not mix old and new writers.
 settings differ from `.env`, when `src/core/blob-cache.ts` or
 `src/core/cache-coordination.ts` changed since the writer's `APP_RELEASE`, or when
 that release is unknown. Otherwise old and new streamers overlap during a normal
-blue/green swap. For first activation, run `COORDINATED_RESTART=1 bash scripts/deploy.sh`.
+rolling update (`docs/deployment.md`). For first activation, run `COORDINATED_RESTART=1 bash scripts/deploy.sh`.
 A coordinated restart stops and verifies every old application writer before
 starting replacements, which briefly interrupts service.
 

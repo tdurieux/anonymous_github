@@ -14,7 +14,7 @@ services:
     environment:
       APP_RELEASE: ${APP_RELEASE:-unknown}
       LOG_REDIS_MIRROR: ${LOG_REDIS_MIRROR:-on}
-  anonymous_github_standby:
+  worker:
     logging:
       <<: *buffer
       options: {<<: *options, tag: api}
