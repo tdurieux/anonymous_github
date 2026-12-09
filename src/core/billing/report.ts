@@ -1,5 +1,4 @@
 import { createHash } from "crypto";
-import { InferSchemaType } from "mongoose";
 import config from "../../config";
 import UserModel from "../model/users/users.model";
 import { BillingEvent, BillingGrant, BillingRevocation } from "./models";

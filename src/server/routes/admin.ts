@@ -16,7 +16,7 @@ import { REPOSITORY_ID_COLLATION } from "../../core/repository-id";
 import ConferenceModel from "../../core/model/conference/conferences.model";
 import { conferencePrice } from "../../core/Conference";
 import UserModel from "../../core/model/users/users.model";
-import { addRemovalJob, cacheQueue, downloadQueue, removeQueue } from "../../queue";
+import { addRemovalJob, cacheQueue, downloadQueue, removeQueue, WORKER_CONCURRENCY } from "../../queue";
 import { queryMetrics } from "../../queue/queueMetrics";
 import {
   getCurrentStats,
@@ -342,7 +342,7 @@ router.delete("/queue/:name/:repo_id", async (req, res) => {
 
     if (state === "active") {
       // Active jobs hold a worker lock — delete it so remove() succeeds
-      const client = await (queue as any).client;
+      const client = await queue.client;
       const lockKey = queue.toKey(jobId) + ":lock";
       await client.del(lockKey);
       logger.info("cleared lock for active job", { queue: queue.name, jobId });
@@ -436,7 +436,7 @@ const queueStatsCache = new Map<
 >();
 const QUEUE_STATS_CACHE_TTL = 15_000;
 
-async function queueStats(queueKey: string, queue: Queue) {
+async function queueStats(queueKey: keyof typeof WORKER_CONCURRENCY, queue: Queue) {
   const cached = queueStatsCache.get(queueKey);
   if (cached && Date.now() - cached.ts < QUEUE_STATS_CACHE_TTL) return cached.data;
 
@@ -449,7 +449,8 @@ async function queueStats(queueKey: string, queue: Queue) {
     ]);
 
   const workerCount = workers.length;
-  const concurrency = workerCount > 0 ? (workers as any)[0]?.opts?.concurrency ?? null : null;
+  // getWorkers() returns Redis client entries, which carry no worker options.
+  const concurrency = workerCount > 0 ? WORKER_CONCURRENCY[queueKey] : null;
 
   let completed24h = 0;
   let failed24h = 0;
@@ -495,7 +496,7 @@ const queuesCache = new AsyncCache<{ queues: unknown; selectedQueue: string; job
 router.get("/queues", dashboardCache, async (req, res) => {
   const search = req.query.search ? String(req.query.search).toLowerCase() : "";
   const queueName = req.query.queue ? String(req.query.queue) : "";
-  const allQueues: { key: string; label: string; queue: Queue }[] = [
+  const allQueues: { key: keyof typeof WORKER_CONCURRENCY; label: string; queue: Queue }[] = [
     { key: "download", label: "Download", queue: downloadQueue },
     { key: "remove", label: "Remove", queue: removeQueue },
     { key: "cache", label: "Cache cleanup", queue: cacheQueue },

@@ -232,6 +232,9 @@ export async function recoverStuckRemoving() {
   }
 }
 
+/** Jobs each worker process runs in parallel, per queue. */
+export const WORKER_CONCURRENCY = { download: 3, remove: 5, cache: 5 } as const;
+
 // avoid to load the queue outside the main server
 export function startWorker() {
   const connection = {
@@ -264,7 +267,7 @@ export function startWorker() {
     cacheQueue.name,
     path.resolve("build/queue/processes/removeCache.js"),
     {
-      concurrency: 5,
+      concurrency: WORKER_CONCURRENCY.cache,
       connection,
       autorun: true,
     }
@@ -280,7 +283,7 @@ export function startWorker() {
     removeQueue.name,
     path.resolve("build/queue/processes/removeRepository.js"),
     {
-      concurrency: 5,
+      concurrency: WORKER_CONCURRENCY.remove,
       connection,
       autorun: true,
     }
@@ -307,7 +310,7 @@ export function startWorker() {
     downloadQueue.name,
     path.resolve("build/queue/processes/downloadRepository.js"),
     {
-      concurrency: 3,
+      concurrency: WORKER_CONCURRENCY.download,
       connection,
       autorun: true,
     }
