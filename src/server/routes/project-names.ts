@@ -23,10 +23,10 @@ export async function saveProjectName(user: User, input: unknown): Promise<strin
     throw new AnonymousError("invalid_project_name", { httpStatus: 400 });
   }
   const type = String(body.type);
-  const records = type === "repo" ? await user.getRepositories()
-    : type === "pr" ? await user.getPullRequests() : await user.getGists();
-  const field = type === "repo" ? "repoId" : type === "pr" ? "pullRequestId" : "gistId";
-  if (!records.some(record => (record as unknown as Record<string, unknown>)[field] === body.id)) {
+  const ids = type === "repo" ? (await user.getRepositories()).map((r) => r.repoId)
+    : type === "pr" ? (await user.getPullRequests()).map((p) => p.pullRequestId)
+    : (await user.getGists()).map((g) => g.gistId);
+  if (!ids.includes(body.id)) {
     throw new AnonymousError("not_authorized", { httpStatus: 403 });
   }
   const key = projectNameKey(type, body.id);

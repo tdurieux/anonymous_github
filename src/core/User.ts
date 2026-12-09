@@ -151,7 +151,7 @@ export default class User {
       // collect ids in the order of the upstream repositories list
       this._model.repositories = externalIds
         .map((eid) => existingByExternalId.get(eid))
-        .filter((id) => !!id) as unknown as typeof this._model.repositories;
+        .filter((id): id is string => !!id);
 
       // have the model
       await UserModel.updateOne(

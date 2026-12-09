@@ -67,7 +67,7 @@ type AlertRecord = { _id: string; state?: string; lease?: string; leaseUntil?: D
   progress?: Record<string, { claimedAt: Date; id: Types.ObjectId }>; legacyClaims?: LegacyClaim[];
   resourceRevision?: number; deferredRecoveries?: DeferredRecovery[]; dispatchPrepared?: boolean;
   deliveryProgress?: { completedAt: Date; id: string }; failureCode?: string };
-const alertCollection = (name = RECIPIENT_ALERTS) => UserModel.db.collection(name) as unknown as mongo.Collection<AlertRecord>;
+const alertCollection = (name = RECIPIENT_ALERTS) => UserModel.db.collection<AlertRecord>(name);
 const MIGRATION = "recipient-alerts-v2";
 const PENDING_LEASE_MS = 60000;
 const expiredPending = () => ({ state: "pending", claimedAt: { $lte: new Date(Date.now() - PENDING_LEASE_MS) } });

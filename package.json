@@ -44,7 +44,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1161.0",
     "@aws-sdk/lib-storage": "^3.1161.0",
-    "@mongodb-js/zstd": "^1.2.2",
+    "@mongodb-js/zstd": "^7.0.1",
     "@octokit/plugin-throttling": "^8.2.0",
     "@octokit/rest": "^20.1.2",
     "@smithy/node-http-handler": "^4.14.1",

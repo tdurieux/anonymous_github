@@ -1,5 +1,4 @@
 import { randomUUID } from "crypto";
-import { mongo } from "mongoose";
 import UserModel from "./model/users/users.model";
 import { createLogger } from "./logger";
 
@@ -17,7 +16,7 @@ export interface EmailHistoryRecord {
   state: "sending" | "accepted" | "rejected" | "unknown";
   httpStatus?: number;
 }
-export const emailHistoryCollection = () => UserModel.db.collection(EMAIL_HISTORY) as unknown as mongo.Collection<EmailHistoryRecord>;
+export const emailHistoryCollection = () => UserModel.db.collection<EmailHistoryRecord>(EMAIL_HISTORY);
 let indexed: Promise<unknown> | undefined;
 export async function ensureEmailHistoryIndexes() {
   if (!indexed) indexed = Promise.all([

@@ -5,8 +5,8 @@ import { notificationEmail, normalizeEmail, resetOwnerAccessAlerts } from "../..
 import { saveRegistrationEmail } from "../../core/registration-email";
 import * as express from "express";
 import { QueryFilter } from "mongoose";
-import { IAnonymizedRepositoryDocument } from "../../core/model/anonymizedRepositories/anonymizedRepositories.types";
-import { IAnonymizedPullRequestDocument } from "../../core/model/anonymizedPullRequests/anonymizedPullRequests.types";
+import { IAnonymizedRepository } from "../../core/model/anonymizedRepositories/anonymizedRepositories.types";
+import { IAnonymizedPullRequest } from "../../core/model/anonymizedPullRequests/anonymizedPullRequests.types";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "crypto";
 import config from "../../config";
 import UserModel from "../../core/model/users/users.model";
@@ -272,8 +272,8 @@ router.post("/connections/migrate", async (req, res) => {
     } };
     // One filter serves both models; their `source` subdocument types differ.
     const result = isRepo
-      ? await RepositoryModel.updateOne(filter as QueryFilter<IAnonymizedRepositoryDocument>, change)
-      : await PullRequestModel.updateOne(filter as QueryFilter<IAnonymizedPullRequestDocument>, change);
+      ? await RepositoryModel.updateOne(filter as QueryFilter<IAnonymizedRepository>, change)
+      : await PullRequestModel.updateOne(filter as QueryFilter<IAnonymizedPullRequest>, change);
     if (!result.modifiedCount) throw appError("connection_changed", 409);
     await resetOwnerAccessAlerts(user.id, { kind: isRepo ? "repository" : "pull-request", id: String(model._id) });
     res.json({ connection, fullName: selected.fullName || name });
