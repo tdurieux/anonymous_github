@@ -164,7 +164,7 @@ export default async function start() {
   // client-spoofable header.
   app.set("trust proxy", resolveTrustProxy(config.TRUST_PROXY));
 
-  startWorker();
+  startWorker({ processJobs: config.BACKGROUND_JOBS });
 
   const redisClient = createClient({
     socket: {
@@ -357,13 +357,16 @@ export default async function start() {
 
   app.get("/{*path}", indexResponse);
 
-  // start schedules
-  conferenceStatusCheck();
-  repositoryStatusCheck();
-  dailyStatsSnapshot();
+  // Schedules and maintenance run on one API instance only; the standby
+  // (BACKGROUND_JOBS=false) serves HTTP while the primary restarts.
+  if (config.BACKGROUND_JOBS) {
+    conferenceStatusCheck();
+    repositoryStatusCheck();
+    dailyStatsSnapshot();
+  }
 
   await connect();
-  await startBillingMaintenance();
+  if (config.BACKGROUND_JOBS) await startBillingMaintenance();
   await startTemporaryStorageMaintenance();
   const server = app.listen(config.PORT);
   // Requests and jobs drain together, so the API is down for the longer of
@@ -377,6 +380,7 @@ export default async function start() {
   onShutdown("mongodb", () => mongoose.disconnect());
   installShutdownHandlers();
   logger.info("server started", { port: config.PORT });
+  if (!config.BACKGROUND_JOBS) return;
   ensureTodaySnapshot().catch((err) =>
     logger.error("ensureTodaySnapshot failed", serializeError(err))
   );

@@ -114,6 +114,15 @@ finish("unexpected docker call", 2);
     expect(result.calls[stopOld]).to.include.members(["-t", "old-1", "old-4"]);
     expect(rm).to.be.greaterThan(stopOld); expect(result.calls[rm]).to.include.members(["old-1", "old-4"]);
   });
+  it("restarts the standby API and waits for it before restarting the primary", () => {
+    const result = deploy({ oldProtocol: "recipient-v2", sharedCache: true });
+    expect(result.status, result.stderr).to.equal(0);
+    const upOf = (service) => result.calls.findIndex(args => args[0] === "compose" && args[1] === "up" && args.at(-1) === service);
+    const standby = upOf("anonymous_github_standby"), primary = upOf("anonymous_github");
+    expect(standby).to.be.greaterThan(-1); expect(primary).to.be.greaterThan(standby);
+    expect(result.calls[primary]).to.include.members(["--force-recreate", "--timeout", "20"]);
+    expect(result.calls.slice(standby + 1, primary).some(args => args[0] === "inspect" && args.at(-1) === "new-api")).to.equal(true);
+  });
   it("coordinates when shared cache settings change", () => {
     expectCoordinated(deploy({ oldProtocol: "recipient-v2", sharedCache: true, oldBytes: "90" }));
   });

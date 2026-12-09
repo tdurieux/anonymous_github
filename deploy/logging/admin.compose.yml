@@ -7,6 +7,12 @@ services:
       ADMIN_LOG_VECTOR_URL: http://vector:9598
       ADMIN_LOG_GRAFANA_URL: ${ADMIN_LOG_GRAFANA_URL:-}
     networks: [default, admin_logging]
+  anonymous_github_standby:
+    environment:
+      ADMIN_LOG_URL: http://victorialogs:9428
+      ADMIN_LOG_VECTOR_URL: http://vector:9598
+      ADMIN_LOG_GRAFANA_URL: ${ADMIN_LOG_GRAFANA_URL:-}
+    networks: [default, admin_logging]
 networks:
   admin_logging:
     external: true

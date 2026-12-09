@@ -73,6 +73,18 @@ wait_healthy() {
     return 1
 }
 
+# Standby first: while the primary restarts, nginx's backup upstream (the
+# standby) serves requests, so an API restart drops none.
+restart_api() {
+    local service id
+    for service in anonymous_github_standby anonymous_github; do
+        docker compose up -d --no-deps --force-recreate --timeout 20 "$@" "$service"
+        id="$(docker compose ps -q "$service" | head -1)"
+        [[ -n $id ]] || { warn "$service container missing after restart"; exit 1; }
+        wait_healthy "$id"
+    done
+}
+
 list_streamers() {
     docker compose ps --status running --format '{{.Name}}' streamer 2>/dev/null
 }
@@ -80,7 +92,7 @@ list_streamers() {
 # Capture application writers, including stopped containers from a rollback.
 # Older instances can release recipient guards, so they must stop before
 # a new instance marks permanent-suppression migration complete.
-application_ids="$(docker compose ps --all -q anonymous_github streamer)"
+application_ids="$(docker compose ps --all -q anonymous_github anonymous_github_standby streamer)"
 apps=()
 if [[ -n $application_ids ]]; then mapfile -t apps <<<"$application_ids"; fi
 legacy_alerts=0
@@ -110,7 +122,7 @@ if [[ $legacy_alerts == 1 ]]; then
     TIMEOUT="${MIGRATION_HEALTH_TIMEOUT:-900}"
     log "Pausing legacy application writers before recipient alert migration"
     restart_event
-    docker compose stop -t 30 anonymous_github streamer
+    docker compose stop -t 30 anonymous_github anonymous_github_standby streamer
     for app in "${apps[@]}"; do
         running="$(docker inspect -f '{{.State.Running}}' "$app")"
         [[ $running == false ]] || { warn "legacy writer $app is still running; aborting migration"; exit 1; }
@@ -122,10 +134,7 @@ if [[ $legacy_alerts == 1 ]]; then
     mapfile -t news < <(list_streamers)
     [[ ${#news[@]} == "$REPLICAS" ]] || { warn "streamer replica count does not match ${REPLICAS}"; exit 1; }
     for app in "${news[@]}"; do wait_healthy "$app"; done
-    docker compose up -d --no-deps --force-recreate anonymous_github
-    api="$(docker compose ps -q anonymous_github)"
-    [[ -n $api ]] || { warn "API container missing after migration"; exit 1; }
-    wait_healthy "$api"
+    restart_api
     docker compose ps
     exit 0
 fi
@@ -155,7 +164,7 @@ done
 if [[ $COORDINATED_RESTART == 1 ]]; then
     log "Coordinated application restart for shared cache compatibility"
     restart_event
-    docker compose stop -t 30 anonymous_github streamer
+    docker compose stop -t 30 anonymous_github anonymous_github_standby streamer
     for app in "${apps[@]}"; do
         [[ $(docker inspect -f '{{.State.Running}}' "$app") == false ]] || { warn "cache writer $app is still running"; exit 1; }
     done
@@ -163,10 +172,7 @@ if [[ $COORDINATED_RESTART == 1 ]]; then
     mapfile -t news < <(list_streamers)
     [[ ${#news[@]} == "$REPLICAS" ]] || { warn "streamer replica count does not match ${REPLICAS}"; exit 1; }
     for app in "${news[@]}"; do wait_healthy "$app"; done
-    docker compose up -d --no-deps --force-recreate anonymous_github
-    api="$(docker compose ps -q anonymous_github)"
-    [[ -n $api ]] || { warn "API container missing after coordinated restart"; exit 1; }
-    wait_healthy "$api"
+    restart_api
     docker compose ps
     exit 0
 fi
@@ -222,12 +228,9 @@ docker stop -t 20 "${olds[@]}" >/dev/null
 docker rm "${olds[@]}" >/dev/null
 docker compose up -d --no-deps --no-recreate --scale "streamer=${REPLICAS}" streamer >/dev/null
 
-# 5. Recreate API. --no-deps: we already manage every dependency above,
-#    skipping compose's own depends_on health re-poll (~5–10s).
-log "Recreating API"
-docker compose up -d --no-deps --remove-orphans --timeout 20 anonymous_github
-api="$(docker compose ps -q anonymous_github | head -1)"
-[[ -n $api ]] || { warn "API container missing after restart"; exit 1; }
-wait_healthy "$api"
+# 5. Recreate the API, standby then primary. --no-deps: we already manage
+#    every dependency above, skipping compose's depends_on re-poll (~5-10s).
+log "Recreating API (standby, then primary)"
+restart_api --remove-orphans
 
 docker compose ps

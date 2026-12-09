@@ -51,6 +51,7 @@ export function shutdown(signal: string, timeoutMs = 20_000): Promise<void> {
         logger.warn("shutdown step failed", { phase: step.name, ...serializeError(error) });
       }
     }
+    clearTimeout(deadline);
     logger.info("shutdown completed", { reason: signal, ms: Date.now() - started });
     process.exit(0);
   })();

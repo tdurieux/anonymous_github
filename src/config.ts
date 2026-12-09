@@ -78,6 +78,8 @@ interface Config {
    * Allow to download repository and files
    */
   ENABLE_DOWNLOAD: boolean;
+  /** Run queue workers, schedules and maintenance. Off for the standby API. */
+  BACKGROUND_JOBS: boolean;
   STREAMER_ENTRYPOINT: string | null;
   ANONYMIZATION_MASK: string;
   PORT: number;
@@ -187,6 +189,7 @@ const config: Config = {
   AUTO_DOWNLOAD_REPO_SIZE: 150, // in kb, 150kb
   FREE_DOWNLOAD_REPO_SIZE: 150, // in kb, 150kb
   ENABLE_DOWNLOAD: true,
+  BACKGROUND_JOBS: true,
   AUTH_CALLBACK: "http://localhost:5000/github/auth",
   ANONYMIZATION_MASK: "XXXX",
   PORT: 5000,

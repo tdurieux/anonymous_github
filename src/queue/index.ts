@@ -254,8 +254,9 @@ export async function closeWorkers(graceMs: number) {
   }));
 }
 
-// avoid to load the queue outside the main server
-export function startWorker() {
+// avoid to load the queue outside the main server. Every API instance needs
+// the queues to add jobs; only the one running background jobs processes them.
+export function startWorker({ processJobs = true } = {}) {
   const connection = {
     host: config.REDIS_HOSTNAME,
     port: config.REDIS_PORT,
@@ -282,6 +283,7 @@ export function startWorker() {
       removeOnFail: true,
     },
   });
+  if (!processJobs) return;
   const cacheWorker = new Worker<RepoJobData>(
     cacheQueue.name,
     path.resolve("build/queue/processes/removeCache.js"),
