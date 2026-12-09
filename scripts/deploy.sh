@@ -73,14 +73,85 @@ wait_healthy() {
     return 1
 }
 
-list_streamers() {
-    docker compose ps --status running --format '{{.Name}}' streamer 2>/dev/null
+# Application services. anonymous_github (web) and streamer run several
+# replicas behind Traefik; worker runs queue jobs, schedules and maintenance.
+APP_SERVICES=(anonymous_github worker streamer)
+WEB_REPLICAS="${WEB_REPLICAS:-2}"
+
+list_running() {
+    docker compose ps --status running --format '{{.Name}}' "$1" 2>/dev/null
+}
+
+# Wait for every container given, in parallel.
+wait_all_healthy() {
+    local pids=() fail=0 name pid
+    for name in "$@"; do wait_healthy "$name" & pids+=($!); done
+    for pid in "${pids[@]}"; do wait "$pid" || fail=1; done
+    return "$fail"
+}
+
+# (Re)create a service at a replica count and wait until all are healthy.
+start_service() {
+    local service="$1" replicas="$2" names=()
+    docker compose up -d --no-deps --force-recreate --timeout 30 --scale "${service}=${replicas}" "$service"
+    mapfile -t names < <(list_running "$service")
+    [[ ${#names[@]} == "$replicas" ]] || { warn "$service replica count does not match ${replicas}"; exit 1; }
+    wait_all_healthy "${names[@]}" || exit 1
+}
+
+start_routing() {
+    docker compose up -d --no-deps docker-socket-proxy traefik
+    wait_healthy "$(docker compose ps -q traefik | head -1)" || exit 1
+}
+
+# Every application writer is stopped: start the routing layer, streamers,
+# web replicas, then the worker. Used by coordinated restarts and migrations.
+start_application() {
+    start_routing
+    start_service streamer "$REPLICAS"
+    start_service anonymous_github "$WEB_REPLICAS"
+    start_service worker 1
+    docker compose up -d --no-deps --remove-orphans traefik >/dev/null
+}
+
+stop_application() {
+    docker compose stop -t 30 "${APP_SERVICES[@]}"
+    for app in "${apps[@]}"; do
+        [[ $(docker inspect -f '{{.State.Running}}' "$app") == false ]] || { warn "$1 $app is still running"; exit 1; }
+    done
+}
+
+# Rolling update of an HTTP service behind Traefik: start replacements next to
+# the old replicas, wait until they are healthy (Traefik routes only to healthy
+# containers), then stop the old ones. On SIGTERM they fail their health
+# checks for SHUTDOWN_DRAIN_MS so Traefik stops routing to them, finish
+# in-flight requests and exit.
+rollout() {
+    local service="$1" replicas="$2" stop_timeout="${3:-30}" olds=() news=() name
+    mapfile -t olds < <(list_running "$service")
+    log "Rolling ${service} (${#olds[@]} old → ${replicas} new)"
+    docker compose up -d --no-deps --no-recreate --scale "${service}=$((${#olds[@]} + replicas))" "$service" >/dev/null
+    declare -A was_old=()
+    for name in "${olds[@]}"; do was_old[$name]=1; done
+    while IFS= read -r name; do
+        [[ -n $name && -z ${was_old[$name]:-} ]] && news+=("$name")
+    done < <(list_running "$service")
+    if [[ ${#news[@]} != "$replicas" ]] || ! wait_all_healthy "${news[@]}"; then
+        warn "new ${service} replicas unhealthy — keeping the old ones in place"
+        exit 1
+    fi
+    sleep "${ROUTING_SETTLE_SECONDS:-2}"  # Traefik health checks run every second
+    if (( ${#olds[@]} > 0 )); then
+        docker stop -t "$stop_timeout" "${olds[@]}" >/dev/null
+        docker rm "${olds[@]}" >/dev/null
+    fi
+    docker compose up -d --no-deps --no-recreate --scale "${service}=${replicas}" "$service" >/dev/null
 }
 
 # Capture application writers, including stopped containers from a rollback.
 # Older instances can release recipient guards, so they must stop before
 # a new instance marks permanent-suppression migration complete.
-application_ids="$(docker compose ps --all -q anonymous_github streamer)"
+application_ids="$(docker compose ps --all -q "${APP_SERVICES[@]}")"
 apps=()
 if [[ -n $application_ids ]]; then mapfile -t apps <<<"$application_ids"; fi
 legacy_alerts=0
@@ -88,6 +159,14 @@ for app in "${apps[@]}"; do
     protocol="$(docker inspect -f '{{index .Config.Labels "science.4open.owner-alert-protocol"}}' "$app")"
     [[ $protocol == recipient-v2 ]] || legacy_alerts=1
 done
+
+# Traefik adds a proxy hop in front of the API. A TRUST_PROXY hop count would
+# then resolve every visitor to Traefik's side of the bridge and the rate
+# limiters would treat all traffic as one client; the subnet form is immune.
+if grep -Eq '^[[:space:]]*TRUST_PROXY[[:space:]]*=[[:space:]]*["'\'']?-?[0-9]+["'\'']?[[:space:]]*$' .env 2>/dev/null; then
+    warn "TRUST_PROXY in .env is a hop count; use the subnet form (default: loopback,uniquelocal,cloudflare)"
+    exit 1
+fi
 
 # 1. Build
 log "Building image"
@@ -97,10 +176,12 @@ after="$(image_id "$IMAGE")"
 
 # Validate replacement configuration before stopping any working container.
 # A healthy HTTP endpoint does not prove that the GitHub App key is mounted.
+log "Checking GitHub App configuration in anonymous_github and streamer"
+checks=()
 for service in anonymous_github streamer; do
-    log "Checking GitHub App configuration in ${service}"
-    docker compose run --rm --no-deps --entrypoint node "$service" ./build/scripts/check-github-app-key.js
+    docker compose run --rm --no-deps --entrypoint node "$service" ./build/scripts/check-github-app-key.js & checks+=($!)
 done
+for check in "${checks[@]}"; do wait "$check"; done
 
 if [[ $legacy_alerts == 1 ]]; then
     protocol="$(docker image inspect -f '{{index .Config.Labels "science.4open.owner-alert-protocol"}}' "$IMAGE")"
@@ -108,61 +189,54 @@ if [[ $legacy_alerts == 1 ]]; then
     TIMEOUT="${MIGRATION_HEALTH_TIMEOUT:-900}"
     log "Pausing legacy application writers before recipient alert migration"
     restart_event
-    docker compose stop -t 30 anonymous_github streamer
-    for app in "${apps[@]}"; do
-        running="$(docker inspect -f '{{.State.Running}}' "$app")"
-        [[ $running == false ]] || { warn "legacy writer $app is still running; aborting migration"; exit 1; }
-    done
+    stop_application "legacy writer"
     log "Preparing claim reconciliation, including claims written after rollback"
     docker compose run --rm --no-deps --entrypoint node anonymous_github ./build/scripts/reconcile-legacy-owner-alerts.js
-    log "Starting ${REPLICAS} streamers after legacy writers stopped"
-    docker compose up -d --no-deps --force-recreate --scale "streamer=${REPLICAS}" streamer
-    mapfile -t news < <(list_streamers)
-    [[ ${#news[@]} == "$REPLICAS" ]] || { warn "streamer replica count does not match ${REPLICAS}"; exit 1; }
-    for app in "${news[@]}"; do wait_healthy "$app"; done
-    docker compose up -d --no-deps --force-recreate anonymous_github
-    api="$(docker compose ps -q anonymous_github)"
-    [[ -n $api ]] || { warn "API container missing after migration"; exit 1; }
-    wait_healthy "$api"
+    log "Starting the application after legacy writers stopped"
+    start_application
     docker compose ps
     exit 0
 fi
 
 # Cache index upgrades and budget changes must not overlap old/new writers.
-# Set this explicitly when enabling shared caching for the first time.
+# Set COORDINATED_RESTART=1 explicitly when enabling shared caching for the
+# first time. With caching already on, coordinate only when a writer's cache
+# settings or the cache index code differ from the replacement; any doubt
+# (unknown release, unreadable history) coordinates too.
+CACHE_CODE=(src/core/blob-cache.ts src/core/cache-coordination.ts)
+new_release="${APP_RELEASE:-$(git rev-parse HEAD 2>/dev/null || true)}"
+cache_settings() { grep -E '^SHARED_CACHE_[A-Z_]*=' | sed -E 's/[[:space:]]+$//; s/=(["'\''])(.*)\1$/=\2/' | sort; }
+new_cache="$(cache_settings < .env 2>/dev/null || true)"
 for app in "${apps[@]}"; do
-    if docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$app" | grep -qx 'SHARED_CACHE_ENABLED=true'; then
+    env_lines="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$app")"
+    grep -qx 'SHARED_CACHE_ENABLED=true' <<<"$env_lines" || continue
+    old_release="$(sed -n 's/^APP_RELEASE=//p' <<<"$env_lines")"
+    if [[ $(cache_settings <<<"$env_lines") != "$new_cache" ]]; then
+        log "Shared cache settings changed in $app"
+        COORDINATED_RESTART=1
+    elif [[ ! $old_release =~ ^[a-f0-9]{7,40}$ || ! $new_release =~ ^[a-f0-9]{7,40}$ ]] \
+        || ! git diff --quiet "$old_release" "$new_release" -- "${CACHE_CODE[@]}" 2>/dev/null; then
+        log "Shared cache code changed (or unknown) since ${old_release:-unknown release} in $app"
         COORDINATED_RESTART=1
     fi
 done
 if [[ $COORDINATED_RESTART == 1 ]]; then
     log "Coordinated application restart for shared cache compatibility"
     restart_event
-    docker compose stop -t 30 anonymous_github streamer
-    for app in "${apps[@]}"; do
-        [[ $(docker inspect -f '{{.State.Running}}' "$app") == false ]] || { warn "cache writer $app is still running"; exit 1; }
-    done
-    docker compose up -d --no-deps --force-recreate --scale "streamer=${REPLICAS}" streamer
-    mapfile -t news < <(list_streamers)
-    [[ ${#news[@]} == "$REPLICAS" ]] || { warn "streamer replica count does not match ${REPLICAS}"; exit 1; }
-    for app in "${news[@]}"; do wait_healthy "$app"; done
-    docker compose up -d --no-deps --force-recreate anonymous_github
-    api="$(docker compose ps -q anonymous_github)"
-    [[ -n $api ]] || { warn "API container missing after coordinated restart"; exit 1; }
-    wait_healthy "$api"
+    stop_application "cache writer"
+    start_application
     docker compose ps
     exit 0
 fi
 
 # 2. Cold start
-mapfile -t olds < <(list_streamers)
+mapfile -t olds < <(list_running streamer)
 if [[ ${#olds[@]} -eq 0 ]]; then
     log "Cold start — bringing the whole stack up"
     restart_event
-    docker compose up -d --remove-orphans
-    api="$(docker compose ps -q anonymous_github)"
-    [[ -n $api ]] || { warn "API container missing after cold start"; exit 1; }
-    wait_healthy "$api"
+    docker compose up -d --remove-orphans --scale "streamer=${REPLICAS}" --scale "anonymous_github=${WEB_REPLICAS}"
+    mapfile -t started < <(docker compose ps -q traefik "${APP_SERVICES[@]}")
+    wait_all_healthy "${started[@]}" || exit 1
     docker compose ps
     exit 0
 fi
@@ -175,40 +249,32 @@ if [[ -n $before && $before == "$after" && $FORCE != 1 ]]; then
     exit 0
 fi
 
-# 4. Blue/green streamer swap
-log "Swapping streamer (${#olds[@]} old → ${REPLICAS} new)"
-docker compose up -d --no-deps --no-recreate \
-    --scale "streamer=$((${#olds[@]} + REPLICAS))" streamer >/dev/null
-
-# Anything not in $olds is new.
-declare -A was_old=()
-for o in "${olds[@]}"; do was_old[$o]=1; done
-news=()
-while IFS= read -r n; do
-    [[ -n $n && -z ${was_old[$n]:-} ]] && news+=("$n")
-done < <(list_streamers)
-
-# Wait for all new replicas to be healthy in parallel.
-pids=()
-for n in "${news[@]}"; do wait_healthy "$n" & pids+=($!); done
-fail=0
-for p in "${pids[@]}"; do wait "$p" || fail=1; done
-if [[ $fail == 1 ]]; then
-    warn "new replicas unhealthy — keeping olds in place"
-    exit 1
+# 4. One-time switch from the single published API to Traefik. New streamers
+#    and web replicas start next to the old containers; only the hand-over of
+#    the published port (old API stops, Traefik starts) interrupts service.
+#    Older releases ignore SIGTERM, so the old API gets a short stop timeout.
+if [[ -z $(list_running traefik) ]]; then
+    log "Switching to the Traefik layout"
+    restart_event
+    docker compose up -d --no-deps docker-socket-proxy
+    rollout streamer "$REPLICAS"
+    rollout anonymous_github "$WEB_REPLICAS" "${LAYOUT_SWITCH_STOP_SECONDS:-5}"
+    start_routing
+    log "Starting worker"
+    start_service worker 1
+    docker compose up -d --no-deps --remove-orphans traefik >/dev/null
+    docker compose ps
+    exit 0
 fi
 
-# Drop olds and reconcile scale.
+# 5. Rolling update: streamers, then web replicas, then the worker. Visitors
+#    see no restart: Traefik only routes to healthy replicas.
 restart_event
-docker rm -f "${olds[@]}" >/dev/null
-docker compose up -d --no-deps --no-recreate --scale "streamer=${REPLICAS}" streamer >/dev/null
-
-# 5. Recreate API. --no-deps: we already manage every dependency above,
-#    skipping compose's own depends_on health re-poll (~5–10s).
-log "Recreating API"
-docker compose up -d --no-deps --remove-orphans anonymous_github
-api="$(docker compose ps -q anonymous_github | head -1)"
-[[ -n $api ]] || { warn "API container missing after restart"; exit 1; }
-wait_healthy "$api"
+start_routing
+rollout streamer "$REPLICAS"
+rollout anonymous_github "$WEB_REPLICAS"
+log "Restarting worker"
+start_service worker 1
+docker compose up -d --no-deps --remove-orphans traefik >/dev/null
 
 docker compose ps

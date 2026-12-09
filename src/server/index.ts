@@ -1,4 +1,3 @@
-import { startBillingMaintenance } from "../core/billing/maintenance";
 import billing, { billingWebhook } from "./routes/billing";
 import { sendRequestRateLimit } from "./request-rate-limit";
 import { installFatalErrorLogging } from "../core/process-monitoring";
@@ -23,22 +22,8 @@ import maintenanceTokens from "./routes/maintenance-tokens";
 import { bearerTokenAuth } from "./routes/token-auth";
 import { tokenAttemptLimitOptions, maintenanceRefreshLimitOptions } from "./routes/maintenance-limits";
 import router from "./routes";
-import {
-  conferenceStatusCheck,
-  repositoryStatusCheck,
-  runRepositoryStatusCheck,
-  dailyStatsSnapshot,
-} from "./schedule";
-import {
-  startWorker,
-  recoverStuckPreparing,
-  recoverStuckRemoving,
-} from "../queue";
-import {
-  getCurrentStats,
-  getStatsHistory,
-  ensureTodaySnapshot,
-} from "./dailyStatsSnapshot";
+import { startWorker } from "../queue";
+import { getCurrentStats, getStatsHistory } from "./dailyStatsSnapshot";
 import { getUser, logRequestUser } from "./routes/route-utils";
 import config from "../config";
 import { resolveTrustProxy } from "./trustProxy";
@@ -49,6 +34,8 @@ import { serverOptions } from "./server-options";
 import { monitorRequests } from "../core/request-monitoring";
 import { startPerformanceMonitoring } from "../core/performance-monitoring";
 import { getAnonymizationPoolStats } from "../core/anonymization-pool";
+import { closeServer, healthGate, installShutdownHandlers, onShutdown } from "../core/shutdown";
+import mongoose from "mongoose";
 
 import { createReviewCapabilities } from "./service/review-capabilities";
 
@@ -119,6 +106,7 @@ function indexResponse(req: express.Request, res: express.Response) {
 
 export default async function start() {
   const app = express();
+  app.use(healthGate(["/healthcheck", "/api/healthcheck"]));
   app.use(monitorRequests("api"));
   app.use(serverOptions);
   startPerformanceMonitoring("api", getAnonymizationPoolStats);
@@ -160,7 +148,9 @@ export default async function start() {
   // client-spoofable header.
   app.set("trust proxy", resolveTrustProxy(config.TRUST_PROXY));
 
-  startWorker();
+  // Queue workers, schedules and maintenance run in the worker service
+  // (src/worker); the API only enqueues jobs.
+  startWorker({ processJobs: false });
 
   const redisClient = createClient({
     socket: {
@@ -353,28 +343,14 @@ export default async function start() {
 
   app.get("/{*path}", indexResponse);
 
-  // start schedules
-  conferenceStatusCheck();
-  repositoryStatusCheck();
-  dailyStatsSnapshot();
-
   await connect();
-  await startBillingMaintenance();
   await startTemporaryStorageMaintenance();
-  app.listen(config.PORT);
+  const server = app.listen(config.PORT);
+  onShutdown("http", () => closeServer(server, 8_000));
+  onShutdown("redis", () => redisClient.quit());
+  onShutdown("mongodb", () => mongoose.disconnect());
+  installShutdownHandlers({ drainMs: config.SHUTDOWN_DRAIN_MS });
   logger.info("server started", { port: config.PORT });
-  ensureTodaySnapshot().catch((err) =>
-    logger.error("ensureTodaySnapshot failed", serializeError(err))
-  );
-  recoverStuckPreparing().catch((err) =>
-    logger.error("recoverStuckPreparing failed", serializeError(err))
-  );
-  recoverStuckRemoving().catch((err) =>
-    logger.error("recoverStuckRemoving failed", serializeError(err))
-  );
-  runRepositoryStatusCheck().catch((err) =>
-    logger.error("initial repository status check failed", serializeError(err))
-  );
 }
 
 start();

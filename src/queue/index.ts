@@ -235,8 +235,28 @@ export async function recoverStuckRemoving() {
 /** Jobs each worker process runs in parallel, per queue. */
 export const WORKER_CONCURRENCY = { download: 3, remove: 5, cache: 5 } as const;
 
-// avoid to load the queue outside the main server
-export function startWorker() {
+let workers: Worker<RepoJobData>[] = [];
+
+/**
+ * Stops taking new jobs and waits up to `graceMs` for active ones. Jobs still
+ * running after that are released; BullMQ retries them once their lock expires.
+ */
+export async function closeWorkers(graceMs: number) {
+  const running = workers;
+  workers = [];
+  await Promise.all(running.map(async (worker) => {
+    let timer: NodeJS.Timeout | undefined;
+    const graceful = worker.close().then(() => true);
+    const expired = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), graceMs); });
+    const finished = await Promise.race([graceful, expired]);
+    clearTimeout(timer);
+    if (!finished) await worker.close(true);
+  }));
+}
+
+// avoid to load the queue outside the main server. Every API instance needs
+// the queues to add jobs; only the one running background jobs processes them.
+export function startWorker({ processJobs = true } = {}) {
   const connection = {
     host: config.REDIS_HOSTNAME,
     port: config.REDIS_PORT,
@@ -263,6 +283,7 @@ export function startWorker() {
       removeOnFail: true,
     },
   });
+  if (!processJobs) return;
   const cacheWorker = new Worker<RepoJobData>(
     cacheQueue.name,
     path.resolve("build/queue/processes/removeCache.js"),
@@ -315,6 +336,7 @@ export function startWorker() {
       autorun: true,
     }
   );
+  workers = [cacheWorker, removeWorker, downloadWorker];
   for (const [queue, worker] of [["cache", cacheWorker], ["remove", removeWorker], ["download", downloadWorker]] as const) {
     worker.on("stalled", () => logger.error("job stalled", { queue }));
   }
