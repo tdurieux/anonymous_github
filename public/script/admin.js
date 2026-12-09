@@ -1071,6 +1071,9 @@ export const queuesAdminController = function (state, http, location, interval, 
             state.queueList = res.data.queues || [];
             state.jobs = res.data.jobs || [];
             state.selectedStats = state.queueList.find((q) => q.key === state.selectedQueue) || state.queueList[0] || null;
+            // The chart canvas renders only once selectedStats is set; if the
+            // metrics answered first, drawChart found no canvas, so draw now.
+            timeout(drawChart, 0);
           },
           (err) => console.error(err)
         );
