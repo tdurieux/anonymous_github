@@ -7,21 +7,24 @@ sources:
     max_line_bytes: 65536
     max_read_bytes: 65536
     rotate_wait_secs: 60
-    fingerprint: {strategy: device_and_inode}
+    # Identify files by their first line, not by inode: a container removed
+    # during a deploy frees its inode for the replacement's log, and an
+    # inode checkpoint would then skip the new file up to the old offset.
+    fingerprint: {strategy: checksum, lines: 1, ignored_header_bytes: 0}
   nginx:
     type: file
     include: [/host/nginx/anonymous.access.json*]
     exclude: ['*.gz']
     read_from: end
     max_line_bytes: 65536
-    fingerprint: {strategy: device_and_inode}
+    fingerprint: {strategy: checksum, lines: 1, ignored_header_bytes: 0}
   deployments:
     type: file
     include: [/host/nginx/anonymous.deploy.json*]
     exclude: ['*.gz']
     read_from: end
     max_line_bytes: 4096
-    fingerprint: {strategy: device_and_inode}
+    fingerprint: {strategy: checksum, lines: 1, ignored_header_bytes: 0}
   internal:
     type: internal_metrics
     scrape_interval_secs: 15
