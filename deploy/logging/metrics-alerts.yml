@@ -32,14 +32,14 @@ groups:
       investigation_query: sum(increase(vector_component_errors_total[5m])) > 0
       runbook_url: https://github.com/tdurieux/anonymous_github/blob/main/deploy/logging/README.md#alert-investigation
   - alert: LogStoragePressure
-    expr: sum(vl_data_size_bytes) > 8 * 1024^3 or min(vl_free_disk_space_bytes) < 8 * 1024^3
+    expr: sum(vl_data_size_bytes) > 12 * 1024^3 or min(vl_free_disk_space_bytes) < 8 * 1024^3
     for: 5m
     labels:
       severity: warning
     annotations:
-      summary: Log storage is near the retention budget or free-space reserve
+      summary: Log storage exceeds its 10 GiB cap or is near the free-space reserve
       investigation_url: /d/anonymous-operations?from=now-1h&to=now
-      investigation_query: sum(vl_data_size_bytes) > 8 * 1024^3 or min(vl_free_disk_space_bytes) < 8 * 1024^3
+      investigation_query: sum(vl_data_size_bytes) > 12 * 1024^3 or min(vl_free_disk_space_bytes) < 8 * 1024^3
       runbook_url: https://github.com/tdurieux/anonymous_github/blob/main/deploy/logging/README.md#alert-investigation
   - alert: LogIngestionRejected
     expr: sum(increase(vl_rows_dropped_total[5m])) > 0
