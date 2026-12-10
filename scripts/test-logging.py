@@ -123,6 +123,10 @@ with tempfile.TemporaryDirectory(prefix=PROJECT) as temp:
         assert len(query('event:request_completed')) == 2
         assert len(query('event:job_failed')) == 1
         assert all('requestId' not in r['_stream'] and 'instance' not in r['_stream'] for r in rows)
+        if len(os.environ.get('LOG_VISITOR_KEY', '')) >= 32:
+            edges = query('service:nginx event:edge_request')
+            assert edges and all(len(r.get('visitor', '')) == 16 and 'uaFamily' in r for r in edges), edges
+            print('PASS pseudonymous edge visitor context')
         print('PASS ingestion, privacy allowlist, malformed input, API/streamer/job/edge correlation')
         # Rename/create rotation must retain read access to both inodes.
         edge.rename(nginx / 'anonymous.access.json.1')

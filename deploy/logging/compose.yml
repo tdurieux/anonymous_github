@@ -12,7 +12,8 @@ services:
     image: victoriametrics/victoria-logs:v1.54.0@sha256:ee4e820cac3721f5f5d91641b950c22439593adc4224f9655e5333d5a84c1dfe
     command:
       - -storageDataPath=/storage
-      - -retentionPeriod=7d
+      # Size-bounded: the oldest daily partitions go first once 10 GiB is used.
+      - -retentionPeriod=100y
       - -retention.maxDiskSpaceUsageBytes=10GiB
       - -storage.minFreeDiskSpaceBytes=5GiB
       - -memory.allowedBytes=512MiB
@@ -36,6 +37,8 @@ services:
       - spool:/var/lib/vector
     environment:
       VECTOR_LOG: warn
+      # Secret for the daily visitor HMACs (openssl rand -hex 32). Unset: no visitor fields.
+      LOG_VISITOR_KEY: ${LOG_VISITOR_KEY:-}
     mem_limit: 256m
     cpus: 0.5
     networks: [private]

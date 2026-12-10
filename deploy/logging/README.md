@@ -100,18 +100,37 @@ fixed format. MongoDB contributes numeric event ID and severity, never `msg`,
 Malformed tagged records become a metadata event. Oversized lines are discarded
 with collector error counters. There is no sampling of accepted records.
 
-Central records omit IP addresses entirely, including unsalted IP hashes.
-Restricted host Nginx buffers preserve IP evidence for a short incident window.
-Do not attach those files to issues or PRs. Inspect them locally as an authorized
-operator. Extending IP retention or exporting IPs needs a separate reviewed change.
+Central records never store raw IP addresses or user agents. For attack analysis,
+edge records carry pseudonymous visitor context:
+
+- `visitor`, `network` and `userAgent`: the first 16 hex characters of an
+  HMAC-SHA256 of the client IP, its /24 (IPv4) or /48 (IPv6) prefix, and the
+  user agent. The input includes the UTC day, so a client groups together within
+  a day but not across days. Group scanners by `network` when they rotate IPs.
+- `uaFamily` (`chrome`, `firefox`, `safari`, `edge`, `tool`, `bot`, `headless`,
+  `none`, `other`), `ipVersion`, `country` (Cloudflare's `CF-IPCountry`) and
+  `viaCloudflare` (false for requests that bypassed Cloudflare).
+
+Edge records keep their `requestId`, so a visitor links to the application
+records of the same request, including the repository ID. Anyone holding both the
+logs and `LOG_VISITOR_KEY` can test whether a known IP visited on a given day.
+Keep the key in `/etc/anonymous-observability/compose.env` with operator-only
+permissions, generate it with `openssl rand -hex 32`, and never put it in the
+repository, an issue or a PR. Rotating it breaks grouping across the rotation.
+Without a key of at least 32 characters, Vector writes no visitor hashes.
+
+Restricted host Nginx buffers preserve raw IP evidence for a short incident
+window. Do not attach those files to issues or PRs. Inspect them locally as an
+authorized operator.
 
 ## Budgets and failure behavior
 
-VictoriaLogs has seven-day retention, a 10 GiB retention target and a 5 GiB free
-space reserve. It deletes old daily partitions, so the target is not a hard quota:
+VictoriaLogs retention is size-bounded: a 10 GiB target (about six months at
+December 2026 volumes) with no time limit, and a 5 GiB free space reserve. It
+deletes the oldest daily partitions, so the target is not a hard quota:
 current-day data, merges and indexes can exceed it. Put `/storage` on a dedicated
 filesystem or apply a host filesystem quota for hard isolation. Reserve 20 GiB
-for this stack and alert at 8 GiB used or under 8 GiB free. Keep application data
+for this stack and alert above 12 GiB used or under 8 GiB free. Keep application data
 on a different filesystem for protection from a logging flood. At the free-space
 reserve, ingest stops and Vector queues sanitized records.
 

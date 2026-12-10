@@ -550,9 +550,15 @@ anonymous_github</code></pre>
               <div id="viewer" class="panel-collapse collapse" role="tabpanel" aria-labelledby="headingViewer">
                 <div class="panel-body p-3">
                   <p>
-                    No. Only the total number of views is tracked as an incremental counter. It is not possible
-                    for the repository owner or for Anonymous GitHub to identify individual viewers.
-                    Reviewer anonymity is fully preserved.
+                    No. Repository owners only see the total number of views, kept as a counter. Anonymous GitHub
+                    never shares information about individual viewers with repository owners or conferences.
+                  </p>
+                  <p>
+                    To detect attacks and abuse, the server logs record a pseudonymous visitor identifier derived
+                    from the IP address, a browser category and the visitor's country. The identifier changes every
+                    day. Raw IP addresses and browser strings are kept for a few hours at most. Only the Anonymous
+                    GitHub operators can read these logs, and they are deleted once the log storage limit is reached,
+                    typically after a few months.
                   </p>
                 </div>
               </div>
