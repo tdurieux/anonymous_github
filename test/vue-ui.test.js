@@ -2,7 +2,7 @@ const { expect } = require("chai");
 const { JSDOM, VirtualConsole, requestInterceptor } = require("jsdom");
 const fs = require("fs");
 const path = require("path");
-const { URL } = require("node:url");
+const { URL, URLSearchParams } = require("node:url");
 const { setTimeout: delay } = require("node:timers/promises");
 const { Response } = globalThis;
 
@@ -92,6 +92,9 @@ describe("Vue 3 UI", function () {
       cause: { source: "github", label: "GitHub", summary: "GitHub answered 502 on GET /repos/{owner}/{repo}/contents/* in 3 of 3 failures.", detail: "", evidence: [] },
       occurrences: [{ timestamp: now, requestId: ERR_REQ, repoId: "repo-one", viewer: "visitor", requestPath: "/api/repo/repo-one/file/a.py", method: "GET", route: "/api/repo/:repoId/file/:path", status: 502, service: "api" },
         { timestamp: now, repoId: "repo-one", viewer: "owner", userId: "65f0c0de0000000000000001", status: 502, service: "api" }],
+      tags: [{ key: "route", label: "Route", total: 3, values: [{ value: "GET /api/repo/:repoId/file/:path", count: 2 }, { value: "GET /api/repo/:repoId/zip", count: 1 }] },
+        { key: "viewer", label: "Viewer role", total: 3, values: [{ value: "visitor", count: 2 }, { value: "owner", count: 1 }] }],
+      state: "open", stateAt: null, regressed: false, escalating: false, isNew: false, lastRelease: "abcdef1",
       sample: { timestamp: now, service: "api", errorCode: "upstream_error", status: 502, requestId: ERR_REQ }, ...extra };
   };
   const errData = (extra = {}) => ({ source: "central", state: "ready", centralState: "ready", window: "24h", start: new Date(Date.now() - 86400000).toISOString(), end: new Date().toISOString(),
@@ -110,8 +113,11 @@ describe("Vue 3 UI", function () {
     expect(rows).to.have.length(2);
     expect(doc.querySelector(".errs-table img")).to.equal(null);
     expect(rows[0].querySelector("a.errs-title").getAttribute("href")).to.equal("/admin/errors?issue=issue-1");
-    expect(rows[0].querySelector(".errs-more-routes").textContent).to.equal("+1 route");
-    expect(rows[0].textContent).to.include("GitHub returned an error").and.include("502").and.include("Cause: GitHub").and.include("1 repository").and.include("Now");
+    expect(rows[0].querySelector(".errs-more-routes").textContent.trim()).to.equal("+1 route");
+    expect(rows[0].textContent).to.include("GitHub returned an error").and.include("502").and.include("GitHub answered 502").and.include("Now");
+    expect(rows[0].querySelector(".errs-culprit").textContent).to.include("upstream_error · api · GET /api/repo/:repoId/file/:path");
+    expect(rows[0].querySelector(".errs-cell-impact").textContent).to.include("1 · 1");
+    expect(doc.querySelector(".admin-nav a[href='/admin/logs']").textContent.trim()).to.equal("Logs");
     expect(doc.querySelector(".errs-summary").textContent).to.include("100%").and.include("failing now (last 15 min)");
     expect(doc.querySelector(".errs-source").textContent).to.include("From central logs · last 24 h");
     expect(doc.querySelector(".errs-noise").textContent).to.include("9").and.include("slow or interrupted");
@@ -152,12 +158,25 @@ describe("Vue 3 UI", function () {
     await ui.go("/admin/errors");
     const doc = ui.window.document;
     doc.querySelector("a.errs-title").click(); await delay(60);
-    const routes = [...doc.querySelectorAll(".errs-routes li")];
-    expect(routes.map(li => [li.querySelector("code").textContent, li.querySelector(".errs-num").textContent])).to.deep.equal([["GET /api/repo/:repoId/file/:path", "2 failures"], ["GET /api/repo/:repoId/zip", "1 failures"]]);
+    const tags = [...doc.querySelectorAll(".errs-tag-group")];
+    expect(tags.map(group => group.querySelector(".errs-tag-name").textContent.trim())).to.deep.equal(["Route", "Viewer role"]);
+    expect(tags[0].querySelector(".errs-tag-value").textContent).to.equal("GET /api/repo/:repoId/file/:path");
+    expect(tags[0].querySelector(".errs-tag-pct").textContent).to.equal("67%");
+    expect(tags[1].textContent).to.include("signed-in visitor");
     expect(doc.querySelectorAll(".errs-occurrences li")).to.have.length(10);
-    doc.querySelector(".errs-show-all").click(); await delay(20);
-    expect(doc.querySelectorAll(".errs-occurrences li")).to.have.length(12);
-    expect(doc.querySelector(".errs-show-all")).to.equal(null);
+    [...doc.querySelectorAll(".errs-pager-nav button")].find(b => b.textContent === "Older").click(); await delay(20);
+    expect(doc.querySelectorAll(".errs-occurrences li")).to.have.length(2);
+    expect(doc.querySelector(".errs-occurrences a").getAttribute("href")).to.equal("/admin/errors?issue=issue-1&occurrence=10");
+    expect(doc.querySelector(".errs-pager-nav").textContent).to.include("11–12 of 12");
+    [...doc.querySelectorAll(".errs-pager-nav button")].find(b => b.textContent === "Newest").click(); await delay(20);
+    expect(doc.querySelectorAll(".errs-occurrences li")).to.have.length(10);
+    expect(doc.querySelector(".errs-state-badge").textContent).to.equal("For review");
+    expect(doc.querySelector(".errs-facts").textContent).to.include("Events3").and.include("Repositories1");
+    const logsLink = [...doc.querySelectorAll(".errs-detail a.btn")].find(a => a.textContent.includes("Open in Logs"));
+    const logsUrl = new URL(logsLink.getAttribute("href"), "http://localhost");
+    expect(logsUrl.pathname).to.equal("/admin/logs");
+    expect(logsUrl.searchParams.get("q")).to.equal('errorCode:="upstream_error" service:="api"');
+    expect(logsUrl.searchParams.get("start")).to.match(/Z$/);
     expect(ui.window.location.search).to.equal("?issue=issue-1");
     expect(doc.activeElement.id).to.equal("errs-detail-title");
     expect(doc.activeElement.textContent).to.equal("GitHub returned an error");
@@ -165,7 +184,6 @@ describe("Vue 3 UI", function () {
     const repoLink = doc.querySelector(".errs-repos a[href='/admin/repositories?search=repo-one']");
     expect(repoLink).to.not.equal(null);
     expect(doc.querySelector(".errs-repos a[href='/admin/users/id:65f0c0de0000000000000001']").textContent).to.equal("@alice");
-    expect(doc.querySelector(".errs-who").textContent).to.include("1 by owners, coauthors or admins").and.include("2 by signed-in visitors").and.include("0 not signed in");
     expect(doc.querySelector(".errs-list").style.display).to.equal("none");
     [...doc.querySelectorAll(".errs-detail a.btn")].find(a => a.textContent.includes("All errors")).click(); await delay(60);
     expect(doc.activeElement.getAttribute("data-issue-link")).to.equal("issue-1");
@@ -191,13 +209,21 @@ describe("Vue 3 UI", function () {
     expect(doc.querySelector("#errs-detail-title").textContent).to.equal("GET /api/repo/repo-one/file/a.py");
     expect(doc.querySelector(".errs-chips").textContent).to.include("Viewer: signed-in visitor").and.include("repo-one").and.include("@alice");
     const steps = [...doc.querySelectorAll(".errs-waterfall li")];
-    expect(steps.map(li => li.querySelector("strong").textContent)).to.deep.equal(["edge request", "GitHub · GET", "upstream_error"]);
+    expect(steps.map(li => li.querySelector("strong").textContent)).to.deep.equal(["edge request · nginx", "external request · GET api.github.com", "upstream_error"]);
+    expect(steps[1].querySelector(".errs-step-label span").textContent).to.equal("/repos/{owner}/{repo}/contents/*");
+    const logsUrl = new URL([...doc.querySelectorAll(".errs-pager a")].find(a => a.textContent.includes("Open in Logs")).getAttribute("href"), "http://localhost");
+    expect(logsUrl.searchParams.get("q")).to.equal(`requestId:="${ERR_REQ}"`);
     expect(steps[1].classList.contains("k-external")).to.equal(true);
     expect(steps[2].classList.contains("is-failure")).to.equal(true);
     const step = steps[2].querySelector("button");
     expect(step.getAttribute("aria-expanded")).to.equal("false");
     step.click(); await delay(20);
     expect(doc.querySelector(".errs-step-detail").textContent).to.include("GitHubStream.js:10");
+    expect(doc.querySelectorAll(".errs-step-detail pre")).to.have.length(1);
+    [...doc.querySelectorAll(".errs-step-detail button")].find(b => b.textContent === "Show all fields").click(); await delay(30);
+    expect(doc.querySelector("#errs-tab-fields").getAttribute("aria-selected")).to.equal("true");
+    expect(doc.querySelector("#errs-panel-fields pre").textContent).to.include("GitHubStream.js:10");
+    doc.querySelector("#errs-tab-timeline").click(); await delay(20);
     const tab = doc.querySelector("#errs-tab-timeline");
     expect(tab.getAttribute("aria-selected")).to.equal("true");
     tab.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await delay(30);
@@ -227,8 +253,10 @@ describe("Vue 3 UI", function () {
     await ui.go("/admin/errors");
     const doc = ui.window.document;
     expect(doc.querySelector(".errs-source").textContent).to.include("From application history (Redis)").and.include("Central logs did not answer");
-    doc.querySelector("details.errs-settings").open = true;
-    [...doc.querySelectorAll(".errs-settings .seg-chip")].find(b => b.textContent.includes("history only")).click(); await delay(40);
+    // One source switch, in the Data source menu: none in the source line.
+    expect([...doc.querySelectorAll(".errs-source > button")].map(b => b.textContent)).to.deep.equal(["Refresh"]);
+    doc.querySelector("details.errs-ds").open = true;
+    [...doc.querySelectorAll(".errs-ds .seg-chip")].find(b => b.textContent.includes("history only")).click(); await delay(40);
     expect(ui.requests.filter(r => r.url.pathname === "/api/admin/errors/issues").at(-1).url.searchParams.get("source")).to.equal("history");
     expect(doc.querySelector(".errs-source").textContent).to.include("not used while this switch is on");
     expect(ui.errors).to.deep.equal([]);
@@ -267,7 +295,7 @@ describe("Vue 3 UI", function () {
     fail = false;
     doc.querySelector(".errs-state-error button").click(); await delay(40);
     expect(doc.querySelector(".errs-state-empty").textContent).to.include("No errors in the last 24 h");
-    const settings = doc.querySelector("details.errs-settings");
+    const settings = doc.querySelector("details.errs-ds");
     settings.open = true; settings.dispatchEvent(new ui.window.Event("toggle")); await delay(40);
     expect(settings.textContent).to.include("Collection is off").and.include("Missing or stale: streamers").and.include("dropped events since collector start: unknown");
     expect(settings.querySelector(".errs-counters").textContent).to.include("7");
@@ -291,6 +319,177 @@ describe("Vue 3 UI", function () {
     const userReq = ui.requests.filter(r => r.url.pathname === "/api/admin/errors/issues").at(-1);
     expect(userReq.url.searchParams.get("userId")).to.equal("65f0c0de0000000000000001");
     expect(ui.window.document.querySelector(".errs-entity").textContent).to.include("GitHub returned an error");
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("splits issues into status tabs, sorts, filters by cause and changes states one by one or in bulk", async () => {
+    const ago = minutes => new Date(Date.now() - minutes * 60000).toISOString();
+    const unknown = { source: "unknown", label: "Unknown", summary: "No cause recorded: the records have no exception, stack or external call.", detail: "", evidence: [] };
+    const issues = [
+      errIssue({ id: "a".repeat(16), title: "Edge issue", count: 115, last: ago(300), first: ago(900), failingNow: false, cause: { source: "network", label: "Proxy", summary: "Proxy could not reach the app.", detail: "", evidence: [] }, deploy: { label: "During restart" } }),
+      errIssue({ id: "b".repeat(16), title: "Mongo issue", count: 3, last: ago(2), first: ago(20), cause: unknown, isNew: true, repoCount: 0, userCount: 0 }),
+      errIssue({ id: "c".repeat(16), title: "Regressed issue", count: 5, last: ago(10), first: ago(600), regressed: true, stateAt: ago(60) }),
+      errIssue({ id: "d".repeat(16), title: "Reviewed issue", state: "reviewed", stateAt: ago(30) }),
+    ];
+    const writes = [];
+    ui = await browser("/", { "/api/user": admin, "/api/admin/errors/issues": errData({ issues, stateCounts: { open: 3, reviewed: 1, ignored: 0, resolved: 0 }, statesAvailable: true }),
+      "/api/admin/errors/issues/state": request => { writes.push(request); return { status: request.payload.status, fingerprints: request.payload.fingerprints, statusAt: new Date().toISOString() }; },
+      ["/api/admin/errors/issues/" + "b".repeat(16) + "/state"]: request => { writes.push(request); return { status: request.payload.status, statusAt: new Date().toISOString() }; } });
+    await ui.go("/admin/errors");
+    const doc = ui.window.document;
+    const tabs = () => [...doc.querySelectorAll(".errs-status-tabs [role=tab]")].map(tab => tab.textContent.replace(/\s+/g, " ").trim());
+    expect(tabs()).to.deep.equal(["For review 3", "Reviewed 1", "Ignored 0", "Resolved 0"]);
+    const titles = () => [...doc.querySelectorAll(".errs-row:not(.errs-row-skeleton) a.errs-title")].map(a => a.textContent);
+    expect(titles()).to.deep.equal(["Mongo issue", "Regressed issue", "Edge issue"]);
+    const mongo = doc.querySelectorAll(".errs-row")[0];
+    expect(mongo.querySelector(".errs-cause-line")).to.equal(null);
+    expect(mongo.querySelector(".errs-badge.is-new").textContent).to.equal("New");
+    expect(mongo.querySelector(".errs-cell-impact").textContent.trim()).to.equal("—");
+    expect(mongo.textContent).not.to.include("not recorded");
+    expect(doc.querySelectorAll(".errs-row")[1].querySelector(".errs-badge.is-alert").textContent).to.equal("Regressed");
+    expect(doc.querySelectorAll(".errs-row")[2].textContent).to.include("During restart").and.include("Proxy could not reach the app.");
+    await ui.input("#errs-sort", "events", "change");
+    expect(titles()).to.deep.equal(["Edge issue", "Regressed issue", "Mongo issue"]);
+    await ui.input("#errs-cause", "unknown", "change");
+    expect(titles()).to.deep.equal(["Mongo issue"]);
+    expect(tabs()[0]).to.equal("For review 1");
+    await ui.input("#errs-cause", "", "change");
+    // Keyboard: arrows move between status tabs.
+    doc.querySelector("#errs-status-open").dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await delay(30);
+    expect(doc.activeElement.id).to.equal("errs-status-reviewed");
+    expect(titles()).to.deep.equal(["Reviewed issue"]);
+    doc.querySelector("#errs-status-ignored").click(); await delay(20);
+    expect(doc.querySelector(".errs-state-empty").textContent).to.include("No ignored issue in the last 24 h");
+    doc.querySelector("#errs-status-open").click(); await delay(20);
+    // One issue from its inline action: PUT with the count and window for escalation.
+    [...doc.querySelectorAll(".errs-row")].find(row => row.textContent.includes("Mongo issue")).querySelector(".errs-row-actions").querySelectorAll("button")[2].click(); await delay(40);
+    expect(writes[0].method).to.equal("PUT");
+    expect(writes[0].payload).to.deep.include({ status: "ignored", window: "24h", count: 3 });
+    expect(titles()).to.not.include("Mongo issue");
+    expect(tabs()[2]).to.equal("Ignored 1");
+    expect(doc.querySelector(".errs-copy-status").textContent).to.equal("Issue ignored.");
+    // Bulk: select all in the tab, resolve.
+    expect(doc.querySelector(".errs-bulk")).to.equal(null);
+    doc.querySelector(".errs-head .errs-check").click(); await delay(20);
+    expect(doc.querySelector(".errs-bulk").textContent).to.include("2 selected");
+    [...doc.querySelectorAll(".errs-bulk button")].find(b => b.textContent === "Resolve").click(); await delay(40);
+    expect(writes[1].method).to.equal("POST");
+    expect(writes[1].payload.status).to.equal("resolved");
+    expect(writes[1].payload.fingerprints.sort()).to.deep.equal(["a".repeat(16), "c".repeat(16)]);
+    expect(tabs()).to.deep.equal(["For review 0", "Reviewed 1", "Ignored 1", "Resolved 2"]);
+    expect(doc.querySelector(".errs-state-empty").textContent).to.include("Nothing to review");
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("shows issue state actions on the issue page and reports an unavailable database", async () => {
+    ui = await browser("/", { "/api/user": admin, "/api/admin/errors/issues": errData({ issues: [errIssue({ id: "e".repeat(16), state: "resolved", stateAt: new Date().toISOString(), resolvedRelease: "abcdef1" })] }),
+      ["/api/admin/errors/issues/" + "e".repeat(16) + "/state"]: { __status: 503, body: { error: "unavailable" } } });
+    await ui.go("/admin/errors?issue=" + "e".repeat(16)); await delay(40);
+    const doc = ui.window.document;
+    expect(doc.querySelector(".errs-state-badge").textContent).to.equal("Resolved");
+    expect(doc.querySelector(".errs-state-note").textContent).to.include("in release abcdef1");
+    const buttons = [...doc.querySelectorAll(".errs-issue-actions button")].map(b => b.textContent.trim());
+    expect(buttons).to.deep.equal(["Mark reviewed", "Ignore", "Reopen"]);
+    [...doc.querySelectorAll(".errs-issue-actions button")].find(b => b.textContent.trim() === "Reopen").click(); await delay(40);
+    expect(doc.querySelector(".errs-copy-status").textContent).to.include("database is not connected");
+    expect(doc.querySelector(".errs-state-badge").textContent).to.equal("Resolved");
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  // ---- Admin › Logs ----
+  const logRow = (extra = {}) => ({ _time: new Date(Date.now() - 60000).toISOString(), _msg: "application_log", service: "api", severity: "error", event: "application_log", route: "/api/repo/:repoId/file/:path", method: "GET", status: "502",
+    ms: "812", errorCode: "upstream_error", requestId: ERR_REQ, repoId: "repo-one", ...extra });
+  const logRoutes = (extra = {}) => ({ "/api/user": admin,
+    "/api/admin/logs/query": { state: "ready", rows: [logRow(), logRow({ severity: "info", event: "edge_request", service: "nginx", errorCode: undefined, status: "200", requestId: undefined, repoId: undefined })], truncated: false },
+    "/api/admin/logs/hits": request => {
+      // About 60 buckets, like the server's automatic step.
+      const step = Math.max(60, Math.round((Date.parse(request.url.searchParams.get("end")) - Date.parse(request.url.searchParams.get("start"))) / 60000 / 60) * 60);
+      const t = new Date(Math.floor(Date.now() / (step * 1000)) * step * 1000 - step * 2000).toISOString();
+      return { state: "ready", stepSeconds: step, series: [{ severity: "error", total: 3, points: [[t, 3]] }, { severity: "info", total: 40, points: [[t, 40]] }] };
+    },
+    "/api/admin/logs/facets": { state: "ready", facets: [{ field: "service", values: [{ value: "api", hits: 30 }, { value: "nginx", hits: 13 }] }, { field: "severity", values: [{ value: "info", hits: 40 }, { value: "error", hits: 3 }] }] },
+    ...extra });
+
+  it("searches logs from the URL, filters by facets, opens record details and pages older records", async () => {
+    ui = await browser("/", logRoutes());
+    await ui.go("/admin/logs?q=service%3Aapi&range=6h"); await delay(40);
+    const doc = ui.window.document;
+    expect(doc.querySelector(".admin-nav a.active").getAttribute("href")).to.equal("/admin/logs");
+    expect(doc.querySelector("#logs-q").value).to.equal("service:api");
+    const query = ui.requests.filter(r => r.url.pathname === "/api/admin/logs/query").at(-1);
+    expect(query.url.searchParams.get("q")).to.equal("service:api");
+    const span = Date.parse(query.url.searchParams.get("end")) - Date.parse(query.url.searchParams.get("start"));
+    expect(Math.round(span / 60000)).to.equal(360);
+    expect(ui.requests.some(r => r.url.pathname === "/api/admin/logs/hits")).to.equal(true);
+    expect(ui.requests.some(r => r.url.pathname === "/api/admin/logs/facets")).to.equal(true);
+    const rows = doc.querySelectorAll(".logs-table tbody tr");
+    expect(rows).to.have.length(2);
+    expect(rows[0].textContent).to.include("upstream_error").and.include("GET /api/repo/:repoId/file/:path").and.include("502");
+    expect(doc.querySelector(".logs-hist-head").textContent).to.include("43 records");
+    expect(doc.querySelectorAll(".logs-bucket").length).to.be.within(60, 62);
+    // Facet click appends an exact filter; shift-click excludes.
+    const nginx = [...doc.querySelectorAll(".logs-facet-value")].find(b => b.textContent.includes("nginx"));
+    nginx.click(); await delay(40);
+    expect(doc.querySelector("#logs-q").value).to.equal('service:api service:="nginx"');
+    expect(ui.window.location.search).to.include("q=service%3Aapi+service%3A%3D%22nginx%22").and.include("range=6h");
+    nginx.dispatchEvent(new ui.window.MouseEvent("click", { bubbles: true, shiftKey: true })); await delay(40);
+    expect(doc.querySelector("#logs-q").value).to.equal('service:api service:="nginx" -service:="nginx"');
+    // Details panel with quick actions.
+    doc.querySelector(".logs-table tbody tr").click(); await delay(30);
+    const details = doc.querySelector(".logs-details");
+    expect(details.textContent).to.include("requestId").and.include(ERR_REQ);
+    expect([...details.querySelectorAll(".logs-details-actions button")].map(b => b.textContent)).to.deep.equal(["Trace request", "Same repo"]);
+    expect(doc.activeElement.id).to.equal("logs-details-title");
+    details.querySelector(".logs-details-actions button").click(); await delay(40);
+    expect(doc.querySelector("#logs-q").value).to.equal(`requestId:="${ERR_REQ}"`);
+    expect(ui.window.location.search).to.include("range=24h");
+    expect(doc.querySelector(".logs-details")).to.equal(null);
+    // Presets set the query.
+    await ui.input("#logs-preset", "Edge 5xx", "change"); await delay(30);
+    expect(doc.querySelector("#logs-q").value).to.equal("service:nginx status:>=500");
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("loads older records from the last timestamp and narrows the range from the histogram", async () => {
+    const page = Array.from({ length: 200 }, (_, i) => logRow({ _time: new Date(Date.now() - (i + 1) * 1000).toISOString() }));
+    ui = await browser("/", logRoutes({ "/api/admin/logs/query": request => request.url.searchParams.get("end") === page.at(-1)._time
+      ? { state: "ready", rows: [logRow({ _time: new Date(Date.now() - 900000).toISOString(), errorCode: "older_one" })], truncated: false }
+      : { state: "ready", rows: page, truncated: false } }));
+    await ui.go("/admin/logs"); await delay(40);
+    const doc = ui.window.document;
+    [...doc.querySelectorAll(".logs-more button")].find(b => b.textContent.includes("Load older")).click(); await delay(40);
+    expect(doc.querySelectorAll(".logs-table tbody tr")).to.have.length(201);
+    expect(doc.querySelector(".logs-table tbody tr:last-child").textContent).to.include("older_one");
+    expect(doc.querySelector(".logs-more button")).to.equal(null);
+    const bucket = doc.querySelectorAll(".logs-bucket")[10];
+    bucket.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await delay(40);
+    const params = new URLSearchParams(ui.window.location.search);
+    expect(params.get("range")).to.equal(null);
+    expect(Date.parse(params.get("end")) - Date.parse(params.get("start"))).to.equal(60000);
+    expect(doc.querySelector("#logs-range").value).to.equal("custom");
+    expect(doc.querySelector(".logs-hint").textContent).to.include("Back to last hour");
+    const live = doc.querySelector(".logs-live");
+    live.click(); await delay(40);
+    expect(live.getAttribute("aria-pressed")).to.equal("true");
+    expect(new URLSearchParams(ui.window.location.search).get("range")).to.equal("1h");
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("shows invalid queries, unavailable central logs and keeps markup out", async () => {
+    ui = await browser("/", logRoutes({ "/api/admin/logs/query": { state: "invalid_query", error: "cannot parse query <img src=x onerror=evil>", rows: [] },
+      "/api/admin/logs/hits": { state: "invalid_query", series: [] }, "/api/admin/logs/facets": { state: "invalid_query", facets: [] } }));
+    await ui.go("/admin/logs?q=foo%3A(");
+    let doc = ui.window.document;
+    expect(doc.querySelector(".logs-state").textContent).to.include("not valid LogsQL").and.include("cannot parse query");
+    expect(doc.querySelector(".logs-page img")).to.equal(null);
+    expect(doc.querySelector(".logs-hist")).to.equal(null);
+    ui.close();
+    ui = await browser("/", logRoutes({ "/api/admin/logs/query": { state: "unavailable", reason: "disabled", rows: [] }, "/api/admin/logs/hits": { state: "unavailable", series: [] }, "/api/admin/logs/facets": { state: "unavailable", facets: [] } }));
+    await ui.go("/admin/logs");
+    doc = ui.window.document;
+    expect(doc.querySelector(".logs-state").textContent).to.include("ADMIN_LOG_URL is not set");
+    expect(doc.querySelector(".logs-state button")).to.equal(null);
+    expect(doc.querySelector(".logs-layout")).to.equal(null);
     expect(ui.errors).to.deep.equal([]);
   });
 

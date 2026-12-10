@@ -1,0 +1,133 @@
+<div class="container paper-page admin-page logs-page" :class="{ 'has-details': logSelected }">
+  <header class="page-head">
+    <nav class="paper-crumbs" aria-label="Breadcrumb"><a href="/admin/">Admin</a> &nbsp;/&nbsp; <span class="here">Logs</span></nav>
+    <div class="ov-header page-head-main"><h1 class="paper-page-title">Logs</h1></div>
+  </header>
+  <nav class="admin-nav">
+    <a href="/admin/"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chart"></use></svg> Overview</a>
+    <a href="/admin/repositories"><svg class="ui-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg> Repositories</a>
+    <a href="/admin/users"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-users"></use></svg> Users</a>
+    <a href="/admin/conferences"><svg class="ui-icon" aria-hidden="true"><use href="#project-icon-conference"></use></svg> Conferences</a>
+    <a href="/admin/billing"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-card"></use></svg> Billing</a>
+    <a href="/admin/queues"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-list"></use></svg> Queues</a>
+    <a href="/admin/emails"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-mail"></use></svg> Emails</a>
+    <a href="/admin/errors"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-bug"></use></svg> Errors</a>
+    <a href="/admin/logs" class="active" aria-current="page"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-outline"></use></svg> Logs</a>
+  </nav>
+
+  <p class="sr-only" role="status" aria-live="polite">{{ logState === 'loading' ? 'Searching logs…' : logState === 'ready' ? logNumber(logRows.length) + ' records shown' : '' }}</p>
+  <p class="errs-copy-status" role="status" aria-live="polite">{{ logCopy }}</p>
+
+  <form class="logs-bar" role="search" aria-label="Search logs" @submit.prevent="submitLogs()">
+    <div class="logs-query">
+      <svg class="ui-icon search-icon" aria-hidden="true"><use href="#ui-icon-search"></use></svg>
+      <input id="logs-q" type="search" class="form-control" v-model="logQ" aria-label="LogsQL query" aria-describedby="logs-q-hint" placeholder='LogsQL, e.g. service:api severity:error or requestId:="…"' autocomplete="off" spellcheck="false" maxlength="2000">
+    </div>
+    <label class="errs-select logs-range"><span class="sr-only">Time range</span>
+      <select class="form-control" id="logs-range" :value="logStart ? 'custom' : logRange" @change="setRange($event.target.value)">
+        <option value="custom" v-if="logStart" disabled>Custom range</option>
+        <option v-for="[key, label] in logRanges" :key="key" :value="key">{{ label }}</option>
+      </select>
+    </label>
+    <label class="errs-select logs-presets"><span class="sr-only">Saved searches</span>
+      <select class="form-control" id="logs-preset" v-model="logPreset" @change="applyPreset()">
+        <option value="">Saved searches</option>
+        <option v-for="[label] in logPresets" :key="label" :value="label">{{ label }}</option>
+      </select>
+    </label>
+    <button type="button" class="btn btn-sm logs-live" :class="{ 'is-on': logLive }" :aria-pressed="logLive ? 'true' : 'false'" @click="toggleLive()"><span class="logs-live-dot" aria-hidden="true"></span> Live</button>
+    <button type="submit" class="btn btn-sm btn-primary logs-run" :disabled="logState === 'loading'">Run</button>
+  </form>
+  <p class="logs-hint" id="logs-q-hint">
+    <template v-if="logStart"><strong>{{ rangeLabel() }}</strong> · <button type="button" class="errs-link-button" @click="clearAbsolute()">Back to {{ logRanges.find(r => r[0] === logRange)?.[1].toLowerCase() }}</button> · </template>
+    <template v-if="logLive"><span class="logs-live-note">Live: new records every 5 s, newest {{ logNumber(1000) }} kept</span> · </template>
+    Click a facet value to filter, Alt- or Shift-click to exclude it. Pipes (<code>|</code>) are not supported.
+  </p>
+
+  <div class="logs-state errs-state errs-state-error" role="alert" v-if="logState === 'invalid_query'">
+    <strong>The query is not valid LogsQL.</strong>
+    <code class="logs-error">{{ logError }}</code>
+  </div>
+  <div class="logs-state errs-state" :class="{ 'errs-state-error': logState !== 'busy' }" role="alert" v-else-if="stateMessage()">
+    <strong>{{ stateMessage() }}</strong>
+    <button type="button" class="btn btn-sm" @click="runLogs()" v-if="logReason !== 'disabled'">Retry</button>
+  </div>
+
+  <section class="logs-hist" aria-labelledby="logs-hist-title" v-if="logState !== 'unavailable' &amp;&amp; logState !== 'invalid_query' &amp;&amp; logState !== 'invalid_request'">
+    <div class="logs-hist-head">
+      <h2 id="logs-hist-title">{{ logNumber(histTotal()) }} records <span class="errs-muted">· {{ rangeLabel() }}</span></h2>
+      <div class="logs-legend" aria-hidden="true"><span><i class="sev-error"></i>error</span><span><i class="sev-warn"></i>warn</span><span><i class="sev-info"></i>info</span><span class="errs-muted">Drag to zoom</span></div>
+    </div>
+    <div class="logs-hist-bars" role="group" aria-label="Records over time; Enter on a bar narrows the range to it" :class="{ 'is-loading': !logHits &amp;&amp; logState === 'loading' }" @pointerup="histUp()">
+      <button type="button" class="logs-bucket" v-for="(bucket, i) in buckets()" :key="bucket.t" :data-bucket="i" :tabindex="histTabIndex(i)" :aria-label="bucketLabel(bucket)" :title="bucketLabel(bucket)" :class="{ 'is-dragged': histInDrag(i) }" @pointerdown="histDown($event, i)" @pointerenter="histEnter(i)" @keydown="histKey($event, i)" @focus="histFocus = i">
+        <span class="logs-bucket-stack"><span v-for="seg in histSegments(bucket)" :key="seg.key" :class="'sev-' + seg.key" :style="{ height: seg.height + '%' }"></span></span>
+      </button>
+    </div>
+    <div class="errs-hist-axis" aria-hidden="true"><span v-for="(label, i) in histAxis()" :key="i">{{ label }}</span></div>
+  </section>
+
+  <div class="logs-layout" v-if="logState !== 'unavailable' &amp;&amp; logState !== 'invalid_request'">
+    <aside class="logs-facets" aria-label="Facets">
+      <h2 class="logs-facets-title">Facets</h2>
+      <p class="errs-muted" v-if="facetState === 'loading' &amp;&amp; !logFacets.length">Loading facets…</p>
+      <p class="errs-muted" v-else-if="!logFacets.length &amp;&amp; logState === 'ready'">No facet values in this range.</p>
+      <details class="logs-facet" v-for="facet in logFacets" :key="facet.field" :open="facetDefaultOpen">
+        <summary><span>{{ facetLabels[facet.field] || facet.field }}</span><code class="errs-muted">{{ facet.field }}</code></summary>
+        <ul>
+          <li v-for="value in facet.values" :key="value.value">
+            <button type="button" class="logs-facet-value" @click="facetClick($event, facet.field, value.value)" :title="'Filter on ' + facet.field + ' = ' + value.value + ' (Alt- or Shift-click to exclude)'">
+              <span class="logs-facet-fill" :style="{ width: facetWidth(facet, value) + '%' }" aria-hidden="true"></span>
+              <span class="logs-facet-label">{{ value.value === '' ? '(empty)' : value.value }}</span>
+              <span class="logs-facet-count">{{ logNumber(value.hits) }}</span>
+            </button>
+            <button type="button" class="logs-facet-exclude" @click="facetExclude(facet.field, value.value)" :aria-label="'Exclude ' + facet.field + ' ' + value.value" title="Exclude">−</button>
+          </li>
+        </ul>
+      </details>
+    </aside>
+
+    <section class="logs-results" aria-label="Records">
+      <div class="logs-table-wrap" :class="{ 'is-refreshing': logState === 'loading' &amp;&amp; logRows.length }">
+        <table class="logs-table" v-if="logRows.length">
+          <thead><tr><th scope="col">Time</th><th scope="col">Service</th><th scope="col">Severity</th><th scope="col">Event</th><th scope="col" class="errs-num">Status</th><th scope="col" class="errs-num">ms</th><th scope="col">Message</th></tr></thead>
+          <tbody>
+            <tr v-for="(row, i) in logRows" :key="i" :class="['sev-row-' + severityOf(row), { 'is-selected': logSelected === row }]" :data-log-row="i" tabindex="0" @click="selectRow(row)" @keydown.enter.prevent="selectRow(row)" @keydown.space.prevent="selectRow(row)" :aria-label="'Record at ' + logTime(row._time) + ', open details'">
+              <td class="logs-time"><time :datetime="row._time" :title="row._time">{{ logTime(row._time) }}</time></td>
+              <td>{{ row.service || '—' }}</td>
+              <td><span class="logs-sev" :class="'sev-' + severityOf(row)">{{ row.severity || '—' }}</span></td>
+              <td class="logs-event" :title="row.event || null">{{ row.event || '—' }}</td>
+              <td class="errs-num"><span v-if="row.status || row.httpStatus" :class="'logs-status ' + statusClass(row.status || row.httpStatus)">{{ row.status || row.httpStatus }}</span><template v-else>—</template></td>
+              <td class="errs-num">{{ row.ms ?? '—' }}</td>
+              <td class="logs-message"><span class="logs-route" v-if="row.route">{{ row.method ? row.method + ' ' : '' }}{{ row.route }}</span><span class="logs-summary" v-if="logSummary(row)">{{ logSummary(row) }}</span><template v-if="!row.route &amp;&amp; !logSummary(row)">—</template></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="logs-empty" v-else-if="logState === 'ready'">
+          <strong>No records match.</strong>
+          <span>Widen the time range or remove a filter.</span>
+        </div>
+        <div class="logs-empty" v-else-if="logState === 'loading'" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div>
+      </div>
+      <div class="logs-more" v-if="logRows.length">
+        <span class="errs-muted">{{ logNumber(logRows.length) }} records, newest first<template v-if="logTruncated"> · the answer hit the 4 MiB limit</template></span>
+        <button type="button" class="btn btn-sm" v-if="logHasMore &amp;&amp; !logLive" :disabled="logLoadingMore" @click="loadMore()">{{ logLoadingMore ? 'Loading…' : 'Load older records' }}</button>
+      </div>
+    </section>
+
+    <aside class="logs-details" v-if="logSelected" aria-labelledby="logs-details-title" @keydown.esc="closeDetails()">
+      <div class="logs-details-head">
+        <h2 id="logs-details-title" tabindex="-1">{{ logSelected.event || 'Record' }} <span class="errs-muted">{{ logTime(logSelected._time, true) }}</span></h2>
+        <button type="button" class="btn btn-sm" @click="closeDetails()" aria-label="Close details">Close</button>
+      </div>
+      <div class="logs-details-actions" v-if="rowActions(logSelected).length">
+        <button type="button" class="btn btn-sm" v-for="[label, q, range] in rowActions(logSelected)" :key="label" @click="setQuery(q, range)">{{ label }}</button>
+      </div>
+      <dl class="logs-fields">
+        <div v-for="[key, value] in rowFields(logSelected)" :key="key">
+          <dt>{{ key }}</dt>
+          <dd><span class="logs-field-value">{{ value }}</span><button type="button" class="logs-copy" @click="copyLogValue(value, key)" :aria-label="'Copy ' + key"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-clipboard"></use></svg></button></dd>
+        </div>
+      </dl>
+    </aside>
+  </div>
+</div>
