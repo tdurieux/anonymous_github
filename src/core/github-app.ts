@@ -181,9 +181,32 @@ export async function appRepositories(ownerId: string) {
   return results;
 }
 
+// Listing every installation repository costs 1 + pages GitHub calls (about 1.4 s
+// for a few hundred repositories), and the anonymize page asks 4 times at once.
+// Selection reuses the list for ACCESS_CHECK_TTL_MS. A repository missing from a
+// list older than REPOSITORY_LIST_MISS_REFRESH_MS is looked up again, so a newly
+// installed repository is seen within 30 s (at once after our install callback).
+// A removed one fails when its token is minted; selection then retries once with
+// a fresh list.
+const REPOSITORY_LIST_MISS_REFRESH_MS = 30 * 1000;
+type AppRepository = GitHubRepositoryInfo & { installationId: number };
+const repositoryLists = new Map<string, { fetchedAt: number; list: Promise<AppRepository[]> }>();
+// newerThan asks for a list started after that time; concurrent callers share it.
+function listAppRepositories(ownerId: string, newerThan?: number) {
+  const cached = repositoryLists.get(ownerId);
+  if (cached && (newerThan === undefined ? Date.now() - cached.fetchedAt < ACCESS_CHECK_TTL_MS : cached.fetchedAt > newerThan)) return cached;
+  const entry = { fetchedAt: Date.now(), list: appRepositories(ownerId) };
+  if (repositoryLists.size >= 5000) repositoryLists.clear();
+  repositoryLists.set(ownerId, entry);
+  entry.list.catch(() => { if (repositoryLists.get(ownerId) === entry) repositoryLists.delete(ownerId); });
+  return entry;
+}
+export function clearAppRepositoryCache(ownerId: string) { repositoryLists.delete(ownerId); }
+// Lets tests stand in for time passing without moving the clock.
+export function ageAppRepositoryLists(ms: number) { for (const entry of repositoryLists.values()) entry.fetchedAt -= ms; }
 const installationTokens = new Map<string, { token: string; expires: number }>();
 const minting = new Map<string, Promise<string>>();
-export function clearAppTokenCache() { installationTokens.clear(); accessChecks.clear(); }
+export function clearAppTokenCache() { installationTokens.clear(); accessChecks.clear(); repositoryLists.clear(); }
 
 // A user's access to a repository is confirmed with GitHub at most once every
 // ACCESS_CHECK_TTL_MS per process. Without this, every Octokit call and every
@@ -301,7 +324,14 @@ export async function selectRepositoryAccess(ownerId: string, fullName: string, 
   if (choice !== undefined && choice !== "oauth" && choice !== "github-app") throw appError("invalid_connection", 400);
   const hasApp = config.GITHUB_APP_ENABLED && await CredentialModel.exists({ ownerId, provider: APP_PROVIDER });
   if (choice === "github-app" || (choice === undefined && hasApp)) {
-    const repo = (await appRepositories(ownerId)).find(r => repositoryId === undefined ? r.full_name.toLowerCase() === fullName.toLowerCase() : r.id === repositoryId);
+    const find = (repos: AppRepository[]) => repos.find(r => repositoryId === undefined ? r.full_name.toLowerCase() === fullName.toLowerCase() : r.id === repositoryId);
+    const started = Date.now();
+    let listed = listAppRepositories(ownerId);
+    let repo = find(await listed.list);
+    if (!repo && started - listed.fetchedAt >= REPOSITORY_LIST_MISS_REFRESH_MS) {
+      listed = listAppRepositories(ownerId, listed.fetchedAt);
+      repo = find(await listed.list);
+    }
     if (!repo) {
       const userToken = await appUserToken(ownerId);
       const publicRepo = await githubRequest<GitHubRepositoryInfo>(
@@ -314,7 +344,15 @@ export async function selectRepositoryAccess(ownerId: string, fullName: string, 
       return { binding, fullName: publicRepo.full_name, token: await boundAppToken(ownerId, binding, publicRepo.full_name) };
     }
     const binding: RepositoryAccess = { kind: "github-app", repositoryId: repo.id, installationId: repo.installationId, revision: randomUUID() };
-    return { binding, fullName: repo.full_name, token: await boundAppToken(ownerId, binding, repo.full_name) };
+    try {
+      return { binding, fullName: repo.full_name, token: await boundAppToken(ownerId, binding, repo.full_name) };
+    } catch (error) {
+      // A reused list may name a repository since removed from its installation.
+      // Retry once with a list started after this request began.
+      if (listed.fetchedAt >= started || !(error instanceof Error) || error.message !== "github_app_access_required") throw error;
+      if (repositoryLists.get(ownerId) === listed) repositoryLists.delete(ownerId);
+      return selectRepositoryAccess(ownerId, fullName, choice, repositoryId);
+    }
   }
   const token = await getCredentialToken(ownerId);
   if (!token) throw appError("github_oauth_required");
