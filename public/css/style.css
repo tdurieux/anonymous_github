@@ -14971,7 +14971,8 @@ body { --sev-error: var(--status-error); --sev-warn: var(--status-progress); --s
 .logs-query { position: relative; flex: 1 1 420px; min-width: 0; }
 .logs-query .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--ink-faint); pointer-events: none; }
 .logs-query .form-control { height: var(--button-height); padding-left: 34px; font: 13px/1.4 var(--font-mono); }
-.logs-bar .btn { height: var(--button-height); }
+/* Match the 40px inputs and selects in the bar; .paper-page forces primary buttons to 40px. */
+.logs-bar .btn { height: 40px; min-height: 40px; }
 .logs-live { display: inline-flex; align-items: center; gap: 6px; }
 .logs-live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-faint); }
 .logs-live.is-on { border-color: color-mix(in srgb, var(--status-ready) 45%, transparent); color: var(--status-ready); }
