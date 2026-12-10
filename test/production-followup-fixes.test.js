@@ -19,6 +19,7 @@ const { repositoryFailureStatus } = require("../src/core/repository-failure-stat
 const AnonymousError = require("../src/core/AnonymousError").default;
 const github = require("../src/core/GitHubUtils");
 const GitHubStream = require("../src/core/source/GitHubStream").default;
+const { downloadError } = require("../src/core/source/GitHubStream");
 const FileSystem = require("../src/core/storage/FileSystem").default;
 const S3 = require("../src/core/storage/S3").default;
 const config = require("../src/config").default;
@@ -243,6 +244,21 @@ describe("production follow-up fixes", function () {
     });
     expect(error.message).to.equal("file_too_big"); expect(error.httpStatus).to.equal(413);
     expect(received).to.deep.equal([]);
+  });
+  it("keeps file_too_big when got rewraps the refusal as a RequestError", async () => {
+    // got 11 reports an error passed to destroy() as a new RequestError that keeps
+    // only the message; production served these as upstream_error 502s.
+    stub(got, "stream", () => {
+      const s = new PassThrough();
+      s._destroy = (error, callback) => callback(error && Object.assign(new Error(error.message), { name: "RequestError", code: "ERR_GOT_REQUEST_ERROR" }));
+      setImmediate(() => { s.emit("response", { statusCode: 200, url: "https://media.githubusercontent.com/media/owner/repo/pinned/file.bin",
+        headers: { "content-length": String(config.MAX_FILE_SIZE + 1) } }); s.end("x"); });
+      return s;
+    });
+    const s = new GitHubStream({ repoId: "wrapped-lfs", organization: "owner", repoName: "repo", commit: "pinned", getToken: () => "" });
+    const error = await collect(s.downloadFileViaRaw("", "file.bin")).catch(error => error);
+    expect(error.message).to.equal("file_too_big"); expect(error.httpStatus).to.equal(413);
+    expect(downloadError(error, "file.bin").httpStatus).to.equal(413);
   });
   it("refuses an oversized payload from the private contents download URL", async () => {
     const { stream, calls } = rawFallback("https://media.githubusercontent.com/media/owner/repo/pinned/file.bin", Buffer.from("x"));

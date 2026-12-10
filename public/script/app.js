@@ -7,6 +7,7 @@ import { createPageState, createTimers, createListeners } from "./state.js";
 import { formDraft } from "./drafts.js";
 import { statusGroup } from "./admin.js";
 import { humanTime, dateEcho, shortDate } from "./formatters.js";
+import { formatBytes } from "./tree.js";
 import { escape as globEscape, unescape as globUnescape } from "minimatch";
 import { compilePreserveMatcher, dedupePreservePatterns } from "../../src/core/preserve-files";
 import { termHints, escapeTermLine } from "../../src/core/term-hints";
@@ -3737,6 +3738,22 @@ export const exploreController = function (state, http, location, params, html, 
       let loadingNoticeTimer = null;
       state.fileLoadingSlow = false;
       state.fileReceivedBytes = 0;
+      state.fileExpectedBytes = 0;
+      // Percent of the file received, or null when the total is unknown. The
+      // listed size of a Git LFS file is its small pointer's, so a transfer that
+      // outgrows the listed size switches to showing only the bytes received.
+      state.loadingPercent = () => {
+        // A deep-linked file can start loading before its folder is listed.
+        const total = state.fileExpectedBytes || Number(getSelectedFile()?.size) || 0, received = state.fileReceivedBytes;
+        if (!total || received > total * 1.05) return null;
+        return Math.min(100, Math.round(received / total * 100));
+      };
+      state.loadingAmount = () => {
+        const received = formatBytes(state.fileReceivedBytes);
+        return state.loadingPercent() == null
+          ? translations.VIEWER_LOADING.received.replace("{received}", received)
+          : translations.VIEWER_LOADING.progress.replace("{received}", received).replace("{total}", formatBytes(state.fileExpectedBytes || Number(getSelectedFile()?.size)));
+      };
       function cancelContentLoad() {
         if (contentCanceller) { contentCanceller.resolve(); contentCanceller = null; }
         if (loadingNoticeTimer) { timers.timeout.cancel(loadingNoticeTimer); loadingNoticeTimer = null; }
@@ -4043,6 +4060,7 @@ export const exploreController = function (state, http, location, params, html, 
         state.content = "loading";
         state.fileLoadingSlow = false;
         state.fileReceivedBytes = 0;
+        state.fileExpectedBytes = Number(fileInfo?.size) > 0 ? Number(fileInfo.size) : 0;
         const canceller = promises.defer();
         contentCanceller = canceller;
         loadingNoticeTimer = timers.timeout(() => {

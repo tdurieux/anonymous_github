@@ -28,7 +28,7 @@ function breakableNodes(text) {
 }
 
 // File sizes from the API are bytes; the global humanFileSize expects bits.
-function formatBytes(bytes) {
+export function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   const units = ["KB", "MB", "GB"];
   let value = bytes / 1024;

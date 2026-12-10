@@ -8248,6 +8248,14 @@ input[type="date"].form-control:hover::-webkit-calendar-picker-indicator { backg
 .viewer-loading-status strong { display: block; font-size: 15px; font-weight: 600; }
 .viewer-loading-name { display: block; margin-top: 6px; font-family: monospace; font-size: 13px; overflow-wrap: anywhere; opacity: .75; }
 .viewer-loading-status p { margin: 12px 0; font-size: 14px; }
+.viewer-progress { display: flex; align-items: center; gap: 12px; max-width: 480px; margin-top: 12px; }
+.viewer-progress-track { position: relative; flex: 1; height: 6px; overflow: hidden; background: var(--border-color); border-radius: 3px; }
+.viewer-progress-track span { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 3px; transition: width .2s ease; }
+/* Unknown total (Git LFS): a sliding segment instead of a fill level. */
+.viewer-progress-track.is-indeterminate span { width: 30%; animation: viewer-progress-slide 1.4s ease-in-out infinite; }
+@keyframes viewer-progress-slide { from { left: -30%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .viewer-progress-track.is-indeterminate span { animation: none; left: 0; width: 100%; opacity: .5; } }
+.viewer-progress-amount { min-width: 10.5em; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: .8; }
 .viewer-loading-lines { display: grid; gap: 14px; max-width: 720px; padding-top: 16px; }
 .viewer-loading-lines span { height: 9px; width: 70%; background: var(--border-color); border-radius: 3px; }
 .viewer-loading-lines span:nth-child(3n+1) { width: 48%; }

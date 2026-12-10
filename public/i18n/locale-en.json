@@ -202,6 +202,8 @@
   "VIEWER_LOADING": {
     "loading": "Loading file…",
     "receiving": "Receiving file…",
-    "slow": "Still loading. You can select another file while you wait."
+    "slow": "Still loading. You can select another file while you wait.",
+    "progress": "{received} of {total}",
+    "received": "{received} received"
   }
 }
