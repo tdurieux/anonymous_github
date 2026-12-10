@@ -8,7 +8,7 @@ const Users = require("../src/core/model/users/users.model").default;
 const credentials = require("../src/core/credentials");
 const notifications = require("../src/core/owner-notifications");
 const github = require("../src/core/github-app");
-const { saveRegistrationEmail } = require("../src/core/registration-email");
+const { saveRegistrationEmail, EMPTY_LOOKUP_RETRY_MS } = require("../src/core/registration-email");
 const { verify, router } = require("../src/server/routes/connection");
 const { githubAppRouter } = require("../src/server/routes/github-app");
 
@@ -77,9 +77,28 @@ describe("registration email collection", function () {
   for (const body of [[], {}, [verified("owner@users.noreply.github.com")], [{ email: "unverified@example.com", verified: false }], [verified("bad\r\nBcc:other@example.com")]]) {
     it(`leaves the manual prompt available when no usable verified address is returned: ${JSON.stringify(body)}`, async () => {
       response = body; await saveRegistrationEmail(user, "token");
-      expect(user.emails).to.have.length(0); expect(writes).to.have.length(0);
+      expect(user.emails).to.have.length(0);
+      // A malformed (non-list) answer counts as a failure: it is retried, not remembered.
+      expect(writes.map(w => Object.keys(w.update.$set))).to.deep.equal(Array.isArray(body) ? [["emailLookupEmptyAt"]] : []);
     });
   }
+
+  it("skips the GitHub lookup for 30 days after it found no usable address", async () => {
+    response = [verified("owner@users.noreply.github.com")];
+    await saveRegistrationEmail(user, "token");
+    await saveRegistrationEmail(user, "token");
+    expect(calls).to.have.length(1);
+    user.emailLookupEmptyAt = new Date(Date.now() - EMPTY_LOOKUP_RETRY_MS - 1000);
+    response = [verified("later@example.com")];
+    await saveRegistrationEmail(user, "token");
+    expect(calls).to.have.length(2); expect(user.emails[0].email).to.equal("later@example.com");
+  });
+
+  it("retries on the next sign-in when the lookup failed", async () => {
+    stub(global, "fetch", async () => { calls.push({}); return { ok: false, status: 502 }; });
+    await saveRegistrationEmail(user, "token"); await saveRegistrationEmail(user, "token");
+    expect(calls).to.have.length(2); expect(writes).to.have.length(0); expect(user.emailLookupEmptyAt).to.equal(undefined);
+  });
 
   for (const provider of ["OAuth", "App"]) {
     async function callback() {

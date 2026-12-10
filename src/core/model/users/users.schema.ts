@@ -18,6 +18,8 @@ const UserSchema = new Schema<IUser>({
   },
   notificationEmail: { type: String },
   emailPromptNever: { type: Boolean, default: false },
+  // Last GitHub email lookup that found no usable address; skips repeats at sign-in.
+  emailLookupEmptyAt: { type: Date },
   accessAlertAfter: { type: Date, select: false },
   accessAlertResetRevision: { type: Number, select: false },
   accessAlertResetUntil: { type: Date, select: false },

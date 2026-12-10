@@ -96,7 +96,7 @@
               <td>{{ row.service || '—' }}</td>
               <td><span class="logs-sev" :class="'sev-' + severityOf(row)">{{ row.severity || '—' }}</span></td>
               <td class="logs-event" :title="row.event || null">{{ row.event || '—' }}</td>
-              <td class="errs-num"><span v-if="row.status || row.httpStatus" :class="'logs-status ' + statusClass(row.status || row.httpStatus)">{{ row.status || row.httpStatus }}</span><template v-else>—</template></td>
+              <td class="errs-num"><span v-if="row.status || row.httpStatus || row.upstreamStatus" :class="'logs-status ' + statusClass(row.status || row.httpStatus || row.upstreamStatus)">{{ row.status || row.httpStatus || row.upstreamStatus }}</span><template v-else>—</template></td>
               <td class="errs-num">{{ row.ms ?? '—' }}</td>
               <td class="logs-message"><span class="logs-route" v-if="row.route">{{ row.method ? row.method + ' ' : '' }}{{ row.route }}</span><span class="logs-summary" v-if="logSummary(row)">{{ logSummary(row) }}</span><template v-if="!row.route &amp;&amp; !logSummary(row)">—</template></td>
             </tr>
