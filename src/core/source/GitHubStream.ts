@@ -200,57 +200,64 @@ export default class GitHubStream extends GitHubBase {
     const data = this.data;
     const cancellation = new AbortController();
     let active: stream.Readable | undefined;
+    // got rewraps an error passed to destroy() as a generic RequestError, which
+    // downloadError would report as upstream_error. Keep our own refusal (for
+    // example file_too_big) and rethrow it as is.
+    let refused: Error | undefined;
+    const refuse = (error: unknown) => { refused = error as Error; active?.destroy(refused); };
     const output = stream.Readable.from((async function* () {
       try {
-        active = got.stream(url, {
-          hooks: {
-            beforeRequest: [async () => { await githubTokenContext(token)?.renew(); }],
-            beforeRedirect: [options => { assertDownloadUrl(options.url, true); }],
-          },
-          headers: !token || githubTokenContext(token)?.publicRepository ? {} : { authorization: `token ${token}` },
-          followRedirect: true,
-        });
-        active.once("response", response => {
-          if (response.statusCode !== 200) return;
-          try { assertDownloadUrl(new URL(response.url)); assertDownloadSize(response.headers["content-length"]); }
-          catch (error) { active?.destroy(error as Error); }
-        });
-        for await (const chunk of active) yield chunk;
-        return;
-      } catch (error) {
-        if (!token || githubTokenContext(token)?.publicRepository ||
-            (error as { response?: { statusCode?: number } }).response?.statusCode !== 404) throw error;
-        await waitForTokenGate(token, cancellation.signal);
-        const response = await octokit(token).repos.getContent({
-          owner: data.organization, repo: data.repoName,
-          path: filePath, ref: data.commit || "HEAD", mediaType: { format: "object" },
-          request: { signal: cancellation.signal, timeout: 30_000 },
-        }).catch(apiError => {
-          if (apiError instanceof AnonymousError) throw apiError;
-          const upstream = apiError as { status?: number; response?: { data?: { message?: string } } };
-          if (upstream.status === 422) {
-            const missingCommit = /^No commit found for SHA\b/.test(upstream.response?.data?.message || "");
-            throw new AnonymousError(missingCommit ? "commit_not_found" : "upstream_error", {
-              httpStatus: missingCommit ? 404 : 502, cause: apiError as Error,
-            });
-          }
-          throw apiError;
-        });
-        if (cancellation.signal.aborted) return;
-        const metadata = response.data as { type?: string; download_url?: string };
-        if (metadata.type !== "file" || !metadata.download_url) throw error;
-        assertDownloadUrl(new URL(metadata.download_url));
-        // The API URL supplies its own authorization. Never forward the
-        // owner's token to the download host or a redirect destination.
-        active = got.stream(metadata.download_url, {
-          hooks: { beforeRedirect: [options => { assertDownloadUrl(options.url); }] },
-        });
-        active.once("response", response => {
-          try { assertDownloadSize(response.headers["content-length"]); }
-          catch (error) { active?.destroy(error as Error); }
-        });
-        yield* lfsPointerGuard(active);
-      }
+        try {
+          active = got.stream(url, {
+            hooks: {
+              beforeRequest: [async () => { await githubTokenContext(token)?.renew(); }],
+              beforeRedirect: [options => { assertDownloadUrl(options.url, true); }],
+            },
+            headers: !token || githubTokenContext(token)?.publicRepository ? {} : { authorization: `token ${token}` },
+            followRedirect: true,
+          });
+          active.once("response", response => {
+            if (response.statusCode !== 200) return;
+            try { assertDownloadUrl(new URL(response.url)); assertDownloadSize(response.headers["content-length"]); }
+            catch (error) { refuse(error); }
+          });
+          for await (const chunk of active) yield chunk;
+          return;
+        } catch (error) {
+          if (refused || !token || githubTokenContext(token)?.publicRepository ||
+              (error as { response?: { statusCode?: number } }).response?.statusCode !== 404) throw error;
+          await waitForTokenGate(token, cancellation.signal);
+          const response = await octokit(token).repos.getContent({
+            owner: data.organization, repo: data.repoName,
+            path: filePath, ref: data.commit || "HEAD", mediaType: { format: "object" },
+            request: { signal: cancellation.signal, timeout: 30_000 },
+          }).catch(apiError => {
+            if (apiError instanceof AnonymousError) throw apiError;
+            const upstream = apiError as { status?: number; response?: { data?: { message?: string } } };
+            if (upstream.status === 422) {
+              const missingCommit = /^No commit found for SHA\b/.test(upstream.response?.data?.message || "");
+              throw new AnonymousError(missingCommit ? "commit_not_found" : "upstream_error", {
+                httpStatus: missingCommit ? 404 : 502, cause: apiError as Error,
+              });
+            }
+            throw apiError;
+          });
+          if (cancellation.signal.aborted) return;
+          const metadata = response.data as { type?: string; download_url?: string };
+          if (metadata.type !== "file" || !metadata.download_url) throw error;
+          assertDownloadUrl(new URL(metadata.download_url));
+          // The API URL supplies its own authorization. Never forward the
+          // owner's token to the download host or a redirect destination.
+          active = got.stream(metadata.download_url, {
+            hooks: { beforeRedirect: [options => { assertDownloadUrl(options.url); }] },
+          });
+          active.once("response", response => {
+            try { assertDownloadSize(response.headers["content-length"]); }
+            catch (error) { refuse(error); }
+          });
+          yield* lfsPointerGuard(active);
+        }
+      } catch (error) { throw refused ?? error; }
     })(), { objectMode: false });
     stopSourceOnDestroy(output, () => { cancellation.abort(); active?.destroy(); });
     return output;

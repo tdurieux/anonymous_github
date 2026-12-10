@@ -52,6 +52,8 @@ async function browser(route = "/", overrides = {}, storage = {}) {
     else if (/\/options$|\/quota$|\/stats$|\/content$|\/api\/conferences\/[^/]+$/.test(target.pathname)) data = {};
     else if (/\/file\//.test(target.pathname)) data = "hello";
     else data = [];
+    // { __reader } streams a text body chunk by chunk through response.body.
+    if (data?.__reader) return { ok: true, status: 200, headers: { get: () => "text/plain" }, body: { getReader: () => data.__reader } };
     const status = data?.__status || 200;
     if (data?.__status) data = data.body;
     return { ok: status < 400, status, headers: { get: () => typeof data === "string" ? "text/plain" : "application/json" }, text: async () => typeof data === "string" ? data : JSON.stringify(data) };
@@ -607,6 +609,44 @@ describe("Vue 3 UI", function () {
     await delay(100);
     expect(ui.window.document.querySelector(".viewer-loading")).to.equal(null);
     expect(ui.window.document.body.textContent).not.to.include("outdated file content");
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  for (const [label, listedSize, expected] of [
+    ["known size", 4 * 1024 * 1024, { amount: "1.0 MB of 4.0 MB", percent: "25" }],
+    // A Git LFS file is listed with its pointer's size, so the total is unknown.
+    ["Git LFS pointer size", 130, { amount: "1.0 MB received", percent: null }],
+  ]) it(`shows the amount received while a slow file loads (${label})`, async () => {
+    let push;
+    const reader = { read: () => new Promise(resolve => { push = resolve; }), releaseLock() {} };
+    ui = await browser("/r/access-test/data.txt", {
+      "/api/repo/access-test/files/": [{ name: "data.txt", path: "", sha: "1", size: listedSize }],
+      "/api/repo/access-test/file/data.txt": { __reader: reader },
+    });
+    if (!ui.window.TextDecoder) ui.window.TextDecoder = require("util").TextDecoder;
+    await delay(1550);
+    const document = ui.window.document;
+    expect(document.querySelector(".viewer-progress")).to.equal(null);
+    push({ value: new Uint8Array(1024 * 1024).fill(97), done: false });
+    await delay(30);
+    const bar = document.querySelector(".viewer-progress-track");
+    expect(document.querySelector(".viewer-progress-amount")?.textContent).to.equal(expected.amount);
+    expect(bar.getAttribute("aria-valuenow")).to.equal(expected.percent);
+    expect(bar.classList.contains("is-indeterminate")).to.equal(expected.percent == null);
+    expect(document.querySelector(".viewer-loading").textContent).to.include("Receiving file");
+    push({ value: undefined, done: true });
+    await delay(100);
+    expect(document.querySelector(".viewer-loading")).to.equal(null);
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("explains a file over the size limit instead of a server error", async () => {
+    ui = await browser("/r/access-test/hello.js", {
+      "/api/repo/access-test/file/hello.js": { __status: 413, body: { error: "file_too_big" } },
+    });
+    await delay(50);
+    expect(ui.window.document.body.textContent).to.include("This file is too large to preview");
+    expect(ui.window.document.querySelector(".viewer-error")).to.equal(null);
     expect(ui.errors).to.deep.equal([]);
   });
 

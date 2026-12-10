@@ -203,6 +203,13 @@
   <div class="viewer-loading-status" role="status" aria-live="polite">
     <strong>{{ fmt.translate(fileReceivedBytes ? 'VIEWER_LOADING.receiving' : 'VIEWER_LOADING.loading') }}</strong>
     <span class="viewer-loading-name sr-only">{{ filePath }}</span>
+    <div class="viewer-progress" v-if="fileLoadingSlow &amp;&amp; fileReceivedBytes">
+      <div class="viewer-progress-track" role="progressbar" :aria-label="fmt.translate('VIEWER_LOADING.receiving')" aria-valuemin="0" aria-valuemax="100"
+        :aria-valuenow="loadingPercent() ?? null" :aria-valuetext="loadingAmount()" :class="{ 'is-indeterminate': loadingPercent() == null }">
+        <span :style="loadingPercent() == null ? null : { width: loadingPercent() + '%' }"></span>
+      </div>
+      <span class="viewer-progress-amount">{{ loadingAmount() }}</span>
+    </div>
     <p v-if="fileLoadingSlow">{{ fmt.translate('VIEWER_LOADING.slow') }}</p>
   </div>
   <div class="viewer-loading-lines" aria-hidden="true"><span v-for="line in 10" :key="line"></span></div>
