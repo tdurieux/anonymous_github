@@ -134,17 +134,20 @@ describe('admin logs (LogsQL search)', function () {
       expect(result.series[0]).to.deep.equal({ severity: 'error', total: 5, points: [[iso(60), 2], [iso(30), 3]] });
     });
 
-    it('keeps facets of the allowlisted fields only, 8 values each', async () => {
-      const values = n => Array.from({ length: n }, (_, i) => ({ field_value: `v${i}`, hits: 10 - i }));
-      global.fetch = respond(JSON.stringify({ facets: [
-        { field_name: 'requestId', values: values(3) }, { field_name: 'service', values: values(12) }, { field_name: '_stream', values: values(1) }, { field_name: 'module', values: values(2) },
-      ] }));
-      const result = await logs.logFacets(logs.logsRequest({ start: iso(60), end: iso(0) }, 'facets', NOW));
-      expect(calls[0][1].body.get('limit')).to.equal('8');
-      expect(calls[0][1].body.get('keep_const_fields')).to.equal('1');
+    it('keeps facets of the allowlisted fields only, 8 values each, reading only those fields', async () => {
+      const lines = (name, n) => Array.from({ length: n }, (_, i) => JSON.stringify({ field_name: name, field_value: `v${i}`, hits: String(10 - i) }));
+      global.fetch = respond([...lines('requestId', 3), ...lines('service', 12), ...lines('_stream', 1), ...lines('module', 2)].join('\n') + '\n');
+      const result = await logs.logFacets(logs.logsRequest({ q: 'service:api', start: iso(60), end: iso(0) }, 'facets', NOW));
+      expect(calls[0][0]).to.match(/\/select\/logsql\/query$/);
+      const query = calls[0][1].body.get('query');
+      expect(query.startsWith(`_time:[${iso(60)}, ${iso(0)}) (service:api) | fields service, severity,`)).to.equal(true);
+      expect(query.endsWith(' | facets 8 keep_const_fields')).to.equal(true);
+      expect(query).not.to.include('requestId');
       expect(result.facets.map(f => f.field)).to.deep.equal(['service']);
       expect(result.facets[0].values).to.have.length(8);
+      expect(result.facets[0].values[0]).to.deep.equal({ value: 'v0', hits: 10 });
       const asked = await logs.logFacets(logs.logsRequest({ fields: 'module' }, 'facets', NOW));
+      expect(calls[1][1].body.get('query')).to.include(', module | facets 8');
       expect(asked.facets.map(f => f.field)).to.deep.equal(['service', 'module']);
     });
   });

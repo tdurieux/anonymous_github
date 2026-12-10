@@ -17,9 +17,12 @@ services:
       - -retention.maxDiskSpaceUsageBytes=10GiB
       - -storage.minFreeDiskSpaceBytes=5GiB
       - -memory.allowedBytes=512MiB
+      # The admin Logs tab sends 3 searches per run next to the Errors tab and
+      # vmalert; at 1 CPU / 2 slots they queued for seconds.
+      - -search.maxConcurrentRequests=4
     volumes: [logs:/storage]
     mem_limit: 768m
-    cpus: 1.0
+    cpus: 2.0
     networks: [private]
   vector:
     <<: *common
