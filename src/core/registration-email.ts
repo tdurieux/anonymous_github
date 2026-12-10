@@ -10,8 +10,14 @@ function usableEmail(value: unknown): string | null {
 }
 
 /** Fill a missing address after the GitHub identity has been authenticated. */
+// GitHub accounts whose addresses are all hidden or unverified stay that way for
+// a while; looking again on every sign-in only adds a GitHub call to the login.
+export const EMPTY_LOOKUP_RETRY_MS = 30 * 24 * 60 * 60 * 1000;
+
 export async function saveRegistrationEmail(user: IUserDocument, token: string): Promise<void> {
   if (notificationEmail(user.emails, user.notificationEmail)) return;
+  const lastEmpty = user.emailLookupEmptyAt ? new Date(user.emailLookupEmptyAt).getTime() : 0;
+  if (lastEmpty && Date.now() - lastEmpty < EMPTY_LOOKUP_RETRY_MS) return;
   // Compare the original fields so a concurrent settings save always wins.
   const previousEmails = user.toObject().emails;
   const previousPreference = user.notificationEmail ?? null;
@@ -27,7 +33,13 @@ export async function saveRegistrationEmail(user: IUserDocument, token: string):
     const verified = data.filter((entry): entry is { email: string; primary?: boolean } =>
       !!entry && entry.verified === true && !!usableEmail(entry.email));
     const email = usableEmail((verified.find(entry => entry.primary === true) || verified[0])?.email);
-    if (!email) return;
+    if (!email) {
+      // Only a successful answer with no usable address is remembered; failures retry next sign-in.
+      const now = new Date();
+      await UserModel.updateOne({ _id: user._id }, { $set: { emailLookupEmptyAt: now } });
+      user.emailLookupEmptyAt = now;
+      return;
+    }
     const emails = [{ email, default: true }];
     const result = await UserModel.updateOne({ _id: user._id, notificationEmail: previousPreference,
       $or: [{ emails: previousEmails ?? [] },
