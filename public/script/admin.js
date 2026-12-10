@@ -1,5 +1,6 @@
 import { installEntityErrors } from "./admin-errors.js";
 export { errorsAdminController } from "./admin-errors.js";
+export { logsAdminController } from "./admin-logs.js";
 import { reactive, onScopeDispose, nextTick } from "vue";
 import { createTimers, createListeners } from "./state.js";
 import { duration, statusMsg, number as formatNumber, date as formatDate } from "./formatters.js";

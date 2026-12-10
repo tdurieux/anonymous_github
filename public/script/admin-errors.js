@@ -30,9 +30,60 @@ export function parseIssueSearch(text) {
   return out;
 }
 
+// Status tabs (Sentry: For review, Reviewed, Ignored, Resolved). Regressed and
+// escalating issues are back in "For review" (state "open").
+export const ISSUE_TABS = [["open", "For review"], ["reviewed", "Reviewed"], ["ignored", "Ignored"], ["resolved", "Resolved"]];
+export const CAUSE_FILTERS = [["github", "GitHub", ["github", "limit"]], ["storage", "Storage", ["storage"]], ["code", "Our code", ["code"]],
+  ["configuration", "Configuration", ["configuration"]], ["network", "Network or proxy", ["network"]], ["unknown", "Unknown", ["unknown"]]];
+export const ISSUE_SORTS = [["last", "Last seen"], ["first", "First seen"], ["events", "Events"], ["impact", "Impact"]];
+const STATE_VERBS = { reviewed: "marked reviewed", resolved: "resolved", ignored: "ignored", open: "reopened" };
+
+/** Sorts issues for the list: last seen (default), first seen, events, or impact (repositories + users). */
+export function sortIssues(issues, sort) {
+  const key = {
+    first: issue => Date.parse(issue.first) || 0,
+    events: issue => issue.count || 0,
+    impact: issue => (issue.repoCount || 0) + (issue.userCount || 0),
+  }[sort];
+  const last = issue => Date.parse(issue.last) || 0;
+  return issues.slice().sort((a, b) => (key ? key(b) - key(a) : 0) || last(b) - last(a));
+}
+
+/** The issue's "culprit" line: status, code, service, the public route and the first stack frame. */
+export function issueCulprit(issue) {
+  if (!issue) return [];
+  const route = issue.route ? `${issue.method ? issue.method + " " : ""}${issue.route}` : issue.queue ? `job ${issue.queue}` : issue.internalHops ? "internal streamer hop" : "";
+  return [issue.code, issue.service, route, issue.frame].filter(Boolean);
+}
+
+/** LogsQL that finds an issue's records in Admin › Logs. Values are quoted for LogsQL. */
+export function logsQuote(value) { return `"${String(value).replace(/[\\"]/g, c => "\\" + c)}"`; }
+export function issueLogsQuery(issue) {
+  if (!issue) return "*";
+  if (issue.event === "edge_request") return `service:="nginx" event:="edge_request" status:=${logsQuote(issue.status || "")}`;
+  const parts = [];
+  if (issue.errorCode) parts.push(`errorCode:=${logsQuote(issue.errorCode)}`);
+  else if (issue.errorType) parts.push(`errorType:=${logsQuote(issue.errorType)}`);
+  else if (issue.event && issue.event !== "application_log") parts.push(`event:=${logsQuote(issue.event)}`);
+  else parts.push(issue.severity === "warn" ? "severity:=warn" : "severity:=error");
+  if (issue.service) parts.push(`service:=${logsQuote(issue.service)}`);
+  if (!issue.errorCode && !issue.errorType && issue.module) parts.push(`module:=${logsQuote(issue.module)}`);
+  return parts.join(" ");
+}
+/** /admin/logs link for a query between two times (each padded by a minute). */
+export function logsHref(q, from, to) {
+  const start = Date.parse(from), end = Date.parse(to || from);
+  const params = new URLSearchParams({ q });
+  if (Number.isFinite(start) && Number.isFinite(end)) {
+    params.set("start", new Date(start - 60000).toISOString());
+    params.set("end", new Date(Math.min(Date.now(), end + 60000) + 1).toISOString());
+  }
+  return `/admin/logs?${params}`;
+}
+
 export function issueMatches(issue, free) {
   if (!free) return true;
-  const hay = [issue.title, issue.code, issue.service, issue.route, issue.method, issue.queue, issue.status, issue.cause?.label, issue.cause?.summary]
+  const hay = [issue.title, issue.code, issue.service, issue.route, issue.method, issue.queue, issue.status, issue.frame, issue.cause?.label, issue.cause?.summary]
     .filter(value => value !== null && value !== undefined).join(" ").toLowerCase();
   return free.split(" ").every(word => hay.includes(word));
 }
@@ -41,6 +92,19 @@ const statusOf = event => Number(event?.status || event?.httpStatus) || 0;
 const time = value => Date.parse(value);
 const isExternal = event => event?.event === "external_request";
 const DATA = new Set(["mongodb", "redis"]);
+
+const EVENT_LABELS = { edge_request: "edge request · nginx", request_completed: "request completed", application_log: "", job_failed: "job failed" };
+/** A timeline step's name: its error code, else its event, else what kind of log line it is. */
+export function stepLabel(event) {
+  if (event.errorCode) return String(event.errorCode);
+  if (event.errorType) return String(event.errorType);
+  const named = EVENT_LABELS[event.event];
+  if (named) return named;
+  if (event.event && named === undefined) return String(event.event).replace(/_/g, " ");
+  const word = event.severity === "warn" ? "warning" : event.severity === "error" ? "error" : "log";
+  const module = event.module && !["application", "route", "requests"].includes(event.module) ? ` · ${event.module}` : "";
+  return `${word}${module}`;
+}
 
 /** Rows for the request waterfall: one per recorded event, positioned by timestamp and duration. */
 export function waterfall(events, issue) {
@@ -51,10 +115,10 @@ export function waterfall(events, issue) {
     const external = isExternal(event);
     const host = String(event.upstreamHost || "");
     const kind = external ? "external" : DATA.has(event.service) ? "data" : event.service === "nginx" ? "edge" : "app";
-    const label = external ? `${host === "storage" ? "Storage" : /github/.test(host) ? "GitHub" : "External"}${event.upstreamMethod ? " · " + event.upstreamMethod : ""}`
-      : event.errorCode || event.errorType || String(event.event || "event").replace(/_/g, " ");
-    const sub = external ? (event.upstreamEndpoint || host || "endpoint not recorded")
-      : [event.service, event.route || (event.queue ? "job " + event.queue : "")].filter(Boolean).join(" · ");
+    const label = external ? `external request · ${[event.upstreamMethod, host || "unknown host"].filter(Boolean).join(" ")}` : stepLabel(event);
+    const internal = event.service === "streamer" && event.route === "/api";
+    const sub = external ? (event.upstreamEndpoint || "endpoint not recorded")
+      : [event.service, internal ? "internal hop from the API" : event.route ? `${event.method ? event.method + " " : ""}${event.route}` : event.queue ? "job " + event.queue : ""].filter(Boolean).join(" · ");
     const status = external ? Number(event.upstreamStatus) || event.errorCode || "" : statusOf(event) || "";
     const failed = external ? Number(event.upstreamStatus) >= 400 || !!event.errorCode : statusOf(event) >= 500 || event.severity === "error";
     const failure = !external && !!issue && !["edge_request", "request_completed"].includes(event.event) &&
@@ -207,12 +271,93 @@ export const errorsAdminController = function (state, http, location, interval) 
   state.redisCollecting = null;
   state.windowLabels = WINDOW_LABELS;
 
+  state.issueTabs = ISSUE_TABS;
+  state.causeFilters = CAUSE_FILTERS;
+  state.issueSorts = ISSUE_SORTS;
+  state.issueTab = ISSUE_TABS.some(([key]) => key === initialQuery.status) ? initialQuery.status : "open";
+  state.issueSort = "last";
+  state.causeFilter = "";
+  state.selectedIssues = {};
+  state.stateBusy = false;
+  state.eventPage = 0;
+  state.EVENT_PAGE = 10;
+  state.issueCulprit = issueCulprit;
+
   const searchFilters = () => parseIssueSearch(state.issueSearch);
   state.searchFilters = searchFilters;
-  state.visibleIssues = () => {
+  // Search and cause apply to every tab; the tab counts follow them.
+  state.filteredIssues = () => {
     const { free } = searchFilters();
-    return (state.issueData?.issues || []).filter(issue => issueMatches(issue, free));
+    const sources = CAUSE_FILTERS.find(([key]) => key === state.causeFilter)?.[2];
+    return (state.issueData?.issues || []).filter(issue => issueMatches(issue, free) && (!sources || sources.includes(issue.cause?.source)));
   };
+  state.tabCount = tab => state.filteredIssues().filter(issue => (issue.state || "open") === tab).length;
+  state.visibleIssues = () => sortIssues(state.filteredIssues().filter(issue => (issue.state || "open") === state.issueTab), state.issueSort);
+  state.selectTab = tab => { state.issueTab = tab; state.selectedIssues = {}; };
+  state.tabEmptyText = () => ({ open: "Nothing to review", reviewed: "No reviewed issue", ignored: "No ignored issue", resolved: "No resolved issue" })[state.issueTab] + ` in the ${WINDOW_LABELS[state.issueData?.window] || "window"}.`;
+  state.issueTabKey = (event, tab) => {
+    const keys = ISSUE_TABS.map(([key]) => key);
+    const index = keys.indexOf(tab);
+    const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: keys.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    const key = keys[(next + keys.length) % keys.length];
+    state.selectTab(key);
+    nextTick(() => document.getElementById("errs-status-" + key)?.focus());
+  };
+  // ---- Selection and workflow actions ------------------------------------
+  state.selectedIds = () => state.visibleIssues().filter(issue => state.selectedIssues[issue.id]).map(issue => issue.id);
+  state.toggleIssue = id => { state.selectedIssues = { ...state.selectedIssues, [id]: !state.selectedIssues[id] }; };
+  state.allSelected = () => { const visible = state.visibleIssues(); return visible.length > 0 && visible.every(issue => state.selectedIssues[issue.id]); };
+  state.toggleAllIssues = () => {
+    const all = !state.allSelected();
+    state.selectedIssues = all ? Object.fromEntries(state.visibleIssues().map(issue => [issue.id, true])) : {};
+  };
+  state.clearSelection = () => { state.selectedIssues = {}; };
+  state.stateLabel = issue => issue?.regressed ? "Regressed" : issue?.escalating ? "Escalating" : ({ open: "For review", reviewed: "Reviewed", ignored: "Ignored", resolved: "Resolved" })[issue?.state || "open"];
+  state.stateClass = issue => issue?.regressed || issue?.escalating ? "is-alert" : "is-" + (issue?.state || "open");
+  state.setIssueState = async (ids, status) => {
+    const issues = (state.issueData?.issues || []).filter(issue => ids.includes(issue.id));
+    if (!issues.length || state.stateBusy) return;
+    state.stateBusy = true;
+    const window = state.issueData?.window || "24h";
+    const release = issues.length === 1 ? issues[0].lastRelease || undefined : undefined;
+    try {
+      const response = issues.length === 1
+        ? await http.put(`/api/admin/errors/issues/${encodeURIComponent(issues[0].id)}/state`, { status, window, count: issues[0].count, ...(release ? { release } : {}) })
+        : await http.post("/api/admin/errors/issues/state", { status, window, fingerprints: issues.map(issue => issue.id), counts: Object.fromEntries(issues.map(issue => [issue.id, issue.count])) });
+      if (disposed) return;
+      const statusAt = response.data?.statusAt || null;
+      for (const issue of issues) Object.assign(issue, { state: status, stateAt: statusAt, regressed: false, escalating: false, isNew: false, resolvedRelease: status === "resolved" ? release || null : null });
+      state.issueData = { ...state.issueData, issues: [...state.issueData.issues] };
+      if (state.selectedIssue && ids.includes(state.selectedIssue.id)) state.selectedIssue = issues.find(issue => issue.id === state.selectedIssue.id);
+      state.selectedIssues = {};
+      state.copyStatus = `${issues.length === 1 ? "Issue" : `${issues.length} issues`} ${STATE_VERBS[status]}.`;
+    } catch (error) {
+      if (!disposed) state.copyStatus = error?.status === 503 ? "Issue states are unavailable: the database is not connected." : "Could not change the issue state. Retry.";
+    } finally { if (!disposed) state.stateBusy = false; }
+  };
+  state.bulkState = status => state.setIssueState(state.selectedIds(), status);
+  state.issueLogsHref = issue => logsHref(issueLogsQuery(issue), issue?.first, issue?.last);
+  state.requestLogsHref = () => {
+    const o = state.currentOccurrence();
+    if (!o) return "/admin/logs";
+    const id = UUID.test(o.requestId || "") ? ["requestId", o.requestId] : UUID.test(o.jobId || "") ? ["jobId", o.jobId] : null;
+    const at = Date.parse(o.timestamp);
+    return logsHref(id ? `${id[0]}:=${logsQuote(id[1])}` : issueLogsQuery(state.selectedIssue), new Date(at - 15 * 60000).toISOString(), new Date(at + 15 * 60000).toISOString());
+  };
+  state.tagWidth = (tag, value) => Math.max(2, Math.round(value.count / Math.max(1, tag.total) * 100));
+  state.tagPercent = (tag, value) => { const p = value.count / Math.max(1, tag.total) * 100; return p >= 1 ? Math.round(p) + "%" : "<1%"; };
+  state.eventPageItems = () => (state.selectedIssue?.occurrences || []).slice(state.eventPage * state.EVENT_PAGE, (state.eventPage + 1) * state.EVENT_PAGE);
+  state.eventPages = () => Math.max(1, Math.ceil((state.selectedIssue?.occurrences?.length || 0) / state.EVENT_PAGE));
+  state.setEventPage = page => { state.eventPage = Math.min(state.eventPages() - 1, Math.max(0, page)); };
+  state.occurrenceRoute = o => {
+    if (!o) return "";
+    if (o.publicRoute) return `${o.publicMethod || o.method || ""} ${o.publicRoute}`.trim();
+    if (o.service === "streamer" && o.route === "/api") return "";
+    return o.route ? `${o.method || ""} ${o.route}`.trim() : "";
+  };
+  state.sourceShort = () => !state.issueData ? "Data source" : state.issueData.source === "central" ? "Central logs" : "Redis history";
   state.sourceLine = () => {
     const data = state.issueData;
     if (!data) return "";
@@ -278,7 +423,7 @@ export const errorsAdminController = function (state, http, location, interval) 
       return;
     }
     const issue = (state.issueData?.issues || []).find(item => item.id === issueId) || null;
-    if (issue?.id !== state.selectedIssue?.id) state.showAllOccurrences = false;
+    if (issue?.id !== state.selectedIssue?.id) { state.showAllOccurrences = false; state.eventPage = 0; }
     state.selectedIssue = issue;
     state.missingIssue = issue || state.issueLoading ? "" : issueId;
     const index = Number.parseInt(q.occurrence, 10);
@@ -287,7 +432,7 @@ export const errorsAdminController = function (state, http, location, interval) 
     const changed = view !== state.errView || issueId !== lastIssueId || occurrence !== state.occurrenceIndex;
     state.errView = view;
     lastIssueId = issueId;
-    if (occurrence !== state.occurrenceIndex) { state.occurrenceIndex = occurrence; state.expandedSteps = {}; if (occurrence >= 0) loadTrace(); else clearTrace(); }
+    if (occurrence !== state.occurrenceIndex) { state.occurrenceIndex = occurrence; state.expandedSteps = {}; state.fieldsRecord = null; if (occurrence >= 0) loadTrace(); else clearTrace(); }
     if (view === "request" && ["timeline", "request", "exception", "fields"].includes(q.tab)) state.requestTab = q.tab;
     if (moveFocus && changed) focusHeading();
   }
@@ -351,9 +496,14 @@ export const errorsAdminController = function (state, http, location, interval) 
     const sample = state.selectedIssue?.sample;
     return sample?.errorStack || sample?.errorType ? { record: sample, fromSample: true } : { record: null, fromSample: false };
   };
+  // A timeline step's "Show fields" opens the single All fields view on that record.
+  state.fieldsRecord = null;
+  state.showStepFields = event => { state.fieldsRecord = event; state.selectRequestTab("fields", true); };
+  state.fieldsView = () => state.fieldsRecord || state.occurrenceRecord();
   state.toggleStep = key => { state.expandedSteps = { ...state.expandedSteps, [key]: !state.expandedSteps[key] }; };
   state.requestTabs = [["timeline", "Timeline"], ["request", "Request"], ["exception", "Exception"], ["fields", "All fields"]];
-  state.selectRequestTab = (tab, focus = false) => {
+  state.selectRequestTab = (tab, focus = false, manual = false) => {
+    if (manual && tab === "fields") state.fieldsRecord = null;
     state.requestTab = tab;
     if (focus) nextTick(() => document.getElementById("errs-tab-" + tab)?.focus());
   };
@@ -368,9 +518,11 @@ export const errorsAdminController = function (state, http, location, interval) 
   state.requestTitle = () => {
     const o = state.currentOccurrence();
     if (!o) return "";
-    const where = o.requestPath || o.route || state.selectedIssue?.route;
-    if (!where) return o.jobId ? `Job ${state.selectedIssue?.queue || ""}`.trim() : `${state.selectedIssue?.code || "Record"} · route not recorded`;
-    return `${o.method || state.selectedIssue?.method || ""} ${where}`.trim();
+    if (o.requestPath) return `${o.method || ""} ${o.requestPath}`.trim();
+    const route = state.occurrenceRoute(o);
+    if (route) return route;
+    if (state.selectedIssue?.route) return `${state.selectedIssue.method || ""} ${state.selectedIssue.route}`.trim();
+    return o.jobId ? `Job ${state.selectedIssue?.queue || ""}`.trim() : `${state.selectedIssue?.code || "Record"} · route not recorded`;
   };
   // The failing record rarely carries a duration; the request's own records do.
   state.requestMs = () => {
@@ -388,6 +540,7 @@ export const errorsAdminController = function (state, http, location, interval) 
   state.recordJson = record => JSON.stringify(record || {}, null, 2);
 
   // ---- Settings and diagnostics (lazy) -----------------------------------
+  state.closeSettings = () => { const menu = document.querySelector(".errs-ds"); if (menu?.open) { menu.open = false; menu.querySelector("summary")?.focus(); } };
   state.toggleSettings = event => {
     state.settingsOpen = !!event?.target?.open;
     if (!state.settingsOpen) return;
@@ -443,6 +596,11 @@ export const errorsAdminController = function (state, http, location, interval) 
       state.copyStatus = "Redis history exported.";
     } catch { state.copyStatus = "Could not export the Redis history."; }
   };
+
+  // The Data source menu closes on an outside click, like a popover.
+  const outside = event => { const menu = document.querySelector(".errs-ds"); if (menu?.open && !menu.contains(event.target)) menu.open = false; };
+  document.addEventListener("click", outside);
+  state.on("dispose", () => document.removeEventListener("click", outside));
 
   load().then(() => { if (state.errView !== "list") focusHeading(); });
   const poll = interval(() => { if (state.errView === "list" && !state.issueLoading && document.visibilityState !== "hidden") load({ quiet: true }); }, 60000);

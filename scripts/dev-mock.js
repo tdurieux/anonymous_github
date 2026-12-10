@@ -1034,6 +1034,11 @@ const errorFixtures = require("./fixtures/error-issues");
 const errorFixture = errorFixtures.errorFixture({ repos: ["anonymous_github-C72C", "dl-benchmark-2026", "graph-mining-A91B", "smart-contract-audit"], users: [oid(1), oid(2)],
   owners: { "anonymous_github-C72C": oid(1), "dl-benchmark-2026": oid(2), "graph-mining-A91B": oid(3), "smart-contract-audit": oid(2) } });
 const errorEntries = errorFixtures.historyEntries(errorFixture);
+const issueStates = new Map();
+const logsFixtures = require("./fixtures/logs");
+// Rebuilt each minute so the newest synthetic records stay recent and Live mode has rows to tail.
+let logCache = { at: 0, rows: [] };
+const logRows = () => { if (Date.now() - logCache.at > 60000) logCache = { at: Date.now(), rows: logsFixtures.logsFixture(errorFixture) }; return logCache.rows; };
 const errorScenario = (req) => (/(?:^|;\s*)mock_errors=(\w+)/.exec(req.headers.cookie || "") || [])[1] || "";
 const errorStats = (() => {
   const hourNow = Math.floor(Date.now() / HOUR) * HOUR;
@@ -1277,7 +1282,16 @@ app.get("/api/admin/errors/issues", (req, res) => {
   const names = { repos: {}, users: {} };
   for (const u of adminUsers) names.users[u._id] = u.username;
   for (const r of adminRepos) names.repos[r.repoId] = { ownerId: r.owner, owner: names.users[r.owner], source: r.source.repositoryName, status: r.status };
-  res.json(errorFixtures.issuesResponse(errorFixture, req.query, { scenario: errorScenario(req), names }));
+  res.json(errorFixtures.issuesResponse(errorFixture, req.query, { scenario: errorScenario(req), names, states: issueStates }));
+});
+app.put("/api/admin/errors/issues/:fingerprint/state", express.json(), (req, res) => { const [status, body] = errorFixtures.setIssueStates(issueStates, req.body, req.params.fingerprint); res.status(status).json(body); });
+app.post("/api/admin/errors/issues/state", express.json(), (req, res) => { const [status, body] = errorFixtures.setIssueStates(issueStates, req.body); res.status(status).json(body); });
+// ---- Logs: a LogsQL subset over synthetic records (scripts/fixtures/logs.js). Cookie mock_errors=nologs|offline for the unavailable states.
+app.get("/api/admin/logs/:kind", (req, res, next) => {
+  if (!["query", "hits", "facets"].includes(req.params.kind)) return next();
+  const answer = logsFixtures.logsAnswer(req.params.kind, req.query, logRows(), { scenario: errorScenario(req) });
+  res.setHeader("Cache-Control", "no-store");
+  return answer ? res.json(answer) : res.status(400).json({ error: "invalid_request" });
 });
 app.get("/api/admin/errors/correlation", (req, res) => res.json(errorFixtures.correlationResponse(errorFixture, req.query)));
 app.get("/api/admin/errors/investigation", (req, res) => res.json({ state: "ready", window: req.query.window || "1h", groups: [], telemetry: { missing: [], streamers: 4, queues: 3, partial: false,

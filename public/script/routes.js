@@ -33,6 +33,7 @@ export const pageRoutes = [
 {path: "/admin/billing", template: "partials/admin/billing.htm", title: "Admin · Billing – Anonymous GitHub", preserveExplorer: false, setup: (state, services) => admin.billingAdminController(state, services.http, services.location)},
 {path: "/admin/queues", template: "partials/admin/queues.htm", title: "Admin · Queues – Anonymous GitHub", preserveExplorer: false, setup: (state, services) => admin.queuesAdminController(state, services.http, services.location, services.interval, services.timeout)},
 {path: "/admin/errors", template: "partials/admin/errors.htm", title: "Admin · Errors – Anonymous GitHub", preserveExplorer: false, setup: (state, services) => admin.errorsAdminController(state, services.http, services.location, services.interval)},
+{path: "/admin/logs", template: "partials/admin/logs.htm", title: "Admin · Logs – Anonymous GitHub", preserveExplorer: false, setup: (state, services) => admin.logsAdminController(state, services.http, services.location, services.interval)},
 {path: "/404", template: "partials/404.htm", title: "Page not found – Anonymous GitHub", preserveExplorer: false, setup: () => {}},
 {path: "/:pathMatch(.*)*", template: "partials/404.htm", title: "Page not found – Anonymous GitHub", setup: () => {}},
 ];

@@ -27,7 +27,8 @@ export function logOptions(query: Record<string, unknown>, correlation = false) 
 }
 type Options = ReturnType<typeof logOptions>;
 type Row = Record<string, string | number>;
-function endpoint(value: string | undefined) {
+/** The validated ADMIN_LOG_URL origin (no credentials, path, query or fragment), or null when unset. Throws when invalid. */
+export function endpoint(value: string | undefined) {
   if (!value) return null;
   const url = new URL(value);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== "/") throw new Error("invalid_operator_endpoint");
@@ -49,6 +50,10 @@ async function read(url: string, signal: AbortSignal, body?: URLSearchParams) {
     return Buffer.concat(chunks).toString("utf8");
   } finally { await reader.cancel().catch(() => undefined); }
 }
+// Outbound calls are logged by the external-request module as service output, not as an
+// external_request event: they are the same evidence (host, method, endpoint, status).
+const EXTERNAL = "(event:external_request OR module:external-request)";
+const externalCall = (input: Record<string, unknown>) => input.module === "external-request" && typeof input.upstreamHost === "string";
 function safeRow(input: Record<string, unknown>): Row | null {
   const time = typeof input._time === "string" ? input._time : input.timestamp;
   if (typeof time !== "string" || !Number.isFinite(Date.parse(time))) return null;
@@ -67,7 +72,7 @@ function safeRow(input: Record<string, unknown>): Row | null {
   const keys = identity.route && !/^\/api\/repo\/:owner\/:repo(?:\/|$)/.test(identity.route) ? ["repoId", "pullRequestId", "gistId", "userId", "viewer"] : ["pullRequestId", "gistId", "userId", "viewer"];
   for (const key of keys) if (typeof input[key] === "string") (identity as Record<string, unknown>)[key] = input[key];
   const projected = logContext.run(identity, () => logRecord(["error", "warn", "info", "debug"].includes(String(input.severity)) ? String(input.severity) : "info", String(input.module || "application"), ["", data]));
-  const result: Row = { timestamp: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(time) ? time : new Date(time).toISOString(), severity: String(projected.severity), service: services.includes(String(input.service)) ? String(input.service) : "unknown", event: events.has(String(input.event)) ? String(input.event) : "application_log", module: String(projected.module), release: /^(?:[a-f0-9]{7,40}|unknown)$/.test(String(input.release)) ? String(input.release) : "unknown" };
+  const result: Row = { timestamp: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(time) ? time : new Date(time).toISOString(), severity: String(projected.severity), service: services.includes(String(input.service)) ? String(input.service) : "unknown", event: events.has(String(input.event)) ? String(input.event) : externalCall(input) ? "external_request" : "application_log", module: String(projected.module), release: /^(?:[a-f0-9]{7,40}|unknown)$/.test(String(input.release)) ? String(input.release) : "unknown" };
   for (const key of [...numeric, "deploymentId", "deploymentOperation", "deploymentPhase", "deploymentOutcome", "outcome", "endpointKind", "cancellationOrigin", "cancellationEvidence", "hopId", "parentHopId", "errorCode", "requestId", "jobId", "queue", "route", "method", "errorType", "errorStack", "causeType", "causeStack", "repoId", "pullRequestId", "gistId", "userId", "viewer", "requestPath", "upstreamHost", "upstreamMethod", "upstreamEndpoint"]) if (typeof projected[key] === "string" || typeof projected[key] === "number") result[key] = projected[key] as string | number;
   if (validTraceId(input.instance)) result.instance = input.instance;
   return result;
@@ -215,6 +220,24 @@ async function noiseCounts(base: string, query: string, signal: AbortSignal) {
   return counts;
 }
 /**
+ * Issue keys ("code|service") seen in the 7 days before the window, from one stats
+ * query: an issue whose key is absent is new. Projected like safeRow (unknown events
+ * are application logs) so the keys match the issues' codes.
+ */
+async function seenBefore(base: string, scope: string, signal: AbortSignal) {
+  const text = await read(base + "/select/logsql/query", signal, new URLSearchParams({ query: `${scope} ${FAULTS} NOT (event:request_slow OR event:request_cancelled) NOT ${EXTERNAL} | stats by (service, event, errorCode, errorType, status) count() n`, limit: "5000" }));
+  const keys = new Set<string>();
+  for (const line of text.split("\n").filter(Boolean).slice(0, 5000)) {
+    try {
+      const row = JSON.parse(line);
+      const event = events.has(String(row.event)) ? String(row.event) : "application_log";
+      const code = row.errorCode || row.errorType || (event === "edge_request" ? `edge_${Number(row.status) || "5xx"}` : event);
+      keys.add(`${code}|${services.includes(String(row.service)) ? row.service : "unknown"}`);
+    } catch { /* A malformed stats line only loses one key. */ }
+  }
+  return [...keys];
+}
+/**
  * Records for the admin issue list: faults (slow and interrupted requests excluded
  * and only counted), expected responses logged at info, and failed external calls
  * that explain them. Same bounds and projection as investigateLogs.
@@ -223,22 +246,26 @@ export async function issueRecords(options: IssueSource) {
   const o = { ...options, release: "", id: "", kind: "requestId" as const };
   const common = { source: "central", window: o.window, start: o.start, end: o.end, grafanaUrl: grafana(o) };
   let base: string | null;
-  try { base = endpoint(process.env.ADMIN_LOG_URL); } catch { return { ...common, state: "misconfigured", records: [], external: [], noise: null }; }
-  if (!base) return { ...common, state: "disabled", records: [], external: [], noise: null };
-  if (active >= 2) return { ...common, state: "busy", records: [], external: [], noise: null };
+  try { base = endpoint(process.env.ADMIN_LOG_URL); } catch { return { ...common, state: "misconfigured", records: [], external: [], deployments: [], noise: null }; }
+  if (!base) return { ...common, state: "disabled", records: [], external: [], deployments: [], noise: null };
+  if (active >= 2) return { ...common, state: "busy", records: [], external: [], deployments: [], noise: null };
   active++;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4000); timer.unref();
   try {
     const scope = `${range(o)}${o.service ? ` service:${o.service}` : ""}${identity(o)}`;
     const noise = "(event:request_slow OR event:request_cancelled)";
-    const failedCalls = `${range(o)} event:external_request (upstreamStatus:>=400 OR errorCode:*)`;
+    const failedCalls = `${range(o)} ${EXTERNAL} (upstreamStatus:>=400 OR errorCode:*)`;
     const filtered = Boolean(o.service || o.repoId || o.userId);
-    const [faults, expected, unscoped, counts] = await Promise.all([
-      rows(base, `${scope} ${FAULTS} NOT ${noise} NOT event:external_request | sort by (_time) desc`, 2001, controller.signal),
-      rows(base, `${scope} severity:info errorCode:* NOT event:external_request | sort by (_time) desc`, 501, controller.signal),
+    const baselineScope = `_time:[${new Date(Date.parse(o.start) - 7 * 86400000).toISOString()}, ${o.start})${o.service ? ` service:${o.service}` : ""}${identity(o)}`;
+    const [faults, expected, unscoped, counts, deployments, before] = await Promise.all([
+      rows(base, `${scope} ${FAULTS} NOT ${noise} NOT ${EXTERNAL} | sort by (_time) desc`, 2001, controller.signal),
+      rows(base, `${scope} severity:info errorCode:* NOT ${EXTERNAL} | sort by (_time) desc`, 501, controller.signal),
       filtered ? Promise.resolve(null) : rows(base, `${failedCalls} | sort by (_time) desc`, 2001, controller.signal).catch(() => ({ records: [], partial: true })),
       noiseCounts(base, `${scope} ${noise} | stats by (event) count() n`, controller.signal).catch(() => null),
+      // Deploys and app restarts, to tag edge 5xx that happened while the app was down.
+      rows(base, `${range(o)} (event:deployment OR (event:process_started (service:api OR service:streamer))) | sort by (_time) desc`, 201, controller.signal).catch(() => ({ records: [], partial: true })),
+      seenBefore(base, baselineScope, controller.signal).catch(() => null),
     ]);
     // With a filter, the newest 2000 failed calls overall can miss the ones behind
     // the filtered faults: external calls carry no user and often no repository,
@@ -251,8 +278,8 @@ export async function issueRecords(options: IssueSource) {
         : { records: [], partial: false };
     }
     const records = [...faults.records.slice(0, 2000), ...expected.records.slice(0, 500)];
-    return { ...common, state: faults.partial || expected.partial ? "partial" : records.length ? "ready" : "empty", records, external: external.records.slice(0, 2000),
+    return { ...common, state: faults.partial || expected.partial ? "partial" : records.length ? "ready" : "empty", records, external: external.records.slice(0, 2000), deployments: deployments.records.slice(0, 200), seenBefore: before,
       externalPartial: external.partial, noise: counts, captured: records.length, limit: 2500, faultLimit: 2000, faultLimitReached: faults.records.length >= 2000 };
-  } catch { return { ...common, state: "unreachable", records: [], external: [], noise: null }; }
+  } catch { return { ...common, state: "unreachable", records: [], external: [], deployments: [], noise: null }; }
   finally { controller.abort(); clearTimeout(timer); active--; }
 }

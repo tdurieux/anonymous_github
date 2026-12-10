@@ -4,7 +4,7 @@
 // (src/server/admin-log-investigation.ts), so the mocks can group them with the
 // real buildIssues() and answer GET /api/admin/errors/issues like the server.
 require("ts-node/register/transpile-only");
-const { buildIssues, filterRows } = require("../../src/server/admin-error-issues");
+const { buildIssues, filterRows, applyIssueStates, issueStateBody, ISSUE_FINGERPRINT } = require("../../src/server/admin-error-issues");
 
 const MIN = 60 * 1000;
 const uuid = (n) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, "0")}`;
@@ -78,6 +78,15 @@ function errorFixture({ repos, users, owners = {}, release = "4b2c1e9a7d", previ
     add({ timestamp: at(900 + i * 40), service: "api", module: "application", event: "application_log", severity: "error", status: 500, errorCode: "server_error", release: "unknown" });
   }
 
+  // 6b. The app restarted: nginx answered 502 itself (no app record shares the request IDs).
+  const deployments = [{ timestamp: at(181), service: "api", module: "process", event: "process_started", severity: "info", release }];
+  for (let i = 0; i < 23; i++) {
+    add({ timestamp: at(180.5 + (i % 6) * 0.2), service: "nginx", module: "proxy", event: "edge_request", severity: "info", status: 502, ms: 0,
+      method: "GET", route: pick(["/r/:repoId/:path", "/api/repo/:repoId/file/:path", "/api/user", "/"], i), release: "unknown" });
+  }
+  // 6c. A database warning with no code: titled from its service.
+  for (let i = 0; i < 3; i++) add({ timestamp: at(400 + i * 90), service: "mongodb", module: "application", event: "application_log", severity: "warn", release: "unknown" });
+
   // 7. Expected 4xx: visitors asking for something gone or invalid.
   for (let i = 0; i < 48; i++) {
     const [code, status] = pick([["file_not_found", 404], ["repository_expired", 410], ["invalid_request", 400], ["repo_not_found", 404]], i);
@@ -90,20 +99,39 @@ function errorFixture({ repos, users, owners = {}, release = "4b2c1e9a7d", previ
     add({ timestamp: at(3 + i * 30), service: i % 2 ? "streamer" : "api", module: "requests", event: i % 4 ? "request_slow" : "request_cancelled", severity: "warn",
       status: 200, outcome: i % 4 ? "completed" : "interrupted", method: "GET", route: "/api/repo/:repoId/zip", requestId: uuid(n++), ms: 12000 + i * 100, release });
   }
-  return { records, external, traces };
+  return { records, external, traces, deployments };
 }
 
 const WINDOWS = { "15m": 15, "1h": 60, "6h": 360, "24h": 1440 };
 /** The /api/admin/errors/issues answer for a synthetic scenario. */
-function issuesResponse(fixture, query, { scenario = "", names = { repos: {}, users: {} }, now = Date.now() } = {}) {
+function issuesResponse(fixture, query, { scenario = "", names = { repos: {}, users: {} }, now = Date.now(), states = new Map() } = {}) {
   const window = WINDOWS[query.window] ? query.window : "24h";
   const start = new Date(now - WINDOWS[window] * MIN).toISOString(), end = new Date(now).toISOString();
   const history = query.source === "history" || scenario === "history";
   const rows = scenario === "empty" ? [] : filterRows(fixture.records, { service: query.service || "", repoId: query.repoId || "", userId: query.userId || "" });
-  const built = buildIssues(history ? rows.filter((row) => row.severity !== "info") : rows, { start, end, external: history ? [] : fixture.external });
+  const built = buildIssues(history ? rows.filter((row) => row.severity !== "info") : rows, { start, end, external: history ? [] : fixture.external, deployments: history ? [] : fixture.deployments });
+  // No 7-day baseline in the mocks: only the zip TypeError (first seen in the newest release) is new.
+  const merged = applyIssueStates(built.issues, [...states.values()], { start, end }, history ? null : built.issues.filter((issue) => issue.code !== "TypeError").map((issue) => `${issue.code}|${issue.service}`));
   return { source: history ? "history" : "central", state: rows.length ? "ready" : "empty", centralState: history ? (query.source === "history" ? "skipped" : "disabled") : "ready",
     grafanaUrl: history ? null : "https://grafana.example.test/d/synthetic", window, start, end,
-    filters: { service: query.service || "", repoId: query.repoId || "", userId: query.userId || "" }, captured: rows.length, redisCollecting: true, ...built, names };
+    filters: { service: query.service || "", repoId: query.repoId || "", userId: query.userId || "" }, captured: rows.length, redisCollecting: true, ...built,
+    issues: merged.issues, stateCounts: merged.stateCounts, statesAvailable: true, names };
+}
+
+/** PUT /errors/issues/:fingerprint/state and POST /errors/issues/state against an in-memory map. Returns [status, body]. */
+function setIssueStates(states, body, fingerprint) {
+  let parsed;
+  try {
+    parsed = issueStateBody(body, !fingerprint);
+    if (fingerprint) { if (!ISSUE_FINGERPRINT.test(fingerprint)) throw new Error("invalid"); parsed.fingerprints = [fingerprint]; }
+  } catch { return [400, { error: "invalid_request" }]; }
+  const statusAt = new Date();
+  for (const id of parsed.fingerprints) {
+    if (parsed.status === "open") states.delete(id);
+    else states.set(id, { fingerprint: id, status: parsed.status, statusAt, by: "synthetic-admin", resolvedRelease: parsed.status === "resolved" ? parsed.release : null,
+      countAtIgnore: parsed.status === "ignored" ? (parsed.counts[id] ?? parsed.count ?? 0) : null, windowAtIgnore: parsed.status === "ignored" ? parsed.windowMinutes : null });
+  }
+  return [200, { status: parsed.status, fingerprints: parsed.fingerprints, statusAt: parsed.status === "open" ? null : statusAt.toISOString() }];
 }
 
 /** The /api/admin/errors/correlation answer: every record with the request ID, in time order. */
@@ -118,4 +146,4 @@ function historyEntries(fixture) {
     message: row.errorCode || row.errorType || row.event, raw: [row] }));
 }
 
-module.exports = { errorFixture, issuesResponse, correlationResponse, historyEntries };
+module.exports = { errorFixture, issuesResponse, setIssueStates, correlationResponse, historyEntries };

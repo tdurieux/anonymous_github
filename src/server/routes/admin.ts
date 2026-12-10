@@ -1,6 +1,8 @@
 import { RepositoryStatus } from "../../core/types";
 import { investigateLogs, issueRecords, logOptions, safeRedisLog } from "../admin-log-investigation";
-import { buildIssues, filterRows, issueOptions, IssueQuery, Row } from "../admin-error-issues";
+import { applyIssueStates, buildIssues, filterRows, issueOptions, IssueQuery, IssueStateDoc, issueStateBody, ISSUE_FINGERPRINT, Row } from "../admin-error-issues";
+import AdminIssueStateModel from "../../core/model/adminIssueStates/adminIssueStates.model";
+import adminLogsRouter from "./admin-logs";
 import { jobTrace } from "../../core/log-context";
 import { cacheMetricsReport } from "../../core/cache-observability";
 import { sharedBlobCache, resultBlobCache } from "../../core/blob-cache";
@@ -159,16 +161,59 @@ router.get("/errors/issues", async (req, res) => {
   const useCentral = central && ["ready", "partial", "empty"].includes(central.state);
   const history = useCentral ? null : await historyRows(query);
   const rows = useCentral ? central.records as Row[] : history!.rows;
-  const built = buildIssues(rows, { start: query.start, end: query.end, external: useCentral ? central.external as Row[] : [] });
+  const built = buildIssues(rows, { start: query.start, end: query.end, external: useCentral ? central.external as Row[] : [], deployments: useCentral ? central.deployments as Row[] : [] });
   if (useCentral && central.noise) built.excluded = central.noise;
   const names = await issueNames([...new Set(built.issues.flatMap(issue => issue.repos.map(repo => repo.id)))], [...new Set(built.issues.flatMap(issue => issue.users.map(user => user.id)))]);
+  const states = await issueStates(built.issues.map(issue => issue.id));
+  const merged = applyIssueStates(built.issues, states.docs, query, useCentral && "seenBefore" in central ? central.seenBefore as string[] | null : null);
   res.json({
     source: useCentral ? "central" : "history", state: useCentral ? central.state : history!.state,
     centralState: central?.state || "skipped", grafanaUrl: central?.grafanaUrl || null,
     window: query.window, start: query.start, end: query.end, filters: { service: query.service, repoId: query.repoId, userId: query.userId },
-    captured: rows.length, faultLimitReached: Boolean(useCentral && "faultLimitReached" in central && central.faultLimitReached), redisCollecting: process.env.LOG_REDIS_MIRROR !== "off", ...built, names,
+    captured: rows.length, faultLimitReached: Boolean(useCentral && "faultLimitReached" in central && central.faultLimitReached), redisCollecting: process.env.LOG_REDIS_MIRROR !== "off", ...built,
+    issues: merged.issues, stateCounts: merged.stateCounts, statesAvailable: states.available, names,
   });
 });
+
+// Workflow states of the issues above. Bounded and skipped when the database is down:
+// the list still renders, every issue "For review".
+async function issueStates(ids: string[]) {
+  if (AdminIssueStateModel.db.readyState !== 1) return { available: false, docs: [] as IssueStateDoc[] };
+  try {
+    const docs = ids.length ? await AdminIssueStateModel.find({ fingerprint: { $in: ids.slice(0, 2000) } }).lean().maxTimeMS(2000) : [];
+    return { available: true, docs: docs as unknown as IssueStateDoc[] };
+  } catch { return { available: false, docs: [] as IssueStateDoc[] }; }
+}
+async function writeIssueStates(fingerprints: string[], body: ReturnType<typeof issueStateBody>, by: string) {
+  if (body.status === "open") { await AdminIssueStateModel.deleteMany({ fingerprint: { $in: fingerprints } }).maxTimeMS(5000); return null; }
+  const statusAt = new Date();
+  await AdminIssueStateModel.bulkWrite(fingerprints.map(fingerprint => ({ updateOne: { filter: { fingerprint }, upsert: true, update: { $set: {
+    status: body.status, statusAt, by,
+    resolvedRelease: body.status === "resolved" ? body.release : null,
+    countAtIgnore: body.status === "ignored" ? (body.counts[fingerprint] ?? body.count ?? 0) : null,
+    windowAtIgnore: body.status === "ignored" ? body.windowMinutes : null,
+  } } } })), { ordered: false });
+  return statusAt.toISOString();
+}
+async function setIssueState(req: express.Request, res: express.Response, bulk: boolean) {
+  res.setHeader("Cache-Control", "no-store");
+  let body: ReturnType<typeof issueStateBody>;
+  try {
+    body = issueStateBody(req.body, bulk);
+    if (!bulk) { const id = String(req.params.fingerprint); if (!ISSUE_FINGERPRINT.test(id)) throw new Error("invalid"); body.fingerprints = [id]; }
+  } catch { return res.status(400).json({ error: "invalid_request" }); }
+  if (AdminIssueStateModel.db.readyState !== 1) return res.status(503).json({ error: "unavailable" });
+  try {
+    const user = await getUser(req);
+    const statusAt = await writeIssueStates(body.fingerprints, body, String(user.model?.id || user.id || ""));
+    return res.json({ status: body.status, fingerprints: body.fingerprints, statusAt });
+  } catch (error) { return handleError(error, res, req); }
+}
+router.put("/errors/issues/:fingerprint/state", express.json({ limit: "16kb" }), (req, res) => setIssueState(req, res, false));
+router.post("/errors/issues/state", express.json({ limit: "16kb" }), (req, res) => setIssueState(req, res, true));
+
+// Admin › Logs: bounded LogsQL search over central logs.
+router.use("/logs", adminLogsRouter);
 
 router.use("/tokens", adminTokensRouter);
 router.use("/billing", adminBillingRouter);
