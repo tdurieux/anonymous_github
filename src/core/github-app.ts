@@ -183,7 +183,43 @@ export async function appRepositories(ownerId: string) {
 
 const installationTokens = new Map<string, { token: string; expires: number }>();
 const minting = new Map<string, Promise<string>>();
-export function clearAppTokenCache() { installationTokens.clear(); }
+export function clearAppTokenCache() { installationTokens.clear(); accessChecks.clear(); }
+
+// A user's access to a repository is confirmed with GitHub at most once every
+// ACCESS_CHECK_TTL_MS per process. Without this, every Octokit call and every
+// public file view paid a ~300 ms round trip for the same answer. Revoked
+// access or a repository made private therefore stops being served within this
+// delay. Grant revocation and blocked installations are read from MongoDB on
+// every access and stay immediate. Forced renewals (401 retries) bypass it.
+export const ACCESS_CHECK_TTL_MS = 5 * 60 * 1000;
+const accessChecks = new Map<string, { until: number; check?: Promise<void> }>();
+async function checkAccessOnce(key: string, force: boolean, check: () => Promise<void>): Promise<void> {
+  const cached = accessChecks.get(key);
+  if (!force && cached) {
+    if (cached.check) return cached.check;
+    if (cached.until > Date.now()) return;
+  }
+  const work = check();
+  if (accessChecks.size >= 5000) accessChecks.clear();
+  accessChecks.set(key, { until: 0, check: work });
+  try {
+    await work;
+    if (accessChecks.get(key)?.check === work) accessChecks.set(key, { until: Date.now() + ACCESS_CHECK_TTL_MS });
+  } catch (error) {
+    if (accessChecks.get(key)?.check === work) accessChecks.delete(key);
+    throw error;
+  }
+}
+// Lets tests stand in for ACCESS_CHECK_TTL_MS passing.
+export function expireAccessChecks() {
+  for (const [key, entry] of accessChecks) if (!entry.check) accessChecks.delete(key);
+}
+function rememberAccess(key: string) {
+  if (accessChecks.size >= 5000) accessChecks.clear();
+  accessChecks.set(key, { until: Date.now() + ACCESS_CHECK_TTL_MS });
+}
+const publicAccessKey = (ownerId: string, repositoryId: number | undefined, sourceName: string) =>
+  `public:${ownerId}:${repositoryId}:${sourceName.toLowerCase()}`;
 async function installationToken(binding: RepositoryAccess, ownerId: string): Promise<string> {
   const id = binding.installationId;
   let local = await InstallationModel.findOne({ appId: config.GITHUB_APP_ID, installationId: id }).lean();
@@ -222,20 +258,22 @@ async function installationToken(binding: RepositoryAccess, ownerId: string): Pr
   try { return await work; } finally { minting.delete(key); }
 }
 
-export async function boundAppToken(ownerId: string, binding: RepositoryAccess, sourceName?: string, _force = false): Promise<string> {
+export async function boundAppToken(ownerId: string, binding: RepositoryAccess, sourceName?: string, force = false): Promise<string> {
   if (!Number.isSafeInteger(binding.repositoryId)) throw appError();
   if (binding.publicRead === true) {
     if (binding.installationId !== undefined || !sourceName || !/^[^/\s]+\/[^/\s]+$/.test(sourceName)) throw appError();
-    const renew = async () => {
+    const renew = async (force = false) => {
       const userToken = await appUserToken(ownerId);
-      const repo = await githubRequest<GitHubRepositoryInfo>(
-        `/repos/${sourceName.split("/").map(encodeURIComponent).join("/")}`, userToken);
-      // A public binding must not acquire private access or follow a replacement
-      // repository at an old name, even if the user can read it.
-      if (repo.id !== binding.repositoryId || repo.private !== false || repo.visibility !== "public") throw appError("github_app_access_required");
+      await checkAccessOnce(publicAccessKey(ownerId, binding.repositoryId, sourceName), force, async () => {
+        const repo = await githubRequest<GitHubRepositoryInfo>(
+          `/repos/${sourceName.split("/").map(encodeURIComponent).join("/")}`, userToken);
+        // A public binding must not acquire private access or follow a replacement
+        // repository at an old name, even if the user can read it.
+        if (repo.id !== binding.repositoryId || repo.private !== false || repo.visibility !== "public") throw appError("github_app_access_required");
+      });
       return userToken;
     };
-    await renew();
+    await renew(force);
     // This process-local handle keeps concurrent repositories independent without
     // asking GitHub to mint an installation-scoped token for an uninstalled repo.
     const handle = `public-read:${randomUUID()}`;
@@ -245,13 +283,15 @@ export async function boundAppToken(ownerId: string, binding: RepositoryAccess, 
 
   if (!Number.isSafeInteger(binding.installationId)) throw appError();
   const userToken = await appUserToken(ownerId);
-  // User token checks the intersection of user and App rights on every access.
-  // No indefinite local authorization cache can preserve a departed user's access.
-  await githubRequest<GitHubRepositoryInfo>(`/repositories/${binding.repositoryId}`, userToken);
+  // The user token checks the intersection of user and App rights. The answer is
+  // reused for ACCESS_CHECK_TTL_MS only, so a departed user's access still ends.
+  await checkAccessOnce(`installed:${ownerId}:${binding.repositoryId}`, force, async () => {
+    await githubRequest<GitHubRepositoryInfo>(`/repositories/${binding.repositoryId}`, userToken);
+  });
   const token = await installationToken(binding, ownerId);
   registerGitHubToken(token, { quotaKey: `installation:${binding.installationId}`, renew: async (force) => {
     if (force) clearAppTokenCache();
-    return boundAppToken(ownerId, binding);
+    return boundAppToken(ownerId, binding, undefined, force);
   } });
   return token;
 }
@@ -267,6 +307,8 @@ export async function selectRepositoryAccess(ownerId: string, fullName: string, 
       const publicRepo = await githubRequest<GitHubRepositoryInfo>(
         repositoryId === undefined ? `/repos/${fullName.split("/").map(encodeURIComponent).join("/")}` : `/repositories/${repositoryId}`, userToken);
       if (publicRepo.private !== false || publicRepo.visibility !== "public" || !Number.isSafeInteger(publicRepo.id)) throw appError("github_app_access_required");
+      // The response above is the same check boundAppToken would repeat.
+      if (typeof publicRepo.full_name === "string") rememberAccess(publicAccessKey(ownerId, publicRepo.id, publicRepo.full_name));
       const binding: RepositoryAccess = { kind: "github-app", publicRead: true,
         repositoryId: publicRepo.id, revision: randomUUID() };
       return { binding, fullName: publicRepo.full_name, token: await boundAppToken(ownerId, binding, publicRepo.full_name) };

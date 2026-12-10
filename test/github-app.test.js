@@ -171,6 +171,9 @@ describeMongo("GitHub App credential and repository integration", function () {
     owner = await Users.create({ username: "owner", externalIDs: { github: "10" } });
   });
   afterEach(() => { globalThis.fetch = previousFetch; });
+  // Stands in for ACCESS_CHECK_TTL_MS passing. Moving Date.now instead would
+  // stall Octokit's throttler in later suites.
+  const expireAccessChecks = () => app.expireAccessChecks();
   function mock(handler, scopeHandler) {
     globalThis.fetch = async (url, options) => {
       if (String(url).startsWith(base)) return previousFetch(url, options);
@@ -337,6 +340,7 @@ describeMongo("GitHub App credential and repository integration", function () {
     mock(() => ({ id: 7, private: false, visibility: "public" }));
     expect(await app.boundAppToken(owner.id, binding, "other/public")).to.match(/^public-read:/);
     for (const metadata of [{ id: 7, private: true }, { id: 7, private: false, visibility: "internal" }, { id: 7, private: false }, { status: 404 }, { id: 8, private: false, visibility: "public" }]) {
+      expireAccessChecks();
       mock(() => metadata);
       await rejects(app.boundAppToken(owner.id, binding, "other/public"), "github_app_access_required");
     }
@@ -389,6 +393,7 @@ describeMongo("GitHub App credential and repository integration", function () {
     const firstClient = octokit(first), secondClient = octokit(second);
     await firstClient.git.getTree({ owner: "other", repo: "first", tree_sha: "one" });
     firstVisibility = "internal";
+    expireAccessChecks();
     await rejects(firstClient.git.getTree({ owner: "other", repo: "first", tree_sha: "two" }), "github_app_access_required");
     firstVisibility = "private";
     await rejects(firstClient.git.getTree({ owner: "other", repo: "first", tree_sha: "three" }), "github_app_access_required");
@@ -459,7 +464,45 @@ describeMongo("GitHub App credential and repository integration", function () {
     expect(calls[0].options.headers.Authorization).to.equal("Bearer ghu_access1");
     await app.boundAppToken(owner.id, binding);
     expect(calls.filter(c => c.url.endsWith("/access_tokens"))).to.have.length(1);
+    expect(calls.filter(c => c.url.endsWith("/repositories/7"))).to.have.length(1);
+    await app.boundAppToken(owner.id, binding, undefined, true);
     expect(calls.filter(c => c.url.endsWith("/repositories/7"))).to.have.length(2);
+    expireAccessChecks();
+    await app.boundAppToken(owner.id, binding);
+    expect(calls.filter(c => c.url.endsWith("/repositories/7"))).to.have.length(3);
+  });
+  it("reuses a repository access check until it expires and never reuses a denial", async () => {
+    await app.saveAppGrant(owner.id, data());
+    const binding = { kind: "github-app", installationId: 4, repositoryId: 7, revision: "one" };
+    let allowed = false;
+    mock((url) => {
+      if (url.endsWith("/repositories/7")) return allowed ? { id: 7 } : { status: 404 };
+      if (url.endsWith("/app/installations/4")) return { app_id: 123, permissions: { metadata: "read", contents: "read" }, suspended_at: null };
+      if (url.endsWith("/access_tokens")) return { token: "ghs_installation", expires_at: new Date(Date.now() + 3600000).toISOString() };
+      throw new Error("Unexpected request");
+    });
+    await rejects(app.boundAppToken(owner.id, binding), "github_app_access_required");
+    allowed = true;
+    await Promise.all([app.boundAppToken(owner.id, binding), app.boundAppToken(owner.id, binding), app.boundAppToken(owner.id, binding)]);
+    expect(calls.filter(c => c.url.endsWith("/repositories/7"))).to.have.length(2);
+    // A revoked grant is read from MongoDB and denied before the cached check.
+    await Credentials.updateOne({ ownerId: owner.id }, { $set: { revoked: true } });
+    await rejects(app.boundAppToken(owner.id, binding), "github_app_reconnect_required");
+  });
+  it("checks an uninstalled public repository once while selecting and reading it", async () => {
+    await app.saveAppGrant(owner.id, data());
+    mock(url => {
+      if (url.includes("/user/installations")) return { installations: [] };
+      if (url.includes("/readme")) return { content: "" };
+      return { id: 7, full_name: "other/public", private: false, visibility: "public" };
+    });
+    const selected = await app.selectRepositoryAccess(owner.id, "other/public", "github-app");
+    const client = require("../src/core/GitHubUtils").octokit(selected.token);
+    await client.repos.get({ owner: "other", repo: "public" });
+    await client.repos.getReadme({ owner: "other", repo: "public" });
+    // One check while selecting, then only the two real reads.
+    expect(calls.filter(c => c.url.endsWith("/repos/other/public"))).to.have.length(2);
+    expect(calls.filter(c => c.url.endsWith("/repos/other/public/readme"))).to.have.length(1);
   });
   it("denies forged installations and grants with write permissions", async () => {
     await app.saveAppGrant(owner.id, data());
