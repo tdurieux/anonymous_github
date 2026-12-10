@@ -403,6 +403,54 @@ describeMongo("GitHub App credential and repository integration", function () {
     expect(scopes).to.have.length(0);
     expect(githubQuotaKey(first)).to.equal(githubQuotaKey(second));
   });
+  it("reuses the installation repository list across selections and refreshes it on a stale miss", async () => {
+    await app.saveAppGrant(owner.id, data());
+    let repositories = [{ id: 7, full_name: "owner/private", private: true }];
+    mock(url => {
+      if (url.includes("/user/installations?")) return { installations: [{ id: 4, app_id: 123, account: { login: "owner", type: "User" } }] };
+      if (url.includes("/user/installations/4/repositories")) return { repositories };
+      if (url.endsWith("/repositories/7") || url.endsWith("/repositories/8")) return { id: Number(url.split("/").pop()) };
+      if (url.endsWith("/repos/owner/public")) return { id: 8, full_name: "owner/public", private: false, visibility: "public" };
+      if (url.endsWith("/app/installations/4")) return { app_id: 123, permissions: { metadata: "read", contents: "read" }, suspended_at: null };
+      if (url.endsWith("/access_tokens")) return { token: "ghs_installation", expires_at: new Date(Date.now() + 3600000).toISOString() };
+      throw new Error("Unexpected request " + url);
+    });
+    const listings = () => calls.filter(c => c.url.includes("/user/installations?")).length;
+    await Promise.all([1, 2, 3, 4].map(() => app.selectRepositoryAccess(owner.id, "owner/private")));
+    expect(listings()).to.equal(1);
+    // A recent list is trusted for a miss: the public repository is not refetched.
+    expect((await app.selectRepositoryAccess(owner.id, "owner/public")).token).to.match(/^public-read:/);
+    expect(listings()).to.equal(1);
+    // Once the list is 30 s old, a miss looks again and finds a newly installed repository.
+    repositories = [...repositories, { id: 8, full_name: "owner/public", private: false }];
+    app.ageAppRepositoryLists(31000);
+    const [a, b] = await Promise.all([app.selectRepositoryAccess(owner.id, "owner/public"), app.selectRepositoryAccess(owner.id, "owner/public")]);
+    expect(listings()).to.equal(2);
+    expect(a.binding.installationId).to.equal(4);
+    expect(b.binding.installationId).to.equal(4);
+  });
+  it("retries with a fresh list when a reused list names a repository removed from the installation", async () => {
+    await app.saveAppGrant(owner.id, data());
+    let installed = [7, 8];
+    mock((url, _options, body) => {
+      if (url.includes("/user/installations?")) return { installations: [{ id: 4, app_id: 123, account: { login: "owner", type: "User" } }] };
+      if (url.includes("/user/installations/4/repositories")) return { repositories: [
+        { id: 7, full_name: "owner/private", private: true }, { id: 8, full_name: "owner/public", private: false },
+      ].filter(r => installed.includes(r.id)) };
+      if (url.endsWith("/repositories/7") || url.endsWith("/repositories/8")) return { id: Number(url.split("/").pop()) };
+      if (url.endsWith("/repos/owner/public")) return { id: 8, full_name: "owner/public", private: false, visibility: "public" };
+      if (url.endsWith("/app/installations/4")) return { app_id: 123, permissions: { metadata: "read", contents: "read" }, suspended_at: null };
+      if (url.endsWith("/access_tokens")) return installed.includes(body.repository_ids[0])
+        ? { token: "ghs_installation", expires_at: new Date(Date.now() + 3600000).toISOString() } : { status: 422 };
+      throw new Error("Unexpected request " + url);
+    });
+    await app.selectRepositoryAccess(owner.id, "owner/private");
+    installed = [7];
+    // The reused list still names owner/public; minting fails and a fresh list sends it to public access.
+    const selected = await app.selectRepositoryAccess(owner.id, "owner/public");
+    expect(selected.token).to.match(/^public-read:/);
+    expect(calls.filter(c => c.url.includes("/user/installations?"))).to.have.length(2);
+  });
   it("does not require scoped-token minting for an uninstalled public repository", async () => {
     await app.saveAppGrant(owner.id, data());
     mock(url => url.includes("/user/installations") ? { installations: [] } :

@@ -18,7 +18,7 @@ import PullRequestModel from "../../core/model/anonymizedPullRequests/anonymized
 import GistModel from "../../core/model/anonymizedGists/anonymizedGists.model";
 import { getCredentialToken } from "../../core/credentials";
 import { APP_PROVIDER, appError, appUserToken, AppInstallation, clearAppTokenCache, exchangeAppToken,
-  githubRequest, GitHubRepositoryInfo, reconcileAppGrant, reconcileInstallation, installationURL, saveAppGrant, selectRepositoryAccess, userInstallations } from "../../core/github-app";
+  githubRequest, GitHubRepositoryInfo, reconcileAppGrant, reconcileInstallation, installationURL, saveAppGrant, selectRepositoryAccess, userInstallations, clearAppRepositoryCache } from "../../core/github-app";
 import { explicitErrorStatus, getUser, handleError } from "./route-utils";
 import { applyRepositoryWebhook, clearRepositoryList, markRepositoryListStale } from "../../core/user-repository-list";
 import { isDisabledAccount, safeAuthReturnTo } from "./auth-utils";
@@ -162,6 +162,7 @@ router.get("/app/setup", enabled, async (req, res) => {
     }
     await UserModel.updateOne({ _id: user.id }, { $set: { repositories: [] } });
     await markRepositoryListStale([user.id]);
+    clearAppRepositoryCache(user.id);
     res.redirect(flow.returnTo);
   } catch (error) { handleError(error, res, req); }
 });
