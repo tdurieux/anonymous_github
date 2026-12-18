@@ -49,7 +49,7 @@
     "@octokit/rest": "^20.1.2",
     "@smithy/node-http-handler": "^4.14.1",
     "archiver": "^7.0.1",
-    "bullmq": "^5.81.5",
+    "bullmq": "^6.7.16",
     "cacheable-lookup": "^6.1.0",
     "compression": "^1.8.2",
     "connect-redis": "^10.0.0",
