@@ -387,7 +387,7 @@ router.delete("/queue/:name/:repo_id", async (req, res) => {
 
     if (state === "active") {
       // Active jobs hold a worker lock — delete it so remove() succeeds
-      const client = await queue.client;
+      const client = await queue.getBackend().client;
       const lockKey = queue.toKey(jobId) + ":lock";
       await client.del(lockKey);
       logger.info("cleared lock for active job", { queue: queue.name, jobId });

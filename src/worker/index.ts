@@ -6,7 +6,7 @@ import { config as dotenv } from "dotenv";
 dotenv();
 
 import * as express from "express";
-import * as schedule from "node-schedule";
+import * as schedule from "../core/schedule";
 import mongoose from "mongoose";
 import config from "../config";
 import { connect } from "../server/database";
