@@ -4,7 +4,7 @@ const vm = require("vm");
 const path = require("path");
 const { setImmediate } = require("timers");
 const { URLSearchParams } = require("node:url");
-const source = fs.readFileSync(path.join(__dirname, "../public/script/app.js"), "utf8");
+const source = ["app.js", "pages.js"].map(name => fs.readFileSync(path.join(__dirname, "../public/script", name), "utf8")).join("\n");
 require("ts-node/register/transpile-only");
 const minimatch = require("minimatch");
 const { compilePreserveMatcher, dedupePreservePatterns } = require("../src/core/preserve-files");
@@ -19,11 +19,12 @@ function harness(date) {
     URLSearchParams, window: { location: { search: "" }, addEventListener() {}, removeEventListener() {} }, Prism: { highlightAll() {} }, encodeURIComponent,
     encodePathForUrl: p => p.split("/").map(encodeURIComponent).join("/"),
     humanFileSize: x => String(x), loadEditor: async () => {}, parseGithubUrl: () => ({ owner: "owner", repo: "repo" }),
-    $: () => ({ on() {}, tooltip() {} }),
+    setCollapsed() {},
     setTimeout: fn => { timers.set(++timerId, fn); return timerId; },
     clearTimeout: id => timers.delete(id), setInterval: () => 0, clearInterval() {},
     markRaw: value => value, globEscape: minimatch.escape, globUnescape: minimatch.unescape,
     compilePreserveMatcher, dedupePreservePatterns, termHints, escapeTermLine,
+    installLandingDemo() {}, findIdentities: () => [], topIdentities: items => items,
   };
   context.createTimers = () => ({ timeout: Object.assign(context.setTimeout, { cancel: context.clearTimeout }), interval: Object.assign(context.setInterval, { cancel: context.clearInterval }) });
   context.createListeners = () => (target, name, callback) => target.addEventListener(name, callback);
@@ -42,7 +43,7 @@ function harness(date) {
   vm.runInNewContext(source.replace(/^import .*;$/gm, "").replace(/export const/g, "var") + "\nthis.pageSetups = {" + names.join(",") + "};", context);
   Object.assign(defs, context.pageSetups);
   const routeSource = fs.readFileSync(path.join(__dirname, "../public/script/routes.js"), "utf8");
-  const routeContext = { pages: defs, admin: {} };
+  const routeContext = { home: defs, pages: defs, admin: {} };
   vm.runInNewContext(routeSource.replace(/^import .*;$/gm, "").replace("export const pageRoutes", "this.pageRoutes"), routeContext);
   routeContext.pageRoutes.forEach(route => { routes[route.path] = route; });
   const events = {}, watches = {};
@@ -432,10 +433,10 @@ describe("frontend production regressions", function () {
       expect(signedIn.scope.featureTarget(signedIn.scope.features.find(manage))).to.equal(undefined);
     });
     it("marks the tabs up as tabs and keeps links out of the buttons", function () {
-      expect(home).to.match(/<button[^>]*class="paper-feature-tab"[^>]*role="tab"/);
+      expect(home).to.match(/<button[^>]*class="lp-tab"[^>]*role="tab"/);
       expect(home).to.match(/role="tablist"/);
       expect(home).to.match(/role="tabpanel"[^>]*:aria-labelledby=/);
-      const button = home.slice(home.indexOf('class="paper-feature-tab"'), home.indexOf("</button>"));
+      const button = home.slice(home.indexOf('class="lp-tab"'), home.indexOf("</button>"));
       expect(button).to.not.include("<a ");
       expect(home).to.not.match(/href="#"/);
     });

@@ -8,7 +8,7 @@
       content="width=device-width, initial-scale=1, shrink-to-fit=no"
     />
 
-    <title>Anonymous Github</title>
+    <title>Anonymous GitHub</title>
 
     <link
       rel="apple-touch-icon"
@@ -30,26 +30,18 @@
     <link rel="manifest" href="/favicon/site.webmanifest" />
     <link rel="shortcut icon" href="/favicon.ico" />
     <meta name="msapplication-config" content="/favicon/browserconfig.xml" />
-    <meta name="theme-color" content="#FAF9F6" />
+    <meta name="theme-color" content="#F7FAF9" />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap"
-      media="print"
-      onload="this.media='all'"
-    />
-    <noscript>
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap"
-      />
-    </noscript>
-    <link rel="stylesheet" href="/css/__ALL_CSS__" />
+    <link rel="preload" href="/fonts/web/inter-v21-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/web/schibsted-grotesk-v7-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/css/__BASE_CSS__" />
   </head>
   <body class="d-flex flex-column">
-    <div id="app" class="d-flex flex-column"></div>
+    <script>
+      // Before anything is drawn, so the page does not flash light.
+      try { if (localStorage.getItem("darkMode") == "true") document.body.classList.add("dark-mode"); } catch (e) {}
+    </script>
+    <div id="app" class="d-flex flex-column"><!-- page content --></div>
 
     <script src="/script/__CORE_JS__"></script>
     <script>

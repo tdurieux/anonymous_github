@@ -328,3 +328,10 @@ export function shortDate(value) {
   if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
   return d.toLocaleDateString(undefined, opts);
 }
+
+// The statuses people filter by: every step of the preparation counts as one.
+export const statusGroup = (status) =>
+  ["preparing", "download", "downloading", "downloaded", "queue", "anonymizing"].includes(status) ? "preparing"
+  : status === "expiring" ? "expired"
+  : status === "removing" ? "removed"
+  : status;

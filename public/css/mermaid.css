@@ -11,19 +11,9 @@
   height: auto;
 }
 
-/* Dark mode support for Mermaid diagrams */
-.dark-mode .mermaid {
-  filter: invert(1) hue-rotate(180deg);
-}
-
-.dark-mode .mermaid svg {
-  background: transparent;
-}
-
-/* Ensure text remains readable in dark mode */
-.dark-mode .mermaid .nodeLabel,
-.dark-mode .mermaid .edgeLabel {
-  filter: invert(1) hue-rotate(180deg);
+/* Dark mode keeps the diagram's own colours, on a light sheet */
+.dark-mode .markdown-body .mermaid[data-processed] {
+  background: #EDF1F0 !important;
 }
 
 /* Custom styling for different diagram types */

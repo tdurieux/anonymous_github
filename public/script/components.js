@@ -2,7 +2,7 @@ import { loadLibrary, loadEditor } from "./lazy-assets.js";
 import { h, ref, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent } from "vue";
 import HtmlDoc from "./html-doc.js";
 import PdfViewer from "./pdf-viewer.js";
-import { slotRedactions } from "./app.js";
+import { slotRedactions } from "./pages.js";
 import { headingOutline, redactParts } from "./outline.js";
 import { hangIndent } from "./formatters.js";
 import { render as quotaUsageTemplate } from "../partials/quotaUsage.htm";
@@ -258,21 +258,3 @@ function applyEditorOptions(el, options = {}) {
   if (options.theme) el._editor.setTheme("ace/theme/" + options.theme);
   el._editor.setReadOnly(options.readOnly !== false);
 }
-export const paperScrollspy = {
-  mounted(el) {
-    if (!window.IntersectionObserver) return;
-    const links = [...el.querySelectorAll('a[href^="#"]')];
-    const visible = new Set();
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach(e => e.isIntersecting ? visible.add(e.target.id) : visible.delete(e.target.id));
-      const active = links.find(a => visible.has(a.hash.slice(1)));
-      if (active) links.forEach(a => a.classList.toggle("active", a === active));
-    }, { rootMargin: "-20% 0px -60% 0px", threshold: 0 });
-    nextTick(() => {
-      links.forEach(a => { const target = document.getElementById(a.hash.slice(1)); if (target) observer.observe(target); });
-      if (links[0] && !links.some(a => a.classList.contains("active"))) links[0].classList.add("active");
-    });
-    el._observer = observer;
-  },
-  beforeUnmount(el) { el._observer?.disconnect(); },
-};

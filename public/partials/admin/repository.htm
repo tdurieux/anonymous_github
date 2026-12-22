@@ -1,0 +1,73 @@
+<div class="container paper-page admin-page adm-entity">
+  <a class="admin-back" href="/admin/repositories"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-left"></use></svg> Repositories</a>
+  <header class="admin-head">
+    <div class="admin-head-main">
+      <h1 class="admin-title">{{ repoId }}</h1>
+      <span class="adm-state" v-if="repo"><span class="status-dot" :class="'st-' + (repo.status || 'unknown')"></span>{{ fmt?.statusLabel(repo.status) }}</span>
+    </div>
+    <div class="admin-head-actions" v-if="repo">
+      <button type="button" class="btn btn-sm" @click="updateRepository(repo)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-refresh"></use></svg> {{ repo.status === 'removed' ? 'Enable again' : 'Refresh' }}</button>
+      <button type="button" class="btn btn-sm" @click="removeCache(repo)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-broom"></use></svg> Clear cache</button>
+      <a class="btn btn-sm" :href="safeUrl('/anonymize/' + repoId)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-edit"></use></svg> Edit</a>
+      <button type="button" class="btn btn-sm btn-outline-danger" v-if="!['removed', 'removing'].includes(repo.status)" @click="removeRepository(repo)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-trash"></use></svg> Remove</button>
+    </div>
+  </header>
+
+  <nav class="adm-related" aria-label="Related to this repository">
+    <a v-if="repo?.ownerName" :href="adminTo.user(repo.ownerName)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-user"></use></svg> {{ repo.ownerName }}</a>
+    <a :href="adminTo.errors({ repoId })"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-bug"></use></svg> Errors</a>
+    <a :href="adminTo.logs({ repoId })"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-outline"></use></svg> Logs</a>
+    <a v-if="repo?.conference" :href="adminTo.repos({ conference: repo.conference })"><svg class="ui-icon" aria-hidden="true"><use href="#project-icon-conference"></use></svg> {{ repo.conference }}</a>
+    <a v-if="repo?._id" :href="adminTo.emails(repo._id)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-mail"></use></svg> Emails</a>
+    <a target="_blank" :href="safeUrl('/r/' + repoId + '/')"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-external-link"></use></svg> Public page</a>
+    <a target="_blank" rel="noopener" v-if="repo?.source?.repositoryName" :href="safeUrl('https://github.com/' + repo.source.repositoryName)"><i class="fab fa-github" aria-hidden="true"></i> {{ repo.source.repositoryName }}</a>
+  </nav>
+
+  <div class="admin-empty" v-if="repoLoading &amp;&amp; !repo">Loading repository&hellip;</div>
+  <div class="errs-state errs-state-error" role="alert" v-if="repoError"><strong>{{ repoError }}</strong><button type="button" class="btn btn-sm" @click="loadRepo()">Retry</button><a class="btn btn-sm" href="/admin/repositories">All repositories</a></div>
+
+  <template v-if="repo">
+    <div class="adm-message" role="status" v-if="repo.statusMessage"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-warning"></use></svg><div><strong>{{ fmt?.statusMsg(repo.statusMessage) }}</strong><code v-if="fmt?.statusMsg(repo.statusMessage) !== repo.statusMessage">{{ repo.statusMessage }}</code></div></div>
+
+    <section class="ov-kpi-row" aria-label="Figures">
+      <div class="ov-kpi-card"><span class="ov-kpi-label">Page views</span><span class="ov-kpi-value">{{ fmt?.number(repo.pageView || 0) }}</span><span class="ov-kpi-sub">{{ repo.lastView ? 'last view ' + fmt?.humanTime(repo.lastView) : 'never viewed' }}</span></div>
+      <div class="ov-kpi-card"><span class="ov-kpi-label">Size on disk</span><span class="ov-kpi-value">{{ repo.size?.storage ? fmt?.humanFileSize(repo.size.storage) : '—' }}</span><span class="ov-kpi-sub">{{ repo.size?.file ? fmt?.number(repo.size.file) + ' files' : 'not cached' }}</span></div>
+      <div class="ov-kpi-card"><span class="ov-kpi-label">Anonymized</span><span class="ov-kpi-value adm-kpi-date">{{ fmt?.date(repo.anonymizeDate) || '—' }}</span><span class="ov-kpi-sub">{{ fmt?.humanTime(repo.anonymizeDate) }}</span></div>
+      <div class="ov-kpi-card"><span class="ov-kpi-label">Expires</span><span class="ov-kpi-value adm-kpi-date">{{ repo.options?.expirationMode === 'never' || !repo.options?.expirationDate ? 'Never' : fmt?.date(repo.options.expirationDate) }}</span><span class="ov-kpi-sub">{{ { redirect: 'then redirects to GitHub', remove: 'then removed', never: 'no expiration' }[repo.options?.expirationMode] || 'no expiration' }}</span></div>
+    </section>
+
+    <div class="adm-columns">
+      <section class="user-detail-card" aria-labelledby="adm-settings-title">
+        <h2 class="ov-panel-title" id="adm-settings-title">Settings</h2>
+        <dl class="adm-facts">
+          <div><dt>{{ repo.options?.update ? 'Branch, kept up to date' : 'Branch' }}</dt><dd><a target="_blank" rel="noopener" :href="safeUrl('https://github.com/' + repo.source?.repositoryName + '/tree/' + repo.source?.branch)">{{ repo.source?.branch || '—' }}</a></dd></div>
+          <div><dt>Commit</dt><dd><a class="errs-mono" target="_blank" rel="noopener" v-if="repo.source?.commit" :title="repo.source.commit" :href="safeUrl('https://github.com/' + repo.source?.repositoryName + '/tree/' + repo.source.commit)">{{ repo.source.commit.slice(0, 10) }}</a><template v-else>—</template></dd></div>
+          <div><dt>Terms</dt><dd>{{ repo.options?.terms?.length ? repo.options.terms.join(', ') : 'None' }}</dd></div>
+          <div><dt>Shows</dt><dd>{{ [['image', 'images'], ['pdf', 'PDF files'], ['notebook', 'notebooks'], ['link', 'links'], ['page', 'website']].filter(([key]) =&gt; repo.options?.[key]).map(([, label]) =&gt; label).join(', ') || 'Text only' }}</dd></div>
+          <div v-if="repo.coauthors?.length"><dt>Co-authors</dt><dd>{{ repo.coauthors.map(c =&gt; c.username || c.githubId).join(', ') }}</dd></div>
+        </dl>
+      </section>
+      <section class="user-detail-card" aria-labelledby="adm-jobs-title">
+        <h2 class="ov-panel-title" id="adm-jobs-title">Queue jobs</h2>
+        <ul class="adm-jobs" v-if="repo.jobs?.length">
+          <li v-for="job in repo.jobs" :key="job.queue"><a :href="adminTo.queue(job.queue, repoId)">{{ { download: 'Download', remove: 'Remove', cache: 'Cache cleanup' }[job.queue] }}</a><span class="q-state-badge" :class="'q-state-' + job.state">{{ job.state }}</span><small v-if="job.failedReason" :title="job.failedReason">{{ fmt?.statusMsg(job.failedReason) }}</small></li>
+        </ul>
+        <p class="errs-muted" v-else>No job in the queues for this repository.</p>
+        <h2 class="ov-panel-title adm-github-title">On GitHub now</h2>
+        <p class="errs-muted" v-if="!github &amp;&amp; !githubLoading">Compare with the live repository. <button type="button" class="errs-link-button" @click="fetchGithubInfo()">Check GitHub</button></p>
+        <p class="errs-muted" role="status" v-if="githubLoading">Asking GitHub…</p>
+        <dl class="adm-facts" v-if="github">
+          <div v-if="github.error || github.repositoryError"><dt>Repository</dt><dd class="is-bad">{{ github.error || github.repositoryError }}</dd></div>
+          <template v-if="github.repository"><div><dt>Repository</dt><dd>{{ [github.repository.private ? 'private' : 'public', github.repository.archived &amp;&amp; 'archived', github.repository.disabled &amp;&amp; 'disabled'].filter(Boolean).join(', ') }}</dd></div>
+          <div><dt>Last push</dt><dd>{{ fmt?.humanTime(github.repository.pushedAt) }}</dd></div>
+          <div><dt>Size on GitHub</dt><dd>{{ fmt?.humanFileSize((github.repository.size || 0) * 1024 * 8) }}</dd></div></template>
+          <div v-if="github.branch || github.branchError"><dt>Branch</dt><dd :class="{ 'is-bad': github.branchError }">{{ github.branchError || github.branch.name + ' found' }}</dd></div>
+          <div v-if="github.commit || github.commitError"><dt>Commit</dt><dd :class="{ 'is-bad': github.commitError }">{{ github.commitError || github.commit.sha?.slice(0, 10) + ' found' }}</dd></div>
+          <div v-if="github.rateLimit"><dt>API budget</dt><dd>{{ fmt?.number(github.rateLimit.remaining) }} of {{ fmt?.number(github.rateLimit.limit) }} left</dd></div>
+        </dl>
+      </section>
+    </div>
+  </template>
+
+  <partial-view name="partials/admin/entityErrors.htm" :state="viewState"></partial-view>
+</div>

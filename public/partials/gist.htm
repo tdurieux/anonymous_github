@@ -14,7 +14,7 @@
         <a class="btn btn-sm" aria-label="Edit" v-if="options?.isAdmin || options?.isOwner" :href="safeUrl(&quot;/gist-anonymize/&quot; + (gistId))"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-edit"></use></svg><span class="d-none d-md-inline"> Edit</span></a>
       </div>
       <div class="pr-header-meta">
-        <span class="paper-pill" :class="{&#x27;good&#x27;: details?.isPublic, &#x27;warn&#x27;: !details?.isPublic}">
+        <span class="paper-pill" >
           {{ details?.isPublic ? 'Public' : 'Secret' }}
         </span>
         <span class="pr-meta-item" v-if="details?.ownerLogin">

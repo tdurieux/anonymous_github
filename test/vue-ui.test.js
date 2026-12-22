@@ -9,7 +9,7 @@ const { Response } = globalThis;
 const publicDir = path.join(__dirname, "../public");
 const bundles = ["core.min.js", "vendor.min.js"].map(name => fs.readFileSync(path.join(publicDir, "script", name), "utf8"));
 
-async function browser(route = "/", overrides = {}, storage = {}) {
+async function browser(route = "/", overrides = {}, storage = {}, content = "") {
   const errors = [], requests = [], assets = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", error => {
@@ -18,7 +18,7 @@ async function browser(route = "/", overrides = {}, storage = {}) {
   });
   virtualConsole.on("error", error => errors.push(error?.message || String(error)));
   const base = fs.readFileSync(path.join(publicDir, "index.html"), "utf8").match(/<base\b[^>]*>/i)?.[0] || "";
-  const dom = new JSDOM(`<!doctype html><html><head>${base}</head><body><div id="app"></div></body></html>`, {
+  const dom = new JSDOM(`<!doctype html><html><head>${base}</head><body><div id="app">${content}</div></body></html>`, {
     resources: {
       interceptors: [requestInterceptor(request => {
         const url = request.url;
@@ -123,7 +123,7 @@ describe("Vue 3 UI", function () {
     expect(doc.querySelector(".errs-summary").textContent).to.include("100%").and.include("failing now (last 15 min)");
     expect(doc.querySelector(".errs-source").textContent).to.include("From central logs · last 24 h");
     expect(doc.querySelector(".errs-noise").textContent).to.include("9").and.include("slow or interrupted");
-    expect(doc.querySelector(".errs-noise a").getAttribute("href")).to.equal("/admin/#performance");
+    expect(doc.querySelector(".errs-noise a").getAttribute("href")).to.equal("/admin/performance");
     expect(doc.querySelector(".errs-expected").open).to.equal(false);
     expect(doc.querySelector(".errs-expected").textContent).to.include("file_not_found");
     expect(doc.body.textContent).not.to.include("private-source/");
@@ -183,7 +183,7 @@ describe("Vue 3 UI", function () {
     expect(doc.activeElement.id).to.equal("errs-detail-title");
     expect(doc.activeElement.textContent).to.equal("GitHub returned an error");
     expect(doc.querySelector(".errs-cause").textContent).to.include("Likely cause: GitHub").and.include("in 3 of 3 failures");
-    const repoLink = doc.querySelector(".errs-repos a[href='/admin/repositories?search=repo-one']");
+    const repoLink = doc.querySelector(".errs-repos a[href='/admin/repositories/repo-one']");
     expect(repoLink).to.not.equal(null);
     expect(doc.querySelector(".errs-repos a[href='/admin/users/id:65f0c0de0000000000000001']").textContent).to.equal("@alice");
     expect(doc.querySelector(".errs-list").style.display).to.equal("none");
@@ -307,8 +307,8 @@ describe("Vue 3 UI", function () {
   it("shows a repository's and a user's issues on their admin pages", async () => {
     const issues = request => errData({ filters: { service: "", repoId: request.url.searchParams.get("repoId") || "", userId: request.url.searchParams.get("userId") || "" } });
     ui = await browser("/", { "/api/user": admin, "/api/admin/errors/issues": issues,
-      "/api/admin/repos": { total: 1, results: [{ repoId: "repo-one", status: "ready", source: { repositoryName: "alice/repo" }, options: {} }], statusCounts: [] } });
-    await ui.go("/admin/repositories?search=repo-one"); await delay(60);
+      "/api/admin/repos/repo-one": { repoId: "repo-one", status: "ready", ownerName: "alice", source: { repositoryName: "alice/repo" }, options: {}, jobs: [] } });
+    await ui.go("/admin/repositories/repo-one"); await delay(60);
     const doc = ui.window.document;
     const req = ui.requests.filter(r => r.url.pathname === "/api/admin/errors/issues").at(-1);
     expect(req.url.searchParams.get("repoId")).to.equal("repo-one");
@@ -339,7 +339,7 @@ describe("Vue 3 UI", function () {
       ["/api/admin/errors/issues/" + "b".repeat(16) + "/state"]: request => { writes.push(request); return { status: request.payload.status, statusAt: new Date().toISOString() }; } });
     await ui.go("/admin/errors");
     const doc = ui.window.document;
-    const tabs = () => [...doc.querySelectorAll(".errs-status-tabs [role=tab]")].map(tab => tab.textContent.replace(/\s+/g, " ").trim());
+    const tabs = () => [...doc.querySelectorAll(".errs-status-filter [role=radio]")].map(tab => tab.textContent.replace(/\s+/g, " ").trim());
     expect(tabs()).to.deep.equal(["For review 3", "Reviewed 1", "Ignored 0", "Resolved 0"]);
     const titles = () => [...doc.querySelectorAll(".errs-row:not(.errs-row-skeleton) a.errs-title")].map(a => a.textContent);
     expect(titles()).to.deep.equal(["Mongo issue", "Regressed issue", "Edge issue"]);
@@ -1823,7 +1823,7 @@ describe("Vue 3 UI", function () {
       expect(ui.window.document.querySelector(".app-view").textContent, route + JSON.stringify(ui.errors)).not.to.equal("");
     }
     ui.app.state.user = { username: "tester", status: "ready", isAdmin: true };
-    for (const route of ["/dashboard", "/claim", "/profile", "/conferences", "/conference/new", "/conference/test", "/conference/test/edit", "/admin/", "/admin/users", "/admin/users/test", "/admin/repositories", "/admin/conferences", "/admin/billing", "/admin/queues", "/admin/errors"]) {
+    for (const route of ["/dashboard", "/claim", "/profile", "/conferences", "/conference/new", "/conference/test", "/conference/test/edit", "/admin/", "/admin/users", "/admin/users/test", "/admin/repositories", "/admin/repositories/test", "/admin/conferences", "/admin/billing", "/admin/queues", "/admin/errors", "/admin/logs", "/admin/performance", "/admin/cache"]) {
       await ui.go(route);
       expect(ui.window.document.querySelector(".app-view").textContent, route + JSON.stringify(ui.errors)).not.to.equal("");
     }
@@ -1864,8 +1864,8 @@ describe("Vue 3 UI", function () {
     const tiles = [...doc.querySelectorAll(".bl-kpi-row .ov-kpi-card")].map(t => t.textContent.replace(/\s+/g, " "));
     expect(tiles).to.have.length(6);
     expect(tiles[2]).to.match(/313/).and.to.match(/\$20/);
-    expect(doc.querySelectorAll(".bl-col")).to.have.length(2);
-    expect(doc.querySelectorAll(".bl-col")[0].querySelectorAll(".bl-stack > i:not([style*='display: none'])")).to.have.length(2);
+    expect(doc.querySelectorAll(".achart-col")).to.have.length(2);
+    expect(doc.querySelectorAll(".achart-col")[0].querySelectorAll(".achart-stack > i")).to.have.length(2);
     expect(doc.querySelector(".bl-health").textContent).to.include("api_error");
     const row = doc.querySelector(".bl-grant-table tbody tr");
     expect(row.querySelector("a[href='/admin/users/alice']")).to.not.equal(null);
@@ -1879,24 +1879,24 @@ describe("Vue 3 UI", function () {
     expect(pack.querySelector(".bl-amount").textContent).to.match(/€8/);
     expect(sub.querySelector(".bl-amount").textContent).to.match(/€5 \/ month/);
     expect(sub.textContent).to.include("Ends").and.to.include("Cancelling");
-    const tip = doc.querySelectorAll(".bl-col")[0].getAttribute("data-tip");
-    expect(tip).to.include("3 sales").and.to.include("Repository add-ons").and.to.match(/Total .*€13/).and.to.match(/\$20/);
-    expect(doc.querySelector(".ov-chart-legends").textContent).to.include("Repository add-ons").and.not.to.include("Repository purchases");
+    const tip = doc.querySelector(".achart table td").textContent;
+    expect(tip).to.include("Subscriptions").and.to.include("Repository add-ons").and.to.match(/Total .*€13/).and.to.match(/\$20/);
+    expect(doc.querySelector(".achart-legend").textContent).to.include("Repository add-ons").and.not.to.include("Repository purchases");
     expect([...doc.querySelectorAll(".bl-family-row")].map(r => r.querySelector("th").textContent.trim())).to.deep.equal(["Subscriptions", "Repository add-ons", "Conferences"]);
     expect(ui.requests.some(r => r.url.pathname === "/api/admin/billing/summary" && r.url.searchParams.get("period") === "30d")).to.equal(true);
     incomplete = true;
-    [...doc.querySelectorAll(".bl-toolbar .seg-chip")].find(b => b.textContent.includes("90 days")).click();
+    [...doc.querySelectorAll(".admin-head .seg-chip")].find(b => b.textContent.includes("90 days")).click();
     await delay(50);
     expect(doc.querySelectorAll(".bl-kpi-row .ov-kpi-card")[1].textContent).to.include("Incomplete");
     expect(doc.querySelectorAll(".bl-kpi-row .ov-kpi-card")[3].textContent).to.include("Revenue incomplete");
     expect(doc.querySelector(".billing-page").textContent).to.include("1 historical sales");
     available = false;
-    [...doc.querySelectorAll(".bl-toolbar .seg-chip")].find(b => b.textContent.includes("7 days")).click();
+    [...doc.querySelectorAll(".admin-head .seg-chip")].find(b => b.textContent.includes("7 days")).click();
     await delay(50);
     expect(ui.requests.some(r => r.url.searchParams.get("period") === "7d")).to.equal(true);
     expect(doc.querySelector(".billing-page").textContent).to.include("Revenue unavailable");
     expect(doc.querySelectorAll(".bl-kpi-row .ov-kpi-card")[1].textContent).to.include("Unavailable");
-    expect(doc.querySelectorAll(".bl-col")[0].getAttribute("data-tip")).to.include("Revenue unavailable").and.not.to.include("€");
+    expect(doc.querySelector(".achart table td").textContent).to.include("Revenue unavailable").and.not.to.include("€");
     expect(ui.errors).to.deep.equal([]);
   });
 
@@ -1909,13 +1909,68 @@ describe("Vue 3 UI", function () {
     ui = await browser("/", { "/api/user": { username: "admin", isAdmin: true },
       "/api/admin/users": { total: users.length, results: users, statusCounts: [] } });
     await ui.go("/admin/users");
-    const rows = [...ui.window.document.querySelectorAll(".paper-table-row.admin-users-row")];
+    const rows = [...ui.window.document.querySelectorAll(".adm-users tbody tr")];
     expect(rows).to.have.length(users.length);
     expect(rows.at(-1).textContent).to.include("owner@example.com");
     for (const [index, row] of rows.entries()) {
-      expect(row.querySelector(".repo-name").textContent).to.equal(users[index].username);
-      expect(row.querySelector(".cell-views a").getAttribute("href")).to.equal("/admin/repositories?owner=" + users[index].username);
+      expect(row.querySelector(".adm-name").textContent).to.equal(users[index].username);
+      expect(row.querySelector("[data-to=repositories]").getAttribute("href")).to.equal("/admin/repositories?owner=" + users[index].username);
     }
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("shows one repository with its owner, errors, logs, jobs and actions one click away", async function () {
+    const calls = [];
+    ui = await browser("/", { "/api/user": { username: "admin", isAdmin: true, status: "ready" },
+      "/api/admin/repos/repo-one": { repoId: "repo-one", status: "error", statusMessage: "branch_not_found", ownerName: "alice", ownerInfo: { username: "alice", status: "active" },
+        source: { repositoryName: "alice/repo", branch: "main" }, options: {}, pageView: 3, jobs: [{ queue: "download", id: "repo-repo-one", state: "failed", failedReason: "boom" }] },
+      "/api/repo/repo-one/refresh": request => { calls.push(request.method); return {}; } });
+    await ui.go("/admin/repositories/repo-one"); await delay(40);
+    const doc = ui.window.document;
+    expect(doc.querySelector(".admin-title").textContent).to.equal("repo-one");
+    const links = [...doc.querySelectorAll(".adm-related a")].map(a => a.getAttribute("href"));
+    expect(links).to.include("/admin/users/alice").and.to.include("/admin/errors?q=repo%3Arepo-one");
+    expect(links.some(href => href.startsWith("/admin/logs?q=repoId"))).to.equal(true);
+    expect(doc.querySelector(".app-view").textContent).to.include("failed").and.to.include("boom");
+    expect(doc.querySelector(".admin-nav a[aria-current=page]").getAttribute("href")).to.equal("/admin/repositories");
+    [...doc.querySelectorAll(".admin-head button")].find(b => b.textContent.trim() === "Refresh").click(); await delay(40);
+    expect(calls).to.deep.equal(["POST"]);
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("jumps from any admin page to a repository or a user", async function () {
+    ui = await browser("/", { "/api/user": { username: "admin", isAdmin: true, status: "ready" },
+      "/api/admin/repos": { total: 1, results: [{ repoId: "repo-one", status: "ready", source: { repositoryName: "alice/repo" }, options: {} }], statusCounts: [] },
+      "/api/admin/users": { total: 1, results: [{ username: "alice", emails: [], status: "active" }], statusCounts: [] },
+      "/api/admin/users/alice": { _id: "65f0c0de0000000000000001", username: "alice", status: "active", repositories: [] } });
+    await ui.go("/admin/cache");
+    const doc = ui.window.document;
+    await ui.input("#admin-jump", "ali"); await delay(300);
+    const options = [...doc.querySelectorAll(".admin-jump-panel li")].map(li => li.textContent.replace(/\s+/g, " ").trim());
+    expect(options[0]).to.include("alice"); expect(options[1]).to.include("repo-one");
+    doc.querySelector("#admin-jump").dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await delay(60);
+    expect(ui.window.location.pathname).to.equal("/admin/users/alice");
+    expect(doc.querySelector(".admin-jump-panel")).to.equal(null);
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("opens the pages that replaced the overview tabs from their old addresses", async function () {
+    ui = await browser("/", { "/api/user": { username: "admin", isAdmin: true, status: "ready" }, "/api/admin/overview": { history: [] } });
+    for (const page of ["performance", "cache"]) {
+      await ui.go("/admin/#" + page); await delay(40);
+      expect(ui.window.location.pathname).to.equal("/admin/" + page);
+    }
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("keeps list filters in the address so links and reloads reach the same list", async function () {
+    ui = await browser("/", { "/api/user": { username: "admin", isAdmin: true, status: "ready" }, "/api/admin/repos": { total: 0, results: [], statusCounts: [] } });
+    await ui.go("/admin/repositories?owner=alice&status=error"); await delay(60);
+    const request = ui.requests.filter(r => r.url.pathname === "/api/admin/repos" && r.url.searchParams.get("owner") === "alice" && r.url.searchParams.get("limit") !== "1").at(-1);
+    expect(request.url.searchParams.get("error")).to.equal("true");
+    expect(request.url.searchParams.get("ready")).not.to.equal("true");
+    [...ui.window.document.querySelectorAll(".seg-chip")].find(b => b.textContent.trim().startsWith("Ready")).click(); await delay(700);
+    expect(ui.window.location.search).to.include("status=ready").and.to.include("owner=alice");
     expect(ui.errors).to.deep.equal([]);
   });
 
@@ -1928,7 +1983,7 @@ describe("Vue 3 UI", function () {
         rows: [{ name: "source_hit", traffic: "file", count: 4, bytes: 400, ms: 0 },
           { name: "source_miss", traffic: "file", count: 1, bytes: 100, ms: 0 },
           { name: "source_hit", traffic: "monitor", count: 10, bytes: 1000, ms: 0 }] } });
-    await ui.go("/admin/");
+    await ui.go("/admin/cache");
     const panel = ui.window.document.querySelector(".ov-cache");
     expect(panel.textContent).to.include("4 KB / 64 KB");
     await ui.input("#cache-traffic", "file", "change");
@@ -1943,14 +1998,14 @@ describe("Vue 3 UI", function () {
   it("shows unavailable cache telemetry with a retry action", async function () {
     ui = await browser("/", { "/api/user": { username: "admin", isAdmin: true },
       "/api/admin/overview": { history: [] }, "/api/admin/cache": { available: false, reason: "Cache index unavailable" } });
-    await ui.go("/admin/");
+    await ui.go("/admin/cache");
     const panel = ui.window.document.querySelector(".ov-cache");
     expect(panel.querySelector('[role="alert"]').textContent).to.include("Cache index unavailable");
     expect(panel.querySelector("button").textContent).to.equal("Retry");
     expect(panel.textContent).not.to.include("Source request hit rate"); expect(ui.errors).to.deep.equal([]);
   });
 
-  it("shows latency bounds, interruptions and resource samples on the admin overview", async function () {
+  it("shows latency bounds, interruptions and resource samples on the performance page", async function () {
     const sample = { instance: "streamer:fixture", service: "streamer", sampledAt: Date.now(), cpuPercent: 2,
       memory: { rss: 16 * 1024 * 1024 }, memoryLimitBytes: 128 * 1024 * 1024,
       eventLoop: { p95Ms: 20 }, activeRequests: 2, sockets: { descriptors: 15, closeWait: 1 },
@@ -1964,16 +2019,11 @@ describe("Vue 3 UI", function () {
         { service: "api", metric: "first_byte", count: 10, avgMs: 20, p95UpperMs: 50 },
       ],
         runtimeSeries: [{ instance: sample.instance, rss: 20 * 1024 * 1024 }] } });
-    await ui.go("/admin/");
+    await ui.go("/admin/performance");
     const text = ui.window.document.querySelector(".app-view").textContent;
-    expect(text).to.include("Request performance"); expect(text).to.include("\u2264 250\u202Fms");
+    expect(text).to.include("Processes").and.to.include("Work stages"); expect(text).to.include("\u2264 250\u202Fms");
     expect(text).to.include("\u2264 50\u202Fms"); expect(text).to.include("streamer:fixture"); expect(text).to.include("20 MB");
-    await ui.input('select[aria-label="Performance metrics"]', "processes", "change");
-    expect(ui.window.document.querySelector("#performance-processes").style.display).not.to.equal("none");
-    expect(ui.window.document.querySelector("#performance-routes").style.display).to.equal("none");
     expect(ui.window.document.querySelector(".ov-metric-warning-row").textContent).to.include("Needs attention");
-    await ui.input('select[aria-label="Performance metrics"]', "stages", "change");
-    expect(ui.window.document.querySelector("#performance-stages").style.display).not.to.equal("none");
     const stageRows = ui.window.document.querySelectorAll("#performance-stages tbody tr");
     expect(stageRows).to.have.length(1);
     expect(stageRows[0].textContent).to.include("cache_hit");
@@ -1990,7 +2040,7 @@ describe("Vue 3 UI", function () {
     ui = await browser("/", { "/api/user": { username: "admin", isAdmin: true },
       "/api/admin/overview": { history: [] },
       "/api/admin/performance": { available: true, instances: [sample], routes: [], stages: [], runtimeSeries: [] } });
-    await ui.go("/admin/");
+    await ui.go("/admin/performance");
     const row = ui.window.document.querySelector("#performance-processes tbody tr");
     expect(row.textContent).to.include("api:go-fixture");
     expect(row.textContent).to.include("Unavailable");
@@ -1999,10 +2049,10 @@ describe("Vue 3 UI", function () {
     expect(ui.errors).to.deep.equal([]);
   });
 
-  it("shows missing monitoring as unavailable on the admin overview", async function () {
+  it("shows missing monitoring as unavailable on the performance page", async function () {
     ui = await browser("/", { "/api/user": { username: "admin", isAdmin: true },
       "/api/admin/overview": { history: [] }, "/api/admin/performance": { available: false } });
-    await ui.go("/admin/");
+    await ui.go("/admin/performance");
     expect(ui.window.document.querySelector(".app-view").textContent).to.include("Performance monitoring is unavailable");
     expect(ui.errors).to.deep.equal([]);
   });
@@ -2013,7 +2063,7 @@ describe("Vue 3 UI", function () {
       "/api/admin/overview": { history: [] },
       "/api/admin/performance": () => ++calls === 1 ? { __status: 503, body: {} }
         : { available: true, instances: [], routes: [], stages: [], runtimeSeries: [] } });
-    await ui.go("/admin/");
+    await ui.go("/admin/performance");
     const alert = ui.window.document.querySelector(".ov-performance [role=alert]");
     expect(alert.textContent).to.include("Could not refresh performance monitoring");
     alert.querySelector("button").click();
@@ -2021,7 +2071,6 @@ describe("Vue 3 UI", function () {
     expect(calls).to.equal(2);
     expect(ui.window.document.querySelector(".ov-performance [role=alert]")).to.equal(null);
     expect(ui.window.document.querySelector("#performance-routes").textContent).to.include("No recorded requests");
-    await ui.input('select[aria-label="Performance metrics"]', "stages", "change");
     expect(ui.window.document.querySelector("#performance-stages").textContent).to.include("No recorded work stages");
     expect(ui.errors).to.deep.equal([]);
   });
@@ -2036,7 +2085,7 @@ describe("Vue 3 UI", function () {
           if (request.url.searchParams.get("minutes") === "15") finishOld = () => resolve(failure ? { __status: 503, body: {} } : report(15));
           else finishNew = () => resolve(report(60));
         }) });
-      await ui.go("/admin/");
+      await ui.go("/admin/performance");
       await ui.input('select[aria-label="Performance time range"]', "60", "change");
       expect(ui.requests.filter(request => request.url.pathname === "/api/admin/performance")).to.have.length(1);
       finishOld(); await delay(20);
@@ -2098,6 +2147,28 @@ describe("Vue 3 UI", function () {
   });
 
   }
+
+  it("continues a landing page demo in the form and suggests the names it finds", async function () {
+    ui = await browser("/anonymize", {
+      "/api/user": { username: "owner" },
+      "/github/connections": { appEnabled: true, appConnected: true, oauthEnabled: true, oauthConnected: false },
+      "/api/user/default": { terms: ["My Lab"], options: { content: true } },
+      "/api/anonymize-preview": request => ({ contents: request.payload.contents }),
+      "/api/repo/ada/engine/": { repo: "ada/engine", defaultBranch: "main" },
+      "/api/repo/ada/engine/branches": [{ name: "main", commit: "abc" }],
+      "/api/repo/ada/engine/readme": "# Engine\n\nWritten by Ada Lovelace and maintained by Charles Babbage.",
+    }, { "github-access-draft": { path: "/anonymize", savedAt: Date.now(), addTerms: ["Ada Lovelace"], draft: { sourceUrl: "https://github.com/ada/engine" } } });
+    await delay(400);
+    const terms = () => ui.window.document.querySelector("#terms").value.split("\n");
+    expect(terms()).to.deep.equal(["My Lab", "Ada Lovelace"]);
+    expect(ui.window.sessionStorage.getItem("github-access-draft")).to.equal(null);
+    const chips = () => [...ui.window.document.querySelectorAll(".term-chip:not(.term-chip-all)")];
+    expect(chips().map(chip => chip.textContent.trim())).to.include("Charles Babbage").and.not.include("Ada Lovelace");
+    chips().find(chip => chip.textContent.includes("Charles Babbage")).click();
+    await delay(60);
+    expect(terms()).to.include("Charles Babbage");
+    expect(chips().map(chip => chip.textContent.trim())).not.to.include("Charles Babbage");
+  });
 
   it("previews a gist with only an App login", async function () {
     ui = await browser("/gist-anonymize", {
@@ -2459,9 +2530,54 @@ describe("Vue 3 UI", function () {
     });
   }
 
+  it("shares one copy of the base with the parts loaded later, and opens a menu", async function () {
+    ui = await browser("/", { "/api/user": { username: "tester" }, "/api/conferences/": [{ conferenceID: "C1", name: "Conf", status: "ready", nbRepositories: 0 }] });
+    await ui.go("/conferences");
+    await delay(60);
+    const { document } = ui.window;
+    const toggle = document.querySelector('.cell-actions [data-toggle="dropdown"]');
+    const menu = toggle.parentElement.querySelector(".dropdown-menu");
+    toggle.click();
+    expect(menu.classList.contains("show")).to.equal(true);
+    expect(toggle.getAttribute("aria-expanded")).to.equal("true");
+    menu.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(menu.classList.contains("show")).to.equal(false);
+    expect(document.activeElement).to.equal(toggle);
+    toggle.click();
+    document.body.click();
+    expect(menu.classList.contains("show")).to.equal(false);
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  for (const [route, name, heading] of [["/", "home", "Share the code"], ["/faq", "faq", "Mirrors, redaction"]]) it(`replaces the ready-made ${name} page with the same page`, async function () {
+    const content = fs.readFileSync(path.join(publicDir, "rendered", `${name}.html`), "utf8");
+    ui = await browser(route, { "/api/user": { __status: 401 } }, {}, content);
+    await delay(150);
+    const { document } = ui.window;
+    const text = root => root.textContent.replace(/\s+/g, " ").trim();
+    const ready = document.createElement("div");
+    ready.innerHTML = content;
+    expect(document.querySelector("[data-prerendered]")).to.equal(null);
+    expect(document.querySelectorAll(".app-header")).to.have.length(1);
+    expect(document.title).to.include("Anonymous GitHub").and.not.to.equal("Anonymous GitHub");
+    expect(text(ready.querySelector("h1"))).to.include(heading).and.to.equal(text(document.querySelector("h1")));
+    expect(text(ready.querySelector(".app-header"))).to.equal(text(document.querySelector(".app-header")));
+    expect(ui.errors).to.deep.equal([]);
+  });
+
+  it("refuses a part built for another version of the app", async function () {
+    ui = await browser("/");
+    ui.window.anonymousBase.id = "older";
+    await ui.go("/dashboard");
+    expect(ui.window.document.querySelector(".dashboard-page")).to.equal(null);
+    expect(ui.window.sessionStorage.getItem("app-reload")).to.equal("/dashboard");
+  });
+
   it("loads document libraries on demand and reuses them across navigation", async function () {
-    ui = await browser("/dashboard");
+    ui = await browser("/");
     expect(ui.assets.filter(url => url.endsWith(".js"))).to.deep.equal([]);
+    await ui.go("/dashboard");
+    expect(ui.assets.filter(url => url.endsWith(".js")).map(url => url.match(/\/(\w+)\.[^/]*$/)[1])).to.deep.equal(["pages"]);
     await ui.go("/r/test/README.md");
     expect(ui.assets.some(url => /\/markdown\./.test(url))).to.equal(true);
     expect(ui.assets.some(url => /\/(pdf|editor|notebook)\./.test(url))).to.equal(false);
@@ -3056,6 +3172,7 @@ describe("Vue 3 UI", function () {
       }) };
     } };
     await ui.go("/r/test/first.pdf");
+    await delay(100);
     expect(ui.window.document.querySelectorAll(".pdf-viewer-page")).to.have.length(2);
     await ui.go("/r/test/second.pdf");
     expect(loaded).to.have.length(2);
@@ -3412,12 +3529,12 @@ describe("Vue 3 UI", function () {
       });
       const doc = ui.window.document;
       await delay(30);
-      expect(doc.querySelectorAll(".paper-table-repos .paper-table-skeleton").length).to.be.greaterThan(0);
-      expect(doc.querySelector(".paper-table-repos .paper-table-empty")).to.equal(null);
+      expect(doc.querySelectorAll(".adm-repos .adm-skeleton").length).to.be.greaterThan(0);
+      expect(doc.querySelector(".adm-table-wrap .paper-table-empty")).to.equal(null);
       expect(doc.querySelector(".seg-filter")).to.not.equal(null);
       release(); await delay(30);
-      expect(doc.querySelectorAll(".paper-table-repos .paper-table-skeleton")).to.have.length(0);
-      expect(doc.querySelector(".paper-table-repos").getAttribute("aria-busy")).to.equal("false");
+      expect(doc.querySelectorAll(".adm-repos .adm-skeleton")).to.have.length(0);
+      expect(doc.querySelector(".adm-repos").getAttribute("aria-busy")).to.equal("false");
       expect(ui.errors).to.deep.equal([]);
     });
 

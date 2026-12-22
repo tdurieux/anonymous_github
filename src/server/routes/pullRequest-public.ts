@@ -1,3 +1,4 @@
+import { isCrawler } from "../search-indexing";
 import * as express from "express";
 
 import { getPullRequest, getUser, handleError } from "./route-utils";
@@ -83,7 +84,7 @@ router.get(
     const pullRequest = await getPullRequest(req, res);
     if (!pullRequest) return;
     try {
-      await pullRequest.countView();
+      if (!isCrawler(req)) await pullRequest.countView();
       res.header("Cache-Control", "no-cache");
       res.json(pullRequest.content());
     } catch (error) {

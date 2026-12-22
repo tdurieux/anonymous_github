@@ -1,9 +1,8 @@
 <div class="container paper-page auth-page">
   <div class="auth-layout">
     <header class="auth-intro">
-      <div class="paper-eyebrow">Your research, ready for review</div>
-      <h1 class="paper-page-title"><span class="auth-title-desktop">Your code.<br>Your identity,<br><em>protected.</em></span><span class="auth-title-mobile">Sign in to <em>GitHub</em></span></h1>
-      <p class="paper-page-lede">Sign in to create and manage your anonymizations.</p>
+      <h1 class="lp-h2"><span class="auth-title-desktop">Sign in to start redacting.</span><span class="auth-title-mobile">Sign in</span></h1>
+      <partial-view name="partials/art/signin.htm" :state="viewState"></partial-view>
     </header>
     <div class="auth-options">
       <section v-if="accountRecovery">
@@ -19,13 +18,13 @@
           <li><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-check"></use></svg> You choose which repositories to share</li>
           <li><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-check"></use></svg> No permission to write to your code</li>
         </ul>
-        <a class="btn-hero auth-continue auth-continue-github" target="_self" href="/github/app/login"><i class="fab fa-github" aria-hidden="true"></i> Sign in with GitHub</a>
+        <a class="lp-btn auth-continue auth-continue-github" target="_self" :href="signinHref('/github/app/login')"><i class="fab fa-github" aria-hidden="true"></i> Sign in with GitHub</a>
         <small>Your existing anonymizations and connections stay with your account.</small>
       </section>
       <section class="auth-legacy" v-if="!site_options?.GITHUB_APP_ENABLED &amp;&amp; site_options?.GITHUB_OAUTH_ENABLED &amp;&amp; !accountRecovery">
         <div class="connection-title"><h2>Continue with GitHub</h2></div>
         <p>Sign in to access your account. GitHub OAuth includes write access to private repositories.</p>
-        <a class="connection-link" target="_self" href="/github/login">Sign in with GitHub <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-arrow-right"></use></svg></a>
+        <a class="connection-link" target="_self" :href="signinHref('/github/login')">Sign in with GitHub <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-arrow-right"></use></svg></a>
       </section>
       <p role="status" v-if="site_options &amp;&amp; !site_options.GITHUB_APP_ENABLED &amp;&amp; !site_options.GITHUB_OAUTH_ENABLED">GitHub sign-in is currently unavailable. Please try again later.</p>
     </div>

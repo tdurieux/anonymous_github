@@ -1,3 +1,4 @@
+import { isCrawler } from "../search-indexing";
 import * as express from "express";
 import AnonymizedFile from "../../core/AnonymizedFile";
 import AnonymousError from "../../core/AnonymousError";
@@ -169,7 +170,7 @@ router.get(
         res.end(); return;
       }
       await f.send(res);
-      await repo.countView();
+      if (!isCrawler(req)) await repo.countView();
     } catch (error) {
       return handleError(error, res, req);
     }

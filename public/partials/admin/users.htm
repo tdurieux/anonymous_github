@@ -1,19 +1,17 @@
 <div class="container paper-page admin-page">
-  <div class="paper-crumbs">Admin &nbsp;/&nbsp; <span class="here">Users</span></div>
-  <h1 class="paper-page-title">Users</h1>
+  <header class="admin-head">
+    <div class="admin-head-main">
+      <h1 class="admin-title">Users</h1>
+      <p class="seg-countline" role="status"><strong>{{ total >= 0 ? fmt.number(total) : '…' }}</strong> shown</p>
+    </div>
+    <div class="admin-head-actions"><button class="btn btn-sm" type="button" @click="exportCsv()"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-export"></use></svg> Export</button></div>
+  </header>
 
-  <nav class="admin-nav">
-    <a href="/admin/"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chart"></use></svg> Overview</a>
-    <a href="/admin/repositories"><svg class="ui-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg> Repositories</a>
-    <a href="/admin/users" class="active"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-users"></use></svg> Users</a>
-    <a href="/admin/conferences"><svg class="ui-icon" aria-hidden="true"><use href="#project-icon-conference"></use></svg> Conferences</a>
-    <a href="/admin/billing"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-card"></use></svg> Billing</a>
-    <a href="/admin/queues"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-list"></use></svg> Queues</a>
-    <a href="/admin/emails"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-mail"></use></svg> Emails</a>
-    <a href="/admin/errors"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-bug"></use></svg> Errors</a>
-    <a href="/admin/logs"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-outline"></use></svg> Logs</a>
-  </nav>
+  <div class="alert alert-danger" style="margin: 8px 0;" v-if="fetchError">
+    <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-warning"></use></svg> {{ fetchError }}
+  </div>
 
+  <div class="admin-filters">
   <div class="seg-bar">
     <div class="seg-filter" role="radiogroup" aria-label="Filter by status">
       <button type="button" role="radio" class="seg-chip" :class="{ active: !query?.status }" :aria-checked="!query?.status" @click="query.status = ''; query.page = 1">All <span class="count">{{ fmt?.number(statusCountFor('active') + statusCountFor('banned') + statusCountFor('removed')) }}</span></button>
@@ -21,13 +19,7 @@
       <button type="button" role="radio" class="seg-chip" :class="{ active: query?.status === 'banned', 'is-empty': !statusCountFor('banned') }" :aria-checked="query?.status === 'banned'" @click="query.status = 'banned'; query.page = 1"><span class="seg-dot bad" aria-hidden="true"></span>Banned <span class="count">{{ fmt?.number(statusCountFor('banned')) }}</span></button>
       <button type="button" role="radio" class="seg-chip" :class="{ active: query?.status === 'removed', 'is-empty': !statusCountFor('removed') }" :aria-checked="query?.status === 'removed'" @click="query.status = 'removed'; query.page = 1"><span class="seg-dot off" aria-hidden="true"></span>Removed <span class="count">{{ fmt?.number(statusCountFor('removed')) }}</span></button>
     </div>
-    <p class="seg-countline" role="status"><strong>{{ total >= 0 ? fmt.number(total) : '…' }}</strong> shown</p>
   </div>
-
-  <div class="alert alert-danger" style="margin: 8px 0;" v-if="fetchError">
-    <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-warning"></use></svg> {{ fetchError }}
-  </div>
-
   <form class="w-100 admin-filter-toolbar" aria-label="Users" accept-charset="UTF-8" v-form="viewState">
     <div class="admin-filter-row">
       <div class="search-wrap">
@@ -36,13 +28,6 @@
       </div>
       <span class="admin-filter-inline"><label>Role</label>
         <select class="form-control form-control-sm" v-field="{ state: viewState, set: value =&gt; { query.role = value }, value: query?.role, form: null, options: {} }"><option value="">Any</option><option value="admin">Admin</option></select>
-      </span>
-      <span class="admin-filter-spacer"></span>
-      <button class="btn btn-sm" type="button" @click="exportCsv()"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-export"></use></svg> Export</button>
-      <span class="admin-filter-inline" aria-label="Pagination" v-if="totalPage &gt; 1">
-        <button class="btn btn-sm btn-icon" type="button" @click="query.page = Math.max(1, query.page - 1)" :disabled="query?.page &lt;= 1" aria-label="Previous page"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-left"></use></svg></button>
-        <span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted);">{{ query?.page }}/{{ totalPage || 1 }}</span>
-        <button class="btn btn-sm btn-icon" type="button" @click="query.page = Math.min(totalPage, query.page + 1)" :disabled="query?.page &gt;= totalPage" aria-label="Next page"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-right"></use></svg></button>
       </span>
     </div>
 
@@ -56,6 +41,7 @@
       </div>
     </div>
   </form>
+  </div>
 
   <div class="bulk-bar" v-if="selectedCount() &gt; 0">
     <span><strong>{{ selectedCount() }}</strong> selected</span>
@@ -63,76 +49,56 @@
     <button class="btn btn-sm" type="button" @click="selected = {}; allSelected = false">Clear</button>
   </div>
 
-  <div class="paper-table w-100" role="table" aria-label="Users" :aria-busy="listLoading ? 'true' : 'false'" :class="{ 'is-refreshing': listLoading &amp;&amp; listLoaded }" style="--cols: 28px minmax(280px, 2.4fr) 100px 140px 140px 52px;">
-    <div class="paper-table-head admin-users-row" role="row">
-      <div role="columnheader" style="width: 28px;">
-        <input type="checkbox" aria-label="Select all on page" @click="selectAllOnPage()" :checked="allSelected">
-      </div>
-      <div role="columnheader"><button type="button" class="sortable" :class="{active: query?.sort == &#x27;username&#x27;}" @click="sortBy(&#x27;username&#x27;)">User <svg class="ui-icon sort-direction" aria-hidden="true" v-if="sortIcon(&#x27;username&#x27;)" :class="{ascending: sortIcon(&#x27;username&#x27;) === 'fa-arrow-up'}"><use href="#project-icon-arrow"></use></svg></button></div>
-      <div role="columnheader" class="num" title="Repositories discovered on the user's GitHub account">GitHub repos</div>
-      <div role="columnheader"><button type="button" class="sortable" :class="{active: query?.sort == &#x27;status&#x27;}" @click="sortBy(&#x27;status&#x27;)">Status <svg class="ui-icon sort-direction" aria-hidden="true" v-if="sortIcon(&#x27;status&#x27;)" :class="{ascending: sortIcon(&#x27;status&#x27;) === 'fa-arrow-up'}"><use href="#project-icon-arrow"></use></svg></button></div>
-      <div role="columnheader">Role</div>
-      <div role="columnheader" aria-label="Actions"></div>
-    </div>
-    <div class="paper-table-row admin-users-row" role="row" v-for="(u, index) in filteredUsers" :class="{&#x27;row-selected&#x27;: selected[u?.username]}">
-      <div role="cell" style="width: 28px;">
-        <input type="checkbox" aria-label="Select user" v-field="{ state: viewState, set: value =&gt; { selected[u.username] = value }, value: selected[u?.username], form: null, options: {} }">
-      </div>
-      <div class="cell-anon" role="cell">
-        <img width="28" height="28" class="rounded-circle" style="flex-shrink:0;" v-if="u?.photo" :src="safeUrl((u?.photo))">
-        <span class="avatar-fallback" aria-hidden="true" v-else>{{ (u?.username || '?').charAt(0).toUpperCase() }}</span>
-        <div class="anon-text">
-          <span class="user-name-line"><a class="repo-name" v-text="u?.username" :href="safeUrl(&quot;/admin/users/&quot; + (u?.username))"></a><a class="user-gh-link" target="_blank" rel="noopener" :href="safeUrl(&quot;https://github.com/&quot; + (u?.username))" :title="(u?.username) + ' on GitHub'" :aria-label="(u?.username) + ' on GitHub'"><i class="fab fa-github" aria-hidden="true"></i></a></span>
-          <div class="anon-sub meta-dots">
-            <span v-if="u?.emails?.[0]?.email" class="meta-email meta-tail" :title="u?.emails?.[0]?.email">{{ u?.emails?.[0]?.email }}</span><span v-if="u?.dateOfEntry">Joined {{ fmt?.humanTime(u?.dateOfEntry) }}</span>
-          </div>
-        </div>
-      </div>
-      <div class="cell-views num" role="cell"><svg class="ui-icon mobile-meta-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg>
-        <a :title="u?.repoCount ? 'Show this user’s repositories' : 'Repositories not synced yet'" v-text="u?.repoCount ? fmt?.number(u.repoCount) : 'Not synced'" :class="{ 'is-unsynced': !u?.repoCount }" :href="safeUrl(&quot;/admin/repositories?owner=&quot; + (u?.username))"></a>
-      </div>
-      <div class="cell-status" role="cell">
-        <span class="status-dot" :class="'st-' + (u?.status || 'unknown')"></span>
-        <span v-text="fmt?.title(u?.status)"></span>
-      </div>
-      <div class="cell-status" role="cell">
-        <span class="role-pill" v-if="u?.isAdmin">Admin</span>
-        <span class="empty-dash" v-if="!u?.isAdmin">&mdash;</span>
-      </div>
-      <div class="cell-actions" role="cell">
-        <div class="dropdown">
-          <button class="btn btn-icon-dots" type="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" aria-label="Actions">
-            <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-more"></use></svg>
-          </button>
-          <div class="dropdown-menu dropdown-menu-right">
-            <a class="dropdown-item" :href="safeUrl(&quot;/admin/users/&quot; + (u?.username))"><svg class="ui-icon" aria-hidden="true"><use href="#project-icon-eye"></use></svg> View details</a>
-            <a class="dropdown-item" :href="safeUrl(&quot;/admin/repositories?owner=&quot; + (u?.username))"><svg class="ui-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg> View repositories</a>
-            <div class="dropdown-divider"></div>
-            <a class="dropdown-item text-danger" href="#" v-show="u?.status == &#x27;active&#x27;" @click.prevent="banUser(u)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-ban"></use></svg> Ban</a>
-            <a class="dropdown-item" href="#" v-show="u?.status == &#x27;removed&#x27; || u?.status == &#x27;banned&#x27;" @click.prevent="activateUser(u)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-check-circle"></use></svg> Activate</a>
-          </div>
-        </div>
-      </div>
-    </div>
-    <!-- Placeholder rows until the first page arrives, and while a reload has none of the new rows yet -->
-    <template v-for="i in [1, 2, 3, 4]" :key="'skeleton-' + i"><div class="paper-table-row paper-table-skeleton" role="row" aria-hidden="true" v-if="!listLoaded || (listLoading &amp;&amp; filteredUsers?.length == 0)"><div role="cell" style="width: 28px;"></div><div class="cell-anon" role="cell"><div class="anon-text"><span class="skeleton skeleton-line" style="width: 42%"></span><span class="skeleton skeleton-line skeleton-line-sm" style="width: 64%"></span></div></div><div role="cell"><span class="skeleton skeleton-line" style="width: 56%"></span></div><div role="cell"><span class="skeleton skeleton-line" style="width: 56%"></span></div><div role="cell"><span class="skeleton skeleton-line" style="width: 56%"></span></div><div role="cell"></div></div></template>
-    <div class="paper-table-empty" v-if="listLoaded &amp;&amp; !listLoading &amp;&amp; filteredUsers?.length == 0">
+  <div class="adm-table-wrap" :class="{ 'is-refreshing': listLoading &amp;&amp; listLoaded }">
+    <table class="adm-table adm-users" aria-label="Users" :aria-busy="listLoading ? 'true' : 'false'">
+      <thead><tr>
+        <th class="adm-check"><input type="checkbox" aria-label="Select all on page" @click="selectAllOnPage()" :checked="allSelected"></th>
+        <th scope="col" v-for="col in [{ key: 'user', label: 'User', sort: 'username' }, { key: 'status', label: 'Status', sort: 'status', cls: 'adm-status' }, { key: 'joined', label: 'Joined', sort: 'dateOfEntry', cls: 'adm-date' }, { key: 'gh', label: 'GitHub repos', cls: 'num adm-views' }]" :key="col.key" :class="col.cls" :aria-sort="col.sort &amp;&amp; query?.sort === col.sort ? (query.direction === 'asc' ? 'ascending' : 'descending') : null">
+          <button type="button" class="sortable" v-if="col.sort" :class="{ active: query?.sort === col.sort }" @click="sortBy(col.sort)">{{ col.label }} <svg class="ui-icon sort-direction" aria-hidden="true" v-if="sortIcon(col.sort)" :class="{ ascending: sortIcon(col.sort) === 'fa-arrow-up' }"><use href="#project-icon-arrow"></use></svg></button>
+          <span v-else title="Repositories found on the user's GitHub account">{{ col.label }}</span>
+        </th>
+        <th class="adm-actions"><span class="sr-only">Actions</span></th>
+      </tr></thead>
+      <tbody>
+        <tr v-for="u in filteredUsers" :key="u?.username" :data-user="u?.username" :class="{ 'is-selected': selected[u?.username] }">
+          <td class="adm-check"><input type="checkbox" :aria-label="'Select ' + u?.username" v-field="{ state: viewState, set: value =&gt; { selected[u.username] = value }, value: selected[u?.username], form: null, options: {} }"></td>
+          <td class="adm-main"><div class="adm-person">
+            <img width="32" height="32" alt="" v-if="u?.photo" :src="safeUrl(u.photo)"><span class="avatar-fallback" aria-hidden="true" v-else>{{ (u?.username || '?').charAt(0).toUpperCase() }}</span>
+            <span><a class="adm-name" :href="adminTo.user(u?.username)" :title="u?.username">{{ u?.username }}</a><span class="role-pill" v-if="u?.isAdmin">Admin</span><span class="adm-sub"><span :title="u?.emails?.[0]?.email">{{ u?.emails?.[0]?.email || 'No email shared' }}</span></span></span>
+          </div></td>
+          <td class="adm-status"><span class="adm-state"><span class="status-dot" :class="'st-' + (u?.status || 'unknown')"></span>{{ fmt?.title(u?.status) }}</span></td>
+          <td class="adm-date">{{ (fmt?.humanTime(u?.dateOfEntry) || '—').replace(/^on /, '') }}</td>
+          <td class="num adm-views"><span :class="{ 'ov-muted': !u?.repoCount }">{{ u?.repoCount ? fmt?.number(u.repoCount) : 'Not synced' }}</span><span class="adm-unit" v-if="u?.repoCount"> on GitHub</span></td>
+          <td class="adm-actions">
+            <a class="adm-icon" data-to="repositories" :href="adminTo.repos({ owner: u?.username })" title="Anonymized repositories" :aria-label="'Repositories of ' + u?.username"><svg class="ui-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg></a>
+            <a class="adm-icon" v-if="u?._id" :href="adminTo.errors({ userId: u._id })" title="Errors of this user" :aria-label="'Errors of ' + u?.username"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-bug"></use></svg></a>
+            <a class="adm-icon" v-if="u?._id" :href="adminTo.logs({ userId: u._id })" title="Logs of this user" :aria-label="'Logs of ' + u?.username"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-outline"></use></svg></a>
+            <a class="adm-icon" target="_blank" rel="noopener" :href="safeUrl('https://github.com/' + u?.username)" title="GitHub profile" :aria-label="(u?.username) + ' on GitHub'"><i class="fab fa-github" aria-hidden="true"></i></a>
+            <button type="button" class="adm-icon is-danger" v-if="u?.status === 'active' &amp;&amp; u?.username !== user?.username" title="Ban" :aria-label="'Ban ' + u?.username" @click="banUser(u)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-ban"></use></svg></button>
+            <button type="button" class="adm-icon" v-else-if="['removed', 'banned'].includes(u?.status)" title="Activate" :aria-label="'Activate ' + u?.username" @click="activateUser(u)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-check-circle"></use></svg></button>
+            <span class="adm-icon" v-else aria-hidden="true"></span>
+          </td>
+        </tr>
+        <!-- Placeholder rows until the first page arrives, and while a reload has none of the new rows yet -->
+        <template v-if="!listLoaded || (listLoading &amp;&amp; !filteredUsers?.length)"><tr class="adm-skeleton" aria-hidden="true" v-for="i in 5" :key="'skeleton-' + i"><td class="adm-check"></td><td class="adm-main"><span class="skeleton skeleton-line" style="width: 42%"></span><span class="skeleton skeleton-line skeleton-line-sm" style="width: 64%"></span></td><td v-for="n in 3" :key="n"><span class="skeleton skeleton-line" style="width: 56%"></span></td><td></td></tr></template>
+      </tbody>
+    </table>
+    <div class="paper-table-empty" v-if="listLoaded &amp;&amp; !listLoading &amp;&amp; !filteredUsers?.length">
       <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-inbox"></use></svg>
       <span>No users match the current filters.</span>
     </div>
   </div>
 
-  <div class="admin-toolbar" style="justify-content: space-between; border-bottom: none;">
-    <span aria-hidden="true"></span>
+  <div class="admin-pager">
+    <span class="admin-filter-inline">
+      <label>Per page</label>
+      <select class="form-control form-control-sm" v-field="{ state: viewState, set: value =&gt; { query.limit = value }, value: query?.limit, form: null, options: {} }"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select>
+    </span>
     <div class="pagination-compact" v-if="totalPage &gt; 1">
       <button class="btn btn-sm" @click="query.page = Math.max(1, query.page - 1)" :disabled="query?.page &lt;= 1"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-left"></use></svg> Previous</button>
       <input type="number" class="form-control form-control-sm" min="1" style="width: 56px;" v-field="{ state: viewState, set: value =&gt; { query.page = value }, value: query?.page, form: null, options: {} }" :max="(totalPage)">
       <span>of {{ totalPage }}</span>
       <button class="btn btn-sm" @click="query.page = Math.min(totalPage, query.page + 1)" :disabled="query?.page &gt;= totalPage">Next <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-right"></use></svg></button>
     </div>
-    <span class="admin-filter-inline">
-      <label>Per page</label>
-      <select class="form-control form-control-sm" v-field="{ state: viewState, set: value =&gt; { query.limit = value }, value: query?.limit, form: null, options: {} }"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select>
-    </span>
   </div>
 </div>

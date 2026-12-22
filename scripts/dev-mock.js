@@ -36,7 +36,7 @@ function indexHtml() {
     .replace("__CORE_JS__", asset("core.min.js"))
     .replace("__VENDOR_JS__", asset("vendor.min.js"))
     .replace("__MERMAID_JS__", asset("mermaid.min.js"))
-    .replace("__ALL_CSS__", asset("all.min.css"));
+    .replace("__BASE_CSS__", asset("base.min.css"));
 }
 
 // ---- Fixtures --------------------------------------------------------------
@@ -778,6 +778,8 @@ const adminRepos = [
   { n: 11, repoId: "smart-contract-audit", status: "expiring", days: 365, owner: 2, lastView: ago(1), pageView: 210, conference: "FSE25", fullName: "alice-research/smart-contract-audit", storage: 12 * MB, files: 240, options: { expirationMode: "redirect", expirationDate: ago(0.1) } },
 ].map(adminRepo);
 
+const withOwnerName = (r) => ({ ...r, ownerName: adminUsers.find((u) => u._id === r.owner)?.username });
+
 // Repository.toJSON() as returned by /api/admin/users/:username/repos.
 const repoView = (r) => ({
   repoId: r.repoId,
@@ -1106,7 +1108,15 @@ app.get("/api/admin/repos", (req, res) => {
   }
   if (req.query.conference) rows = rows.filter((r) => r.conference === req.query.conference);
   if (req.query.search) rows = rows.filter((r) => [r.repoId, r.source.repositoryName, r.conference].some((v) => String(v || "").toLowerCase().includes(String(req.query.search).toLowerCase())));
-  res.json(page(req, rows, true));
+  res.json(page(req, rows.map(withOwnerName), true));
+});
+app.get("/api/admin/repos/:repoId", (req, res) => {
+  const r = adminRepos.find((x) => x.repoId === req.params.repoId);
+  if (!r) return res.status(404).json({ error: "repo_not_found" });
+  const u = adminUsers.find((x) => x._id === r.owner);
+  const jobs = Object.entries(queueJobs).flatMap(([queue, list]) => list.filter((j) => j.data?.repoId === r.repoId)
+    .map((j) => ({ queue, id: j.id, state: j._state, failedReason: j.failedReason, timestamp: j.timestamp })));
+  res.json({ ...withOwnerName(r), ownerInfo: u && { username: u.username, photo: u.photo, status: u.status, isAdmin: u.isAdmin }, jobs });
 });
 app.get("/api/admin/repos/:repoId/github", (req, res) => {
   const r = adminRepos.find((x) => x.repoId === req.params.repoId) || adminRepos[0];
@@ -1120,7 +1130,8 @@ app.get("/api/admin/repos/:repoId/github", (req, res) => {
 });
 app.delete("/api/admin/repos/:repoId", (req, res) => res.json({ status: "ready" }));
 app.get("/api/admin/users", (req, res) => {
-  const rows = adminUsers.map((u) => {
+  const search = String(req.query.search || "").toLowerCase();
+  const rows = adminUsers.filter((u) => !search || [u.username, u.emails[0]?.email].some((v) => String(v || "").toLowerCase().includes(search))).map((u) => {
     const { repositories, ...rest } = u;
     return Object.assign(rest, { repositories, repoCount: repositories.length });
   });
@@ -1712,6 +1723,10 @@ app.use((req, res, next) => {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   next();
 });
+const indexing = require("../src/server/search-indexing");
+app.use(indexing.searchIndexing);
+app.get("/robots.txt", (req, res) => res.type("text/plain").send(indexing.robotsTxt("anonymous.4open.science")));
+app.get("/sitemap.xml", (req, res) => res.type("application/xml").send(indexing.sitemapXml("anonymous.4open.science")));
 // index: false so "/" falls through to the placeholder-filled index.html below.
 app.use(express.static(PUBLIC_DIR, { etag: false, cacheControl: false, index: false }));
 // Like src/server/index.ts: a README's relative image (/r/<id>/figures/x.png,
@@ -1720,7 +1735,12 @@ app.get("/r/:repoId/{*rest}", (req, res, next) => {
   if ((req.headers.accept || "").includes("text/html")) return next();
   res.redirect(`/api/repo/${req.params.repoId}/file/${req.params.rest.join("/")}`);
 });
-app.get("/{*rest}", (req, res) => res.type("html").send(indexHtml()));
+app.get("/{*rest}", (req, res) => {
+  const rendered = process.env.ANON && { "/": "home", "/faq": "faq" }[req.path];
+  const content = rendered ? fs.readFileSync(path.join(PUBLIC_DIR, "rendered", `${rendered}.html`), "utf-8") : "";
+  if (!indexing.isAppPath(req.path) && !req.path.startsWith("/github/")) res.status(404);
+  res.type("html").send(indexing.renderPage(indexHtml(), req.path, "anonymous.4open.science", content));
+});
 
 app.listen(PORT, () => {
   console.log(`mock ui  http://localhost:${PORT}/dashboard`);

@@ -1,3 +1,4 @@
+import { isCrawler } from "../search-indexing";
 import { recordUpstreamFailure } from "../../core/request-evidence";
 import { jobTrace } from "../../core/log-context";
 import { hasVisibleSubmodules } from "../../core/file-submodules";
@@ -59,7 +60,7 @@ router.get(
 
       res.attachment(`${repo.repoId}.zip`);
       if (req.method === "HEAD") { res.end(); return; }
-      await repo.countView();
+      if (!isCrawler(req)) await repo.countView();
       const submodules = await repo.submoduleMounts();
 
       if (config.STREAMER_ENTRYPOINT) {

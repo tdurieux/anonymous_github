@@ -1,3 +1,4 @@
+import { isCrawler } from "../search-indexing";
 import * as express from "express";
 
 import { getGist, getUser, handleError } from "./route-utils";
@@ -85,7 +86,7 @@ router.get(
     const gist = await getGist(req, res);
     if (!gist) return;
     try {
-      await gist.countView();
+      if (!isCrawler(req)) await gist.countView();
       res.header("Cache-Control", "no-cache");
       res.json(gist.content());
     } catch (error) {

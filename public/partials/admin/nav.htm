@@ -1,0 +1,25 @@
+<aside class="admin-side">
+  <div class="admin-jump" @focusout="$event.currentTarget.contains($event.relatedTarget) || jumpClose()">
+    <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-search"></use></svg>
+    <input id="admin-jump" type="search" class="form-control" placeholder="Find…" autocomplete="off" spellcheck="false" role="combobox" aria-label="Find a repository, a user or a request" aria-controls="admin-jump-list" aria-autocomplete="list" :aria-expanded="jump.open ? 'true' : 'false'" :aria-activedescendant="jump.open &amp;&amp; jump.items.length ? 'admin-jump-' + jump.index : null" :value="jump.q" @input="jumpInput($event.target.value)" @keydown="jumpKey($event)" @focus="jump.open = !!jump.q">
+    <kbd aria-hidden="true">{{ jumpShortcut }}</kbd>
+    <div class="admin-jump-panel" v-if="jump.open">
+      <p v-if="jump.loading &amp;&amp; !jump.items.length">Searching…</p>
+      <p v-if="jump.failed" role="alert">Search did not answer.</p>
+      <ul id="admin-jump-list" role="listbox" aria-label="Results" :class="{ 'is-refreshing': jump.loading }">
+        <li v-for="(item, i) in jump.items" :key="item.href + i" :id="'admin-jump-' + i" role="option" :aria-selected="jump.index === i ? 'true' : 'false'" :class="{ active: jump.index === i }" @pointerenter="jump.index = i" @pointerdown.prevent @click="jumpGo(item)"><span class="admin-jump-main"><strong>{{ item.label }}</strong><small v-if="item.sub">{{ item.sub }}</small></span><span class="admin-jump-kind">{{ item.kind }}</span></li>
+      </ul>
+    </div>
+  </div>
+  <nav class="admin-nav" aria-label="Admin">
+    <div class="admin-nav-group" v-for="group in [
+      { label: '', links: [{ href: '/admin/', icon: 'ui-icon-home', label: 'Overview' }, { href: '/admin/repositories', icon: 'project-type-repo', label: 'Repositories' }, { href: '/admin/users', icon: 'ui-icon-users', label: 'Users' }, { href: '/admin/conferences', icon: 'project-icon-conference', label: 'Conferences' }] },
+      { label: 'Investigate', links: [{ href: '/admin/errors', icon: 'ui-icon-bug', label: 'Errors' }, { href: '/admin/logs', icon: 'ui-icon-outline', label: 'Logs' }, { href: '/admin/queues', icon: 'ui-icon-list', label: 'Queues' }] },
+      { label: 'System', links: [{ href: '/admin/performance', icon: 'ui-icon-chart', label: 'Performance' }, { href: '/admin/cache', icon: 'ui-icon-database', label: 'Cache' }] },
+      { label: 'Business', links: [{ href: '/admin/billing', icon: 'ui-icon-card', label: 'Billing' }, { href: '/admin/emails', icon: 'ui-icon-mail', label: 'Emails' }] },
+    ]" :key="group.label" :role="group.label ? 'group' : null" :aria-label="group.label || null">
+      <span class="admin-nav-label" aria-hidden="true" v-if="group.label">{{ group.label }}</span>
+      <a v-for="link in group.links" :key="link.href" :href="link.href" :class="{ active: adminNavActive(link.href) }" :aria-current="adminNavActive(link.href) ? 'page' : null"><svg class="ui-icon" aria-hidden="true"><use :href="'#' + link.icon"></use></svg> {{ link.label }}</a>
+    </div>
+  </nav>
+</aside>

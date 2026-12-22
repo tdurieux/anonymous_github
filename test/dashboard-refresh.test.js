@@ -2,7 +2,7 @@ const { expect } = require("chai");
 const fs = require("fs");
 const vm = require("vm");
 const { setImmediate } = require("timers");
-const source = fs.readFileSync(require("path").join(__dirname, "../public/script/app.js"), "utf8");
+const source = fs.readFileSync(require("path").join(__dirname, "../public/script/pages.js"), "utf8");
 const actions = source.slice(source.indexOf("      function waitRepoToBeReady("), source.indexOf("      state.itemFilter ="));
 
 describe("dashboard refresh feedback", () => {

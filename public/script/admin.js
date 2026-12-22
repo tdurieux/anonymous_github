@@ -1,9 +1,10 @@
 import { installEntityErrors } from "./admin-errors.js";
+import { adminTo } from "./admin-links.js";
 export { errorsAdminController } from "./admin-errors.js";
 export { logsAdminController } from "./admin-logs.js";
-import { reactive, onScopeDispose, nextTick } from "vue";
+import { reactive } from "vue";
 import { createTimers, createListeners } from "./state.js";
-import { duration, statusMsg, number as formatNumber, date as formatDate } from "./formatters.js";
+import { statusGroup, duration, statusMsg, number as formatNumber, date as formatDate } from "./formatters.js";
 
 // List loading for the admin tables. The status chips, filters and counts stay
 // rendered while a page loads; until the first answer the table shows
@@ -22,11 +23,6 @@ function markListLoaded(state) {
 // record in the list, removed ones included, and selecting it shows exactly
 // those N rows. The status chips partition All, so their counts add up to it.
 // `flags()` returns the boolean status map the list already filters on.
-export const statusGroup = (status) =>
-  ["preparing", "download", "downloading", "downloaded", "queue", "anonymizing"].includes(status) ? "preparing"
-  : status === "expiring" ? "expired"
-  : status === "removing" ? "removed"
-  : status;
 export function installStatusSegments(state, { flags, keys, count, onChange = () => {} }) {
   state.segView = () => {
     const f = flags() || {};
@@ -46,11 +42,84 @@ export function installStatusSegments(state, { flags, keys, count, onChange = ()
   if (flags() && state.segView() === "custom") for (const k of keys) flags()[k] = true;
 }
 
+// The address holds a list's filters, so links from other pages open it filtered
+// and a filtered list can be shared. `read(params)` applies an address, `write()`
+// returns the parameters that differ from the defaults.
+function installListUrl(state, location, path, { read, write }) {
+  let last = null;
+  state.syncUrl = () => {
+    const query = new URLSearchParams(write()).toString();
+    const url = path + (query ? "?" + query : "");
+    if (url === location.url()) return;
+    last = url;
+    location.replace(url);
+  };
+  state.on("routeUpdate", () => {
+    if (location.path().replace(/\/$/, "") !== path || location.url() === last) return;
+    last = location.url();
+    read(location.search() || {});
+  });
+  read(location.search() || {});
+}
+const REPO_STATUSES = ["ready", "preparing", "error", "expired", "removed"];
+const failure = (error) => statusMsg(error?.data?.error || error?.body?.error || "") || "The server did not accept the request.";
+
+// Everything an admin can do to a repository, the same on the list, the user
+// page and the repository page. `reload()` refreshes the page afterwards.
+function installRepoActions(state, http, reload) {
+  const notify = (title, body = "") => {
+    const toast = reactive({ title, date: new Date(), body });
+    state.toasts.push(toast);
+    return toast;
+  };
+  const refresh = async (repo) => {
+    const toast = notify(`Refreshing ${repo.repoId}…`);
+    try {
+      const res = await http.post(`/api/repo/${repo.repoId}/refresh`);
+      toast.title = res.data?.status === "ready" ? `${repo.repoId} is up to date.` : `${repo.repoId} is being refreshed.`;
+    } catch (error) { toast.title = `Could not refresh ${repo.repoId}.`; toast.body = failure(error); }
+  };
+  const clearCache = (repo) => http.delete("/api/admin/repos/" + repo.repoId)
+    .then(() => { notify(`Clearing the cache of ${repo.repoId}.`); }, (error) => { notify(`Could not clear the cache of ${repo.repoId}.`, failure(error)); });
+  const remove = (repo) => http.delete("/api/repo/" + repo.repoId + "/")
+    .then(() => { notify(`Removing ${repo.repoId}.`); }, (error) => { notify(`Could not remove ${repo.repoId}.`, failure(error)); });
+  const run = async (repos, question, action) => {
+    if (!repos.length || (question && !confirm(question))) return;
+    await Promise.all(repos.map(action));
+    reload();
+  };
+  state.updateRepository = (repo) => run([repo], "", refresh);
+  state.removeCache = (repo) => run([repo], `Clear the cached files of ${repo.repoId}? They are downloaded again on the next visit.`, clearCache);
+  state.removeRepository = (repo) => run([repo], `Remove ${repo.repoId}? Its public page stops working.`, remove);
+
+  state.selected = {};
+  state.allSelected = false;
+  state.selectAllOnPage = () => {
+    state.allSelected = !state.allSelected;
+    (state.filteredRepositories || state.repositories).forEach((r) => { state.selected[r.repoId] = state.allSelected; });
+  };
+  state.selectedRepos = () => (state.repositories || []).filter((r) => state.selected[r.repoId]);
+  state.selectedCount = () => state.selectedRepos().length;
+  state.clearSelection = () => { state.selected = {}; state.allSelected = false; };
+  const bulk = (question, action) => { const repos = state.selectedRepos(); return run(repos, question(repos.length), action).then(state.clearSelection); };
+  state.bulkRefresh = () => bulk((n) => `Refresh ${n} repositories?`, refresh);
+  state.bulkRemoveCache = () => bulk((n) => `Clear the cache of ${n} repositories?`, clearCache);
+  state.bulkRemove = () => bulk((n) => `Remove ${n} repositories? Their public pages stop working.`, remove);
+
+  state.repoColumns = [
+    { key: "repo", label: "Repository", sort: state.showOwner ? "source.repositoryName" : "source.fullName" },
+    ...(state.showOwner ? [{ key: "owner", label: "Owner", cls: "adm-owner" }] : []),
+    { key: "status", label: "Status", sort: "status", cls: "adm-status" },
+    { key: "views", label: "Views", sort: "pageView", cls: "num adm-views" },
+    { key: "date", label: "Anonymized", sort: "anonymizeDate", cls: "adm-date" },
+  ];
+}
+
 // Page setup functions run inside Vue effect scopes.
 export const repositoriesAdminController = function (state, http, location) {
       const timers = createTimers();
       const listen = createListeners();
-      watchMetaLines(timers, listen);
+      state.showOwner = true;
       state.Math = Math;
       state.watch("user.status", () => {
         if (state.user == null) {
@@ -68,8 +137,6 @@ export const repositoriesAdminController = function (state, http, location) {
       state.totalPage = 0;
       state.statusCounts = [];
       state.totalSize = 0;
-      state.selected = {};
-      state.allSelected = false;
 
       // Slash-to-focus the search input
       const searchKeyHandler = (e) => {
@@ -95,60 +162,11 @@ export const repositoriesAdminController = function (state, http, location) {
         state.chips = out;
       };
 
-      state.showStatusMessage = (repo) => {
-        const msg = repo.statusMessage || "(no message)";
-        window.prompt(`Status message for ${repo.repoId} (${repo.status}):`, msg);
-      };
-
-      state.fetchGithubInfo = (repo) => {
-        const w = window.open("", "_blank");
-        if (w) w.document.write("<pre>Loading GitHub info for " + repo.repoId + "...</pre>");
-        http.get("/api/admin/repos/" + repo.repoId + "/github").then(
-          (res) => {
-            if (w) {
-              w.document.open();
-              w.document.write(
-                "<pre style=\"font:13px monospace;padding:16px;white-space:pre-wrap\">" +
-                  JSON.stringify(res.data, null, 2).replace(/[<>]/g, (c) => c === "<" ? "&lt;" : "&gt;") +
-                  "</pre>"
-              );
-              w.document.close();
-            }
-          },
-          (err) => {
-            const msg = err && err.data ? JSON.stringify(err.data, null, 2) : String(err);
-            if (w) w.document.body.innerHTML = "<pre style=\"color:#B42318;padding:16px\">" + msg + "</pre>";
-          }
-        );
-      };
-
       state.statusCountFor = (s) => {
         const row = (state.statusCounts || []).find((c) => c._id === s);
         return row ? row.count : 0;
       };
 
-      state.statusStorageFor = (s) => {
-        const row = (state.statusCounts || []).find((c) => c._id === s);
-        return row ? row.storage : 0;
-      };
-
-      state.isErrorsOnly = () =>
-        state.query &&
-        state.query.error && !state.query.ready && !state.query.preparing &&
-        !state.query.expired && !state.query.removed;
-
-      state.toggleErrorsOnly = () => {
-        if (state.isErrorsOnly()) {
-          Object.assign(state.query, { ready: false, preparing: true, expired: false, removed: false, error: true });
-        } else {
-          Object.assign(state.query, { ready: false, preparing: false, expired: false, removed: false, error: true });
-        }
-        state.query.page = 1;
-      };
-
-      state.toggleSortDirection = () => {
-        state.query.direction = state.query.direction === "asc" ? "desc" : "asc";
-      };
       state.sortBy = (field) => {
         if (state.query.sort === field) {
           state.query.direction = state.query.direction === "asc" ? "desc" : "asc";
@@ -180,66 +198,27 @@ export const repositoriesAdminController = function (state, http, location) {
         error: true,
         preparing: true,
       };
-      const savedReposAdminPrefs = loadFilterPrefs(reposAdminPrefsKey) || {};
-      state.query = Object.assign({}, reposAdminDefaults, savedReposAdminPrefs, {
-        page: 1,
-        search: "",
+      // Only how the list is shown is remembered. What it shows comes from the address.
+      const { limit, sort, direction } = { ...reposAdminDefaults, ...loadFilterPrefs(reposAdminPrefsKey) };
+      const defaults = { ...reposAdminDefaults, limit, sort, direction };
+      state.query = { ...defaults };
+      installListUrl(state, location, "/admin/repositories", {
+        read: (params) => {
+          Object.assign(state.query, defaults, Object.fromEntries(["owner", "conference", "search", "sort", "direction"].filter((key) => params[key]).map((key) => [key, String(params[key])])));
+          state.query.page = Math.max(1, parseInt(params.page, 10) || 1);
+          if (REPO_STATUSES.includes(params.status)) for (const key of REPO_STATUSES) state.query[key] = key === params.status;
+        },
+        write: () => {
+          const out = {};
+          for (const key of ["owner", "conference", "search"]) if (state.query[key]) out[key] = state.query[key];
+          if (state.segView() !== "all") out.status = state.segView();
+          if (Number(state.query.page) > 1) out.page = state.query.page;
+          return out;
+        },
       });
-
-      // pre-fill filters from URL ?owner= / ?conference= / ?search=
-      const urlParams = location.search();
-      if (urlParams.owner) state.query.owner = urlParams.owner;
-      if (urlParams.conference) state.query.conference = urlParams.conference;
-      if (urlParams.search) state.query.search = urlParams.search;
-
-      // -------- presets --------
-      const presetsKey = "admin.repos.presets";
-      state.presets = JSON.parse(localStorage.getItem(presetsKey) || "[]");
-      state.savePreset = () => {
-        const name = window.prompt("Preset name:");
-        if (!name) return;
-        const snapshot = Object.assign({}, state.query);
-        delete snapshot.page;
-        state.presets = (state.presets || []).filter((p) => p.name !== name);
-        state.presets.push({ name, query: snapshot });
-        localStorage.setItem(presetsKey, JSON.stringify(state.presets));
-      };
-      state.applyPreset = (p) => {
-        Object.assign(state.query, p.query, { page: 1 });
-      };
-      state.deletePreset = (p) => {
-        state.presets = (state.presets || []).filter((x) => x.name !== p.name);
-        localStorage.setItem(presetsKey, JSON.stringify(state.presets));
-      };
-
-      // -------- selection / bulk --------
-      state.selectAllOnPage = () => {
-        state.allSelected = !state.allSelected;
-        state.repositories.forEach((r) => {
-          state.selected[r.repoId] = state.allSelected;
-        });
-      };
-      state.selectedCount = () =>
-        Object.values(state.selected || {}).filter(Boolean).length;
-      state.selectedRepos = () =>
-        state.repositories.filter((r) => state.selected[r.repoId]);
-
-      state.bulkRefresh = () => {
-        const repos = state.selectedRepos();
-        if (!repos.length) return;
-        if (!confirm(`Force refresh ${repos.length} repositories?`)) return;
-        repos.forEach((r) => state.updateRepository(r));
-      };
-      state.bulkRemoveCache = () => {
-        const repos = state.selectedRepos();
-        if (!repos.length) return;
-        if (!confirm(`Purge cache for ${repos.length} repositories?`)) return;
-        repos.forEach((r) => state.removeCache(r));
-      };
-      state.clearSelection = () => {
-        state.selected = {};
-        state.allSelected = false;
-      };
+      state.hasRepoFilters = () => !!(state.query.search || state.query.owner || state.query.conference || state.segView() !== "all");
+      state.clearRepoFilters = () => Object.assign(state.query, Object.fromEntries(REPO_STATUSES.map((key) => [key, true])), { search: "", owner: "", conference: "", page: 1 });
+      installRepoActions(state, http, () => { getRepositories(); getStatusCounts(); });
 
       // -------- export --------
       state.exportCsv = () => {
@@ -249,45 +228,6 @@ export const repositoriesAdminController = function (state, http, location) {
         params.set("format", "csv");
         params.set("limit", "10000");
         window.open("/api/admin/repos?" + params.toString(), "_blank");
-      };
-
-      state.removeCache = (repo) => {
-        if (!confirm("Remove cached files for " + repo.repoId + "?")) return;
-        http.delete("/api/admin/repos/" + repo.repoId).then(
-          () => getRepositories(),
-          (err) => console.error(err)
-        );
-      };
-
-      state.removeRepository = (repo) => {
-        if (!confirm("Remove repository " + repo.repoId + "?")) return;
-        http.delete("/api/repo/" + repo.repoId + "/").then(
-          () => getRepositories(),
-          (err) => console.error(err)
-        );
-      };
-
-      state.updateRepository = (repo) => {
-        const toast = reactive({
-          title: `Refreshing ${repo.repoId}...`,
-          date: new Date(),
-          body: `The repository ${repo.repoId} is going to be refreshed.`,
-        });
-        state.toasts.push(toast);
-
-        http.post(`/api/repo/${repo.repoId}/refresh`).then(
-          (res) => {
-            if (res.data.status == "ready") {
-              toast.title = `${repo.repoId} is refreshed.`;
-            } else {
-              toast.title = `Refreshing of ${repo.repoId}.`;
-            }
-          },
-          (error) => {
-            toast.title = `Error during the refresh of ${repo.repoId}.`;
-            toast.body = error.body;
-          }
-        );
       };
 
       state.filtersOpen = false;
@@ -300,8 +240,7 @@ export const repositoriesAdminController = function (state, http, location) {
             state.total = res.data.total;
             state.totalPage = Math.ceil(res.data.total / state.query.limit);
             state.repositories = res.data.results;
-            state.allSelected = false;
-            state.loadEntityErrors();
+            state.clearSelection();
           },
           (err) => {
             state.fetchError = (err && err.data && err.data.error) || "Failed to load repositories";
@@ -318,23 +257,15 @@ export const repositoriesAdminController = function (state, http, location) {
           state.totalSize = res.data.totalSize || 0;
         }, () => {});
       }
-      state.showAllStatuses = () => Object.assign(state.query, { ready: true, expired: true, removed: true, error: true, preparing: true, page: 1 });
       installStatusSegments(state, {
         flags: () => state.query,
-        keys: ["ready", "preparing", "error", "expired", "removed"],
+        keys: REPO_STATUSES,
         count: (k) => k === "preparing" ? state.statusCountFor("preparing") + state.statusCountFor("download")
           : k === "expired" ? state.statusCountFor("expired") + state.statusCountFor("expiring")
           : k === "removed" ? state.statusCountFor("removed") + state.statusCountFor("removing")
           : state.statusCountFor(k),
         onChange: () => { state.query.page = 1; },
       });
-      // A search that names exactly one repository (as the Errors page links do)
-      // shows that repository's issues above the list.
-      state.errorRepoId = () => {
-        const search = String(state.query.search || "").trim();
-        return /^[A-Za-z0-9_-]{3,200}$/.test(search) && (state.repositories || []).some((repo) => repo.repoId === search) ? search : "";
-      };
-      installEntityErrors(state, http, () => state.errorRepoId() ? { repoId: state.errorRepoId() } : null);
       getRepositories();
       getStatusCounts();
 
@@ -344,15 +275,52 @@ export const repositoriesAdminController = function (state, http, location) {
         () => {
           timers.timeout.cancel(timeClear);
           markListLoading(state);
-          timeClear = timers.timeout(() => { getRepositories(); getStatusCounts(); }, 500);
-          const { page, search, ...persisted } = state.query;
-          saveFilterPrefs(reposAdminPrefsKey, persisted);
+          timeClear = timers.timeout(() => { state.syncUrl(); getRepositories(); getStatusCounts(); }, 300);
+          saveFilterPrefs(reposAdminPrefsKey, { limit: state.query.limit, sort: state.query.sort, direction: state.query.direction });
           recomputeChips();
         },
         true
       );
       recomputeChips();
     };
+
+// Admin › one repository: its state, settings, jobs and errors, and what can be done to it.
+export const repositoryAdminController = function (state, http, location, params) {
+  state.watch("user.status", () => { if (state.user == null) location.url("/"); });
+  if (state.user == null) { location.url("/"); return; }
+  const timers = createTimers();
+  const repoId = params.repoId, base = "/api/admin/repos/" + encodeURIComponent(repoId);
+  state.repoId = repoId;
+  state.repo = null;
+  state.repoLoading = true;
+  state.repoError = "";
+  state.github = null;
+  state.githubLoading = false;
+  let disposed = false;
+  state.on("dispose", () => { disposed = true; });
+  state.loadRepo = async () => {
+    state.repoLoading = true;
+    try {
+      const res = await http.get(base);
+      if (disposed) return;
+      state.repo = res.data; state.repoId = res.data.repoId || repoId; state.repoError = "";
+      // A job is under way: look again until it settles.
+      if (["preparing", "download", "queue", "removing"].includes(res.data.status)) timers.timeout(state.loadRepo, 5000);
+    } catch (error) {
+      if (!disposed) state.repoError = error?.status === 404 ? "No repository has this ID." : "Could not load this repository.";
+    } finally { if (!disposed) state.repoLoading = false; }
+  };
+  state.fetchGithubInfo = async () => {
+    state.githubLoading = true;
+    try { const res = await http.get(base + "/github"); state.github = res.data; }
+    catch (error) { state.github = { error: failure(error) }; }
+    finally { state.githubLoading = false; }
+  };
+  installRepoActions(state, http, state.loadRepo);
+  installEntityErrors(state, http, () => ({ repoId }));
+  state.loadRepo();
+  state.loadEntityErrors();
+};
 
 export const usersAdminController = function (state, http, location) {
       const timers = createTimers();
@@ -403,9 +371,6 @@ export const usersAdminController = function (state, http, location) {
         return row ? row.count : 0;
       };
 
-      state.toggleSortDirection = () => {
-        state.query.direction = state.query.direction === "asc" ? "desc" : "asc";
-      };
       state.sortBy = (field) => {
         if (state.query.sort === field) {
           state.query.direction = state.query.direction === "asc" ? "desc" : "asc";
@@ -432,10 +397,22 @@ export const usersAdminController = function (state, http, location) {
         dateFrom: "",
         dateTo: "",
       };
-      const savedUsersAdminPrefs = loadFilterPrefs(usersAdminPrefsKey) || {};
-      state.query = Object.assign({}, usersAdminDefaults, savedUsersAdminPrefs, {
-        page: 1,
-        search: "",
+      const { limit, sort, direction } = { ...usersAdminDefaults, ...loadFilterPrefs(usersAdminPrefsKey) };
+      const defaults = { ...usersAdminDefaults, limit, sort, direction };
+      state.query = { ...defaults };
+      installListUrl(state, location, "/admin/users", {
+        read: (params) => {
+          Object.assign(state.query, defaults, Object.fromEntries(["search", "status", "role", "sort", "direction"].filter((key) => params[key]).map((key) => [key, String(params[key])])));
+          // A link that sorts by date means newest first.
+          if (params.sort && !params.direction) state.query.direction = "desc";
+          state.query.page = Math.max(1, parseInt(params.page, 10) || 1);
+        },
+        write: () => {
+          const out = {};
+          for (const key of ["search", "status", "role"]) if (state.query[key]) out[key] = state.query[key];
+          if (Number(state.query.page) > 1) out.page = state.query.page;
+          return out;
+        },
       });
 
       state.selectAllOnPage = () => {
@@ -450,7 +427,7 @@ export const usersAdminController = function (state, http, location) {
         state.users.filter((u) => state.selected[u.username]);
 
       state.banUser = (u) => {
-        if (!confirm(`Ban user ${u.username}?`)) return;
+        if (!confirm(`Ban ${u.username}? Their repositories are removed.`)) return;
         http
           .post(`/api/admin/users/${u.username}/ban`)
           .then(getUsers, (err) => console.error(err));
@@ -463,8 +440,8 @@ export const usersAdminController = function (state, http, location) {
       state.bulkBan = () => {
         const users = state.selectedUsers();
         if (!users.length) return;
-        if (!confirm(`Ban ${users.length} users?`)) return;
-        users.forEach((u) => state.banUser(u));
+        if (!confirm(`Ban ${users.length} users? Their repositories are removed.`)) return;
+        Promise.all(users.map((u) => http.post(`/api/admin/users/${u.username}/ban`).catch((err) => console.error(err)))).then(getUsers);
       };
 
       state.exportCsv = () => {
@@ -485,9 +462,9 @@ export const usersAdminController = function (state, http, location) {
             state.total = res.data.total;
             state.totalPage = Math.ceil(res.data.total / state.query.limit);
             state.users = res.data.results;
-            state.statusCounts = res.data.statusCounts || [];
+            if (!state.query.status) state.statusCounts = res.data.statusCounts || [];
+            state.selected = {};
             state.allSelected = false;
-
           },
           (err) => {
             state.fetchError = (err && err.data && err.data.error) || "Failed to load users";
@@ -495,7 +472,13 @@ export const usersAdminController = function (state, http, location) {
           }
         );
       }
+      // The list counts within its status filter; the chips show every status.
+      function getUserCounts() {
+        if (!state.query.status) return;
+        http.get("/api/admin/users", { params: { ...state.query, status: "", page: 1, limit: 1 } }).then((res) => { state.statusCounts = res.data.statusCounts || []; }, () => {});
+      }
       getUsers();
+      getUserCounts();
 
       let timeClear = null;
       state.watch(
@@ -503,9 +486,8 @@ export const usersAdminController = function (state, http, location) {
         () => {
           timers.timeout.cancel(timeClear);
           markListLoading(state);
-          timeClear = timers.timeout(getUsers, 500);
-          const { page, search, ...persisted } = state.query;
-          saveFilterPrefs(usersAdminPrefsKey, persisted);
+          timeClear = timers.timeout(() => { state.syncUrl(); getUsers(); getUserCounts(); }, 300);
+          saveFilterPrefs(usersAdminPrefsKey, { limit: state.query.limit, sort: state.query.sort, direction: state.query.direction });
           recomputeChipsUsers();
         },
         true
@@ -514,8 +496,8 @@ export const usersAdminController = function (state, http, location) {
     };
 
 export const userAdminController = function (state, http, location, params) {
-      const timers = createTimers();
-      watchMetaLines(timers, createListeners());
+      state.showOwner = false;
+      markListLoading(state);
       state.watch("user.status", () => {
         if (state.user == null) {
           location.url("/");
@@ -528,9 +510,6 @@ export const userAdminController = function (state, http, location, params) {
       state.userInfo;
       state.repositories = [];
       state.search = "";
-      state.selected = {};
-      state.allSelected = false;
-
       const adminUserPrefsKey = "admin.user.filterPrefs";
       const adminUserDefaults = {
         filters: { status: { ready: true, expired: true, removed: true, error: true, preparing: true } },
@@ -596,43 +575,13 @@ export const userAdminController = function (state, http, location, params) {
       state.repoFiler = (repo) => {
         if (state.filters.status[statusGroup(repo.status)] == false) return false;
 
-        if (state.search.trim().length == 0) return true;
-
-        if (repo.source.fullName.indexOf(state.search) > -1) return true;
-        if (repo.repoId.indexOf(state.search) > -1) return true;
-        if (repo.statusMessage && repo.statusMessage.indexOf(state.search) > -1) return true;
-        if (repo.conference && repo.conference.indexOf(state.search) > -1) return true;
-
-        return false;
+        const search = state.search.trim().toLowerCase();
+        return !search || [repo.source?.fullName, repo.repoId, repo.statusMessage, repo.conference].some((value) => String(value || "").toLowerCase().includes(search));
       };
 
-      // -------- selection / bulk --------
-      state.selectAllOnPage = () => {
-        state.allSelected = !state.allSelected;
-        (state.filteredRepositories || state.repositories).forEach((r) => {
-          state.selected[r.repoId] = state.allSelected;
-        });
-      };
-      state.selectedCount = () =>
-        Object.values(state.selected || {}).filter(Boolean).length;
-      state.selectedRepos = () =>
-        state.repositories.filter((r) => state.selected[r.repoId]);
-      state.bulkRefresh = () => {
-        const repos = state.selectedRepos();
-        if (!repos.length) return;
-        if (!confirm(`Force refresh ${repos.length} repositories?`)) return;
-        repos.forEach((r) => state.updateRepository(r));
-      };
-      state.bulkRemoveCache = () => {
-        const repos = state.selectedRepos();
-        if (!repos.length) return;
-        if (!confirm(`Purge cache for ${repos.length} repositories?`)) return;
-        repos.forEach((r) => state.removeCache(r));
-      };
-      state.clearSelection = () => {
-        state.selected = {};
-        state.allSelected = false;
-      };
+      state.hasRepoFilters = () => !!state.search || state.segView() !== "all";
+      state.clearRepoFilters = () => { state.search = ""; state.setSegView("all"); };
+      installRepoActions(state, http, () => getUserRepositories(params.username));
 
       // -------- export --------
       state.exportCsv = () => {
@@ -651,35 +600,8 @@ export const userAdminController = function (state, http, location, params) {
         a.click();
       };
 
-      state.showStatusMessage = (repo) => {
-        const msg = repo.statusMessage || "(no message)";
-        window.prompt(`Status message for ${repo.repoId} (${repo.status}):`, msg);
-      };
-
-      state.fetchGithubInfo = (repo) => {
-        const w = window.open("", "_blank");
-        if (w) w.document.write("<pre>Loading GitHub info for " + repo.repoId + "...</pre>");
-        http.get("/api/admin/repos/" + repo.repoId + "/github").then(
-          (res) => {
-            if (w) {
-              w.document.open();
-              w.document.write(
-                "<pre style=\"font:13px monospace;padding:16px;white-space:pre-wrap\">" +
-                  JSON.stringify(res.data, null, 2).replace(/[<>]/g, (c) => c === "<" ? "&lt;" : "&gt;") +
-                  "</pre>"
-              );
-              w.document.close();
-            }
-          },
-          (err) => {
-            const msg = err && err.data ? JSON.stringify(err.data, null, 2) : String(err);
-            if (w) w.document.body.innerHTML = "<pre style=\"color:#B42318;padding:16px\">" + msg + "</pre>";
-          }
-        );
-      };
-
       function getUserRepositories(username) {
-        http.get("/api/admin/users/" + username + "/repos", {}).then(
+        http.get("/api/admin/users/" + username + "/repos", {}).finally(() => markListLoaded(state)).then(
           (res) => {
             state.repositories = res.data;
           },
@@ -705,7 +627,7 @@ export const userAdminController = function (state, http, location, params) {
       getUserRepositories(params.username);
 
       state.banUser = () => {
-        if (!confirm(`Ban user ${params.username}?`)) return;
+        if (!confirm(`Ban ${state.userInfo?.username || params.username}? Their repositories are removed.`)) return;
         http
           .post(`/api/admin/users/${params.username}/ban`)
           .then(() => getUser(params.username), (err) => console.error(err));
@@ -765,45 +687,6 @@ export const userAdminController = function (state, http, location, params) {
         );
       };
 
-      state.removeCache = (repo) => {
-        if (!confirm("Remove cached files for " + repo.repoId + "?")) return;
-        http.delete("/api/admin/repos/" + repo.repoId).then(
-          () => getUserRepositories(params.username),
-          (err) => console.error(err)
-        );
-      };
-
-      state.removeRepository = (repo) => {
-        if (!confirm("Remove repository " + repo.repoId + "?")) return;
-        http.delete("/api/repo/" + repo.repoId + "/").then(
-          () => getUserRepositories(params.username),
-          (err) => console.error(err)
-        );
-      };
-
-      state.updateRepository = (repo) => {
-        const toast = reactive({
-          title: `Refreshing ${repo.repoId}...`,
-          date: new Date(),
-          body: `The repository ${repo.repoId} is going to be refreshed.`,
-        });
-        state.toasts.push(toast);
-
-        http.post(`/api/repo/${repo.repoId}/refresh`).then(
-          (res) => {
-            if (res.data.status == "ready") {
-              toast.title = `${repo.repoId} is refreshed.`;
-            } else {
-              toast.title = `Refreshing of ${repo.repoId}.`;
-            }
-          },
-          (error) => {
-            toast.title = `Error during the refresh of ${repo.repoId}.`;
-            toast.body = error.body;
-          }
-        );
-      };
-
       state.getGitHubRepositories = (force) => {
         http
           .get(`/api/user/${state.userInfo.username}/all_repositories`, {
@@ -813,18 +696,6 @@ export const userAdminController = function (state, http, location, params) {
             state.userInfo.repositories = res.data;
           });
       };
-
-      let timeClear = null;
-      state.watch(
-        "query",
-        () => {
-          timers.timeout.cancel(timeClear);
-          timeClear = timers.timeout(() => {
-            getUserRepositories(params.username);
-          }, 500);
-        },
-        true
-      );
     };
 
 export const conferencesAdminController = function (state, http, location) {
@@ -1012,15 +883,35 @@ export const queuesAdminController = function (state, http, location, interval, 
         flags: () => state.stateFilter,
         keys: state.allStates,
         count: (k) => (state.jobs || []).filter((j) => j._state === k).length,
+        onChange: () => state.syncUrl(),
       });
       state.query = {
         search: "",
         autoRefresh: true,
       };
 
+      state.selectQueue = (key) => {
+        state.selectedQueue = key;
+        state.syncUrl();
+        getQueues();
+        getMetrics();
+      };
+      installListUrl(state, location, "/admin/queues", {
+        read: (params) => {
+          const queue = ["download", "remove", "cache"].includes(params.queue) ? params.queue : "download";
+          state.query.search = typeof params.search === "string" ? params.search : "";
+          for (const key of state.allStates) state.stateFilter[key] = !state.allStates.includes(params.state) || key === params.state;
+          if (queue !== state.selectedQueue) state.selectQueue(queue);
+        },
+        write: () => ({ ...(state.selectedQueue !== "download" ? { queue: state.selectedQueue } : {}), ...(state.query.search ? { search: state.query.search } : {}),
+          ...(state.segView() !== "all" ? { state: state.segView() } : {}) }),
+      });
+
       state.filteredJobs = () => {
         return (state.jobs || []).filter((j) => state.stateFilter[j._state]);
       };
+
+      state.jobRepoId = (job) => job?.data?.repoId || String(job?.id || "").replace(/^repo-/, "");
 
       state.jobProgressPct = (job) => {
         // A completed job is done whatever its last reported progress was (an empty bar beside "Completed" reads as stalled).
@@ -1051,12 +942,6 @@ export const queuesAdminController = function (state, http, location, interval, 
 
       state.metricsPoints = [];
 
-      state.selectQueue = (key) => {
-        state.selectedQueue = key;
-        getQueues();
-        getMetrics();
-      };
-
       state.setRange = (r) => {
         state.range = r;
         getMetrics();
@@ -1072,9 +957,6 @@ export const queuesAdminController = function (state, http, location, interval, 
             state.queueList = res.data.queues || [];
             state.jobs = res.data.jobs || [];
             state.selectedStats = state.queueList.find((q) => q.key === state.selectedQueue) || state.queueList[0] || null;
-            // The chart canvas renders only once selectedStats is set; if the
-            // metrics answered first, drawChart found no canvas, so draw now.
-            timeout(drawChart, 0);
           },
           (err) => console.error(err)
         );
@@ -1086,7 +968,6 @@ export const queuesAdminController = function (state, http, location, interval, 
         }).then(
           (res) => {
             state.metricsPoints = res.data.points || [];
-            timeout(drawChart, 0);
           },
           (err) => console.error(err)
         );
@@ -1147,12 +1028,14 @@ export const queuesAdminController = function (state, http, location, interval, 
       };
 
       let searchClear = null;
-      state.watch("query.search", () => {
+      state.watch("query.search", (value, previous) => {
+        if (value === previous) return;
         timers.timeout.cancel(searchClear);
-        searchClear = timers.timeout(getQueues, 350);
+        searchClear = timers.timeout(() => { state.syncUrl(); getQueues(); }, 350);
       });
       state.expanded = {};
-      state.toggleJob = (job) => {
+      state.toggleJob = (job, event) => {
+        if (event?.target?.closest?.("a, button")) return; // links and buttons in the row do their own thing
         state.expanded[job.id] = !state.expanded[job.id];
       };
 
@@ -1172,672 +1055,266 @@ export const queuesAdminController = function (state, http, location, interval, 
         return "in " + (min > 0 ? min + "m " + sec + "s" : sec + "s");
       };
 
-      function niceScale(max) {
-        if (max <= 0) return { ticks: [0], niceMax: 1 };
-        const mag = Math.pow(10, Math.floor(Math.log10(max)));
-        let step = mag;
-        if (max / step < 2) step = mag / 2;
-        else if (max / step > 5) step = mag * 2;
-        const niceMax = Math.ceil(max / step) * step;
-        const ticks = [];
-        for (let v = 0; v <= niceMax; v += step) ticks.push(v);
-        return { ticks, niceMax };
-      }
-
-      function drawChart() {
-        var canvas = document.getElementById("q-throughput-chart");
-        if (!canvas) return;
-        var ctx = canvas.getContext("2d");
-        var dpr = window.devicePixelRatio || 1;
-        var rect = canvas.parentElement.getBoundingClientRect();
-        var marginLeft = 44;
-        var marginRight = 44;
-        var marginBottom = 22;
-        // The plot fills its card, which stretches to the height of the stats panel beside it.
-        var totalW = Math.max(200, Math.round(rect.width));
-        var totalH = Math.max(180, Math.min(420, Math.round(rect.height) || 180));
-        var w = totalW - marginLeft - marginRight;
-        var h = totalH - marginBottom;
-        canvas.width = totalW * dpr;
-        canvas.height = totalH * dpr;
-        canvas.style.width = totalW + "px";
-        canvas.style.height = totalH + "px";
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-        var isDark = document.body.classList.contains("dark-mode");
-        var labelColor = "#8A857C";
-        var gridColor = isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)";
-        var completedColor = isDark ? "#6FBF8A" : "#2F7D4F";
-        var completedFill = isDark ? "rgba(111,191,138,0.12)" : "rgba(47,125,79,0.08)";
-        var failedColor = isDark ? "#F08A82" : "#B42318";
-        var failedFill = isDark ? "rgba(240,138,130,0.08)" : "rgba(180,35,24,0.06)";
-        // One token drives the time line, its seconds axis and its legend key (style.css: --q-time-series).
-        var execColor = getComputedStyle(document.body).getPropertyValue("--q-time-series").trim() || (isDark ? "#E0A94A" : "#946512");
-
-        var pts = state.metricsPoints || [];
-        if (pts.length === 0) {
-          ctx.fillStyle = labelColor;
-          ctx.font = "13px Inter, system-ui, sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillText("No metrics data yet", totalW / 2, totalH / 2);
-          chartState = null;
-          return;
-        }
-
-        // Data is oldest→newest from the API; chart shows newest on the right
-        var completedPts = pts.map(function (p) { return p.completed; });
-        var failedPts = pts.map(function (p) { return p.failed; });
-        var execPts = pts.map(function (p) { return p.avgMs; });
-        if (!completedPts.some(Boolean) && !failedPts.some(Boolean)) {
-          ctx.strokeStyle = isDark ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.12)";
-          ctx.beginPath(); ctx.moveTo(0, totalH - 18.5); ctx.lineTo(totalW, totalH - 18.5); ctx.stroke();
-          ctx.fillStyle = isDark ? "#CFC8BD" : "#4F4A42";
-          ctx.font = "500 14px Inter, system-ui, sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillText("No jobs processed in this window", totalW / 2, totalH / 2 - 6);
-          ctx.fillStyle = labelColor;
-          ctx.font = "12.5px Inter, system-ui, sans-serif";
-          ctx.fillText("Completed and failed jobs will chart here", totalW / 2, totalH / 2 + 16);
-          chartState = null;
-          return;
-        }
-        var maxLen = pts.length;
-        var step = w / (maxLen - 1 || 1);
-
-        // Left Y-axis: jobs/min
-        var rawMax = Math.max(1, Math.max.apply(null, completedPts), Math.max.apply(null, failedPts));
-        var left = niceScale(rawMax);
-
-        // Right Y-axis: avg exec time (ms)
-        var execMax = Math.max.apply(null, execPts);
-        var right = execMax > 0 ? niceScale(execMax) : { ticks: [0], niceMax: 1 };
-
-        var toY = function (v) { return h - (v / left.niceMax) * (h - 10); };
-        var toYr = function (v) { return h - (v / right.niceMax) * (h - 10); };
-        var toX = function (i) { return marginLeft + i * step; };
-
-        // Grid + left Y-axis labels (jobs/min)
-        ctx.textAlign = "right";
-        ctx.textBaseline = "middle";
-        ctx.font = "11px Inter, system-ui, sans-serif";
-        left.ticks.forEach(function (v) {
-          var y = toY(v);
-          ctx.strokeStyle = gridColor;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(marginLeft, y);
-          ctx.lineTo(totalW - marginRight, y);
-          ctx.stroke();
-          ctx.fillStyle = labelColor;
-          // The origin is implied by the baseline; a "0" here would collide with the first time label.
-          if (v !== 0) ctx.fillText(v >= 1000 ? (v / 1000).toFixed(1) + "k" : String(v), marginLeft - 6, y);
-        });
-
-        // Right Y-axis labels (ms)
-        if (execMax > 0) {
-          ctx.textAlign = "left";
-          right.ticks.forEach(function (v) {
-            var y = toYr(v);
-            ctx.fillStyle = execColor;
-            if (v !== 0) ctx.fillText(duration(v), totalW - marginRight + 6, y);
+      // Minute samples fold into at most 60 bars, so an hour and a week read alike.
+      state.throughputRows = () => {
+        const points = state.metricsPoints || [];
+        const size = Math.max(1, Math.ceil(points.length / 60));
+        const rows = [];
+        const long = state.range === "7d";
+        const label = (ts) => (long ? new Date(ts).toLocaleDateString([], { month: "short", day: "numeric" }) + " " : "") + clockLabel(ts);
+        for (let end = points.length; end > 0; end -= size) {
+          const part = points.slice(Math.max(0, end - size), end);
+          const sum = (key) => part.reduce((n, point) => n + (point[key] || 0), 0);
+          const jobs = sum("completed") + sum("failed");
+          rows.unshift({
+            label: size > 1 ? `${label(part[0].ts)} – ${clockLabel(part.at(-1).ts + 60000)}` : label(part[0].ts),
+            tick: long ? new Date(part[0].ts).toLocaleDateString([], { month: "short", day: "numeric" }) : clockLabel(part[0].ts),
+            values: { completed: sum("completed"), failed: sum("failed"), ms: jobs ? part.reduce((n, point) => n + (point.avgMs || 0) * ((point.completed || 0) + (point.failed || 0)), 0) / jobs : null },
           });
         }
-
-        // X-axis time labels: "now" under the newest point, then whole steps back (1, 2, 5, 10, 15, 30 min, 1, 2, 3,
-        // 6, 12 h, 1 d) labelled "<n> ago". Each tick sits on the data point nearest its time, and its label is that
-        // point's real age rounded to the step, so a label never claims a time the line doesn't reach.
-        var tEnd = pts[maxLen - 1].ts, tStart = pts[0].ts;
-        var spanMin = Math.max(0, (tEnd - tStart) / 60000);
-        var niceSteps = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080];
-        var stepMin = niceSteps.find(function (m) { return spanMin / m <= 4; }) || niceSteps[niceSteps.length - 1];
-        var fmtSpan = function (m) { return m < 60 ? m + "m" : m < 1440 ? (m / 60) + "h" : (m / 1440) + "d"; };
-        var nearestIndex = function (t) {
-          var best = 0;
-          for (var j = 1; j < maxLen; j++) if (Math.abs(pts[j].ts - t) < Math.abs(pts[best].ts - t)) best = j;
-          return best;
-        };
-        var tolMs = Math.max((tEnd - tStart) / Math.max(1, maxLen - 1) / 2, (tEnd - tStart) * 0.03);
-        ctx.textBaseline = "top";
-        ctx.fillStyle = labelColor;
-        var lastX = Infinity;
-        for (var k = 0; k * stepMin * 60000 <= (tEnd - tStart) + tolMs && k < 8; k++) {
-          var m = k * stepMin;
-          var idx = nearestIndex(tEnd - m * 60000);
-          if (k > 0 && Math.abs(pts[idx].ts - (tEnd - m * 60000)) > tolMs + 1) continue;
-          var x = toX(idx);
-          var label = m === 0 ? "now" : fmtSpan(m) + " ago";
-          var width = ctx.measureText(label).width;
-          var align = k === 0 ? "right" : idx === 0 ? "left" : "center";
-          var labelRight = align === "right" ? x : align === "left" ? x + width : x + width / 2;
-          if (labelRight > lastX - 12) continue;
-          ctx.textAlign = align;
-          ctx.fillText(label, x, h + 6);
-          lastX = align === "right" ? x - width : align === "left" ? x : x - width / 2;
-        }
-
-        function drawArea(data, yFn, fillStyle, strokeStyle) {
-          if (data.length === 0) return;
-          ctx.beginPath();
-          ctx.moveTo(toX(0), h);
-          data.forEach(function (v, i) {
-            var x = toX(i), y = yFn(v);
-            if (i === 0) ctx.lineTo(x, y);
-            else {
-              var cx = (toX(i - 1) + x) / 2;
-              ctx.bezierCurveTo(cx, yFn(data[i - 1]), cx, y, x, y);
-            }
-          });
-          ctx.lineTo(toX(data.length - 1), h);
-          ctx.closePath();
-          ctx.fillStyle = fillStyle;
-          ctx.fill();
-          ctx.beginPath();
-          data.forEach(function (v, i) {
-            var x = toX(i), y = yFn(v);
-            if (i === 0) ctx.moveTo(x, y);
-            else {
-              var cx = (toX(i - 1) + x) / 2;
-              ctx.bezierCurveTo(cx, yFn(data[i - 1]), cx, y, x, y);
-            }
-          });
-          ctx.strokeStyle = strokeStyle;
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-        }
-
-        drawArea(completedPts, toY, completedFill, completedColor);
-        drawArea(failedPts, toY, failedFill, failedColor);
-        // Exec time as a line only (no fill) on the right axis
-        if (execMax > 0) {
-          ctx.beginPath();
-          execPts.forEach(function (v, i) {
-            var x = toX(i), y = toYr(v);
-            if (i === 0) ctx.moveTo(x, y);
-            else {
-              var cx = (toX(i - 1) + x) / 2;
-              ctx.bezierCurveTo(cx, toYr(execPts[i - 1]), cx, y, x, y);
-            }
-          });
-          ctx.strokeStyle = execColor;
-          ctx.lineWidth = 1;
-          ctx.setLineDash([4, 3]);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-
-        chartState = { pts: pts, maxLen: maxLen, marginLeft: marginLeft, step: step, totalW: totalW, toX: toX };
-      }
-
-      var chartState = null;
-
-      function setupTooltip() {
-        var canvas = document.getElementById("q-throughput-chart");
-        if (!canvas || canvas._tipBound) return;
-        canvas._tipBound = true;
-
-        var tooltip = document.getElementById("q-chart-tooltip");
-        var crosshair = document.getElementById("q-chart-crosshair");
-
-        canvas.addEventListener("mousemove", function (e) {
-          if (!chartState || !tooltip || !crosshair) return;
-          var cs = chartState;
-          var rect = canvas.getBoundingClientRect();
-          var mx = e.clientX - rect.left;
-
-          var idx = Math.round((mx - cs.marginLeft) / cs.step);
-          if (idx < 0 || idx >= cs.maxLen) {
-            tooltip.style.display = "none";
-            crosshair.style.display = "none";
-            return;
-          }
-
-          var p = cs.pts[idx];
-          var now = cs.pts[cs.pts.length - 1].ts; // same origin as the axis: the series end is "now"
-          var minsAgo = Math.round((now - p.ts) / 60000);
-          var timeLabel;
-          if (minsAgo <= 0) timeLabel = "now";
-          else if (minsAgo < 60) timeLabel = minsAgo + "m ago";
-          else if (minsAgo < 1440) {
-            var hrs = Math.floor(minsAgo / 60);
-            var mins = minsAgo % 60;
-            timeLabel = hrs + "h" + (mins ? " " + mins + "m" : "") + " ago";
-          } else timeLabel = Math.round(minsAgo / 1440) + "d ago";
-
-          var html =
-            '<div class="q-tip-time">' + timeLabel + '</div>' +
-            '<div class="q-tip-completed">&#9679; completed: ' + p.completed + '/min</div>' +
-            '<div class="q-tip-failed">&#9679; failed: ' + p.failed + '/min</div>';
-          if (p.avgMs > 0) {
-            var dur = duration(p.avgMs);
-            html += '<div class="q-tip-exec">&#9679; avg time: ' + dur + '</div>';
-          }
-          tooltip.innerHTML = html;
-
-          var xPos = cs.toX(idx);
-          var tipW = tooltip.offsetWidth;
-          var tipLeft = xPos + 10;
-          if (tipLeft + tipW > cs.totalW) tipLeft = xPos - tipW - 10;
-
-          tooltip.style.display = "block";
-          tooltip.style.left = tipLeft + "px";
-          tooltip.style.top = "8px";
-
-          crosshair.style.display = "block";
-          crosshair.style.left = xPos + "px";
-        });
-
-        canvas.addEventListener("mouseleave", function () {
-          if (tooltip) tooltip.style.display = "none";
-          if (crosshair) crosshair.style.display = "none";
-        });
-      }
-
-      state.watch("metricsPoints", function () {
-        timeout(setupTooltip, 50);
-      });
+        return rows;
+      };
     };
+
+function humanBytes(b) {
+  if (b == null) return "—";
+  var units = ["B","KB","MB","GB","TB"];
+  var i = 0;
+  var v = b;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return v.toFixed(i > 0 ? 1 : 0).replace(/\.0$/, "") + " " + units[i];
+}
+function humanDuration(seconds) {
+  if (!seconds) return "—";
+  var d = Math.floor(seconds / 86400);
+  var h = Math.floor((seconds % 86400) / 3600);
+  var m = Math.floor((seconds % 3600) / 60);
+  if (d > 0) return d + "d " + (h < 10 ? "0" : "") + h + "h";
+  if (h > 0) return h + "h " + (m < 10 ? "0" : "") + m + "m";
+  return m + "m";
+}
+function humanNum(n) {
+  if (n == null) return "—";
+  if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
+  if (n >= 1000) return (n / 1000).toFixed(1) + "K";
+  return String(n);
+}
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const clockLabel = (ts) => { const d = new Date(ts); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+
+// Admin › Performance: request latency, processes and work stages.
+export const performanceAdminController = function (state, http, location, interval) {
+  state.watch("user.status", () => { if (state.user == null) location.url("/"); });
+  if (state.user == null) { location.url("/"); return; }
+  state.humanBytes = humanBytes;
+  state.performance = null;
+  state.performanceMinutes = 15;
+  state.performanceError = null;
+  // 18400 ms reads better as 18.4 s once a value passes one second.
+  state.formatMs = function (ms) {
+    if (ms == null) return "";
+    return duration(ms);
+  };
+  state.latencyBound = function (row, field) {
+    if (!row.count) return "No samples";
+    return row[field] == null ? "> 60\u202Fs" : "\u2264 " + state.formatMs(row[field]);
+  };
+  state.firstByteBound = function (row) {
+    return state.latencyBound({ count: row.firstByteCount, p95UpperMs: row.firstByteP95UpperMs }, "p95UpperMs");
+  };
+  state.sampleAge = function (sample) { return Math.max(0, Math.round((Date.now() - sample.sampledAt) / 1000)); };
+  state.peakRss = function (sample) {
+    return (state.performance.runtimeSeries || []).filter(function (point) { return point.instance === sample.instance; })
+      .reduce(function (peak, point) { return Math.max(peak, point.rss); }, sample.memory.rss);
+  };
+  state.performanceWarning = function (sample) {
+    return state.sampleAge(sample) > 45 || sample.droppedBatches || sample.droppedMetrics ||
+      sample.sockets?.closeWait > 0 || sample.eventLoop?.p95Ms > 100 ||
+      sample.memoryLimitBytes && sample.memory.rss > sample.memoryLimitBytes * 0.8;
+  };
+  let performanceLoading = false;
+  state.loadPerformance = function () {
+    var minutes = state.performanceMinutes;
+    if (state.performance?.windowMinutes && state.performance.windowMinutes !== minutes) state.performance = null;
+    if (performanceLoading) return;
+    performanceLoading = true;
+    http.get("/api/admin/performance", { params: { minutes: minutes } }).then(function (r) {
+      if (minutes !== state.performanceMinutes) return;
+      state.performance = r.data;
+      state.performanceError = r.data.available ? null : "Performance monitoring is unavailable. Request history may be incomplete.";
+    }, function () {
+      if (minutes !== state.performanceMinutes) return;
+      state.performanceError = "Could not refresh performance monitoring. Displayed samples may be stale.";
+    }).finally(function () {
+      performanceLoading = false;
+      if (minutes !== state.performanceMinutes) state.loadPerformance();
+    });
+  };
+
+  state.requestRows = () => (state.performance?.series || []).map((point) => ({
+    label: clockLabel(point.minute), notes: [formatNumber(point.requests) + " requests"],
+    values: { ok: Math.max(0, point.requests - (point.errors || 0) - (point.aborted || 0)), errors: point.errors || 0, aborted: point.aborted || 0,
+      ms: point.requests ? point.sumMs / point.requests : null },
+  }));
+  state.loadPerformance();
+  const stop = interval(state.loadPerformance, 30000);
+  state.on("dispose", () => interval.cancel(stop));
+};
+
+// Admin › Cache: storage budgets, hit rates and cache events.
+export const cacheAdminController = function (state, http, location, interval) {
+  state.watch("user.status", () => { if (state.user == null) location.url("/"); });
+  if (state.user == null) { location.url("/"); return; }
+  state.humanBytes = humanBytes;
+  state.cacheReport = null;
+  state.cacheError = null;
+  state.cacheMinutes = 60;
+  state.cacheTraffic = "all";
+  state.sampleAge = (sample) => Math.max(0, Math.round((Date.now() - sample.sampledAt) / 1000));
+  let cacheLoading = false;
+  state.loadCache = function () {
+    if (cacheLoading) return;
+    cacheLoading = true;
+    var minutes = state.cacheMinutes;
+    http.get("/api/admin/cache", { params: { minutes: minutes } }).then(function (r) {
+      if (minutes !== state.cacheMinutes) return;
+      state.cacheReport = r.data;
+      state.cacheError = r.data.available ? null : (r.data.reason || "Cache monitoring is unavailable.");
+    }, function () {
+      state.cacheError = "Could not refresh cache monitoring. Displayed values may be stale.";
+    }).finally(function () {
+      cacheLoading = false;
+      if (minutes !== state.cacheMinutes) state.loadCache();
+    });
+  };
+  state.cacheRows = function () {
+    return (state.cacheReport?.rows || []).filter(function (row) {
+      return state.cacheTraffic === "all" || row.traffic === state.cacheTraffic;
+    });
+  };
+  state.cacheRate = function (prefix, field) {
+    var rows = state.cacheRows();
+    var sum = function (name) { return rows.filter(function (r) { return r.name === name; }).reduce(function (n, r) { return n + r[field]; }, 0); };
+    var hits = sum(prefix + "_hit"), misses = sum(prefix + "_miss");
+    return hits + misses ? (100 * hits / (hits + misses)).toFixed(1) + "%" : "No samples";
+  };
+  state.cacheEventName = function (name) { return name.replaceAll("_", " "); };
+  state.cacheP95 = function (row) {
+    var count = 0, bounds = state.cacheReport?.latencyBucketsMs || [];
+    if (!row.count) return "No samples";
+    if (!row.ms) return "Not timed";
+    for (var i = 0; i <= bounds.length; i++) {
+      count += row["b" + i] || 0;
+      if (count >= Math.ceil(row.count * 0.95)) return i < bounds.length ? "≤ " + duration(bounds[i]) : "> 10\u202Fs";
+    }
+    return "No samples";
+  };
+  state.loadCache();
+  const stop = interval(state.loadCache, 30000);
+  state.on("dispose", () => interval.cancel(stop));
+};
 
 export const overviewAdminController = function (state, http, location, interval) {
-      state.Math = Math;
-      state.watch("user.status", () => {
-        if (state.user == null) location.url("/");
-      });
-      if (state.user == null) { location.url("/"); return; }
+  // Performance and Cache used to be tabs here, addressed by a hash.
+  const old = (window.location.hash || "").slice(1);
+  if (["performance", "cache"].includes(old)) { location.replace("/admin/" + old); return; }
+  state.watch("user.status", () => { if (state.user == null) location.url("/"); });
+  if (state.user == null) { location.url("/"); return; }
+  state.Math = Math;
+  state.humanBytes = humanBytes;
+  state.humanDuration = humanDuration;
+  state.humanNum = humanNum;
+  state.data = null;
+  state.loading = true;
+  state.error = null;
+  state.errorStats = null;
 
-      state.data = null;
-      state.loading = true;
-      state.error = null;
-      state.performance = null;
-      state.performanceMinutes = 15;
-      state.performanceTab = "routes";
-      state.cacheReport = null;
-      state.cacheError = null;
-      state.cacheMinutes = 60;
-      state.cacheTraffic = "all";
-      // The overview is split into views; the hash keeps the chosen one on reload.
-      state.ovView = ["performance", "cache"].includes((window.location.hash || "").slice(1)) ? window.location.hash.slice(1) : "summary";
-      state.setOvView = function (view) {
-        state.ovView = view;
-        try { window.history.replaceState(null, "", view === "summary" ? window.location.pathname : "#" + view); } catch (e) { /* ignore */ }
-      };
-      var cacheLoading = false;
-      state.loadCache = function () {
-        if (cacheLoading) return;
-        cacheLoading = true;
-        var minutes = state.cacheMinutes;
-        http.get("/api/admin/cache", { params: { minutes: minutes } }).then(function (r) {
-          if (minutes !== state.cacheMinutes) return;
-          state.cacheReport = r.data;
-          state.cacheError = r.data.available ? null : (r.data.reason || "Cache monitoring is unavailable.");
-        }, function () {
-          state.cacheError = "Could not refresh cache monitoring. Displayed values may be stale.";
-        }).finally(function () {
-          cacheLoading = false;
-          if (minutes !== state.cacheMinutes) state.loadCache();
-        });
-      };
-      state.cacheRows = function () {
-        return (state.cacheReport?.rows || []).filter(function (row) {
-          return state.cacheTraffic === "all" || row.traffic === state.cacheTraffic;
-        });
-      };
-      state.cacheRate = function (prefix, field) {
-        var rows = state.cacheRows();
-        var sum = function (name) { return rows.filter(function (r) { return r.name === name; }).reduce(function (n, r) { return n + r[field]; }, 0); };
-        var hits = sum(prefix + "_hit"), misses = sum(prefix + "_miss");
-        return hits + misses ? (100 * hits / (hits + misses)).toFixed(1) + "%" : "No samples";
-      };
-      state.cacheEventName = function (name) { return name.replaceAll("_", " "); };
-      state.cacheP95 = function (row) {
-        var count = 0, bounds = state.cacheReport?.latencyBucketsMs || [];
-        if (!row.count) return "No samples";
-        if (!row.ms) return "Not timed";
-        for (var i = 0; i <= bounds.length; i++) {
-          count += row["b" + i] || 0;
-          if (count >= Math.ceil(row.count * 0.95)) return i < bounds.length ? "≤ " + duration(bounds[i]) : "> 10\u202Fs";
-        }
-        return "No samples";
-      };
-      // The alert names only the metrics that are actually flagged (> 90%).
-      state.healthAlert = function () {
-        const sys = (state.data && state.data.system) || {};
-        const hot = [["Memory", sys.memPercent], ["Disk", sys.diskPercent]].filter(([, v]) => v > 90);
-        if (!hot.length) return "";
-        const list = hot.map(([n, v]) => n + " is at " + v + "%").join(" and ");
-        return list + ". New anonymizations may fail until " + (hot.length > 1 ? "they drop." : "it drops.");
-      };
-      state.performanceError = null;
-      // 18400 ms reads better as 18.4 s once a value passes one second.
-      state.formatMs = function (ms) {
-        if (ms == null) return "";
-        return duration(ms);
-      };
-      state.latencyBound = function (row, field) {
-        if (!row.count) return "No samples";
-        return row[field] == null ? "> 60\u202Fs" : "\u2264 " + state.formatMs(row[field]);
-      };
-      state.firstByteBound = function (row) {
-        return state.latencyBound({ count: row.firstByteCount, p95UpperMs: row.firstByteP95UpperMs }, "p95UpperMs");
-      };
-      state.sampleAge = function (sample) { return Math.max(0, Math.round((Date.now() - sample.sampledAt) / 1000)); };
-      state.peakRss = function (sample) {
-        return (state.performance.runtimeSeries || []).filter(function (point) { return point.instance === sample.instance; })
-          .reduce(function (peak, point) { return Math.max(peak, point.rss); }, sample.memory.rss);
-      };
-      state.performanceWarning = function (sample) {
-        return state.sampleAge(sample) > 45 || sample.droppedBatches || sample.droppedMetrics ||
-          sample.sockets?.closeWait > 0 || sample.eventLoop?.p95Ms > 100 ||
-          sample.memoryLimitBytes && sample.memory.rss > sample.memoryLimitBytes * 0.8;
-      };
-      var performanceLoading = false;
-      state.loadPerformance = function () {
-        var minutes = state.performanceMinutes;
-        if (state.performance?.windowMinutes && state.performance.windowMinutes !== minutes) state.performance = null;
-        if (performanceLoading) return;
-        performanceLoading = true;
-        http.get("/api/admin/performance", { params: { minutes: minutes } }).then(function (r) {
-          if (minutes !== state.performanceMinutes) return;
-          state.performance = r.data;
-          state.performanceError = r.data.available ? null : "Performance monitoring is unavailable. Request history may be incomplete.";
-        }, function () {
-          if (minutes !== state.performanceMinutes) return;
-          state.performanceError = "Could not refresh performance monitoring. Displayed samples may be stale.";
-        }).finally(function () {
-          performanceLoading = false;
-          if (minutes !== state.performanceMinutes) state.loadPerformance();
-        });
-      };
-
-      function humanBytes(b) {
-        if (b == null) return "—";
-        var units = ["B","KB","MB","GB","TB"];
-        var i = 0;
-        var v = b;
-        while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-        return v.toFixed(i > 0 ? 1 : 0).replace(/\.0$/, "") + " " + units[i];
-      }
-      state.humanBytes = humanBytes;
-
-      function humanDuration(seconds) {
-        if (!seconds) return "—";
-        var d = Math.floor(seconds / 86400);
-        var h = Math.floor((seconds % 86400) / 3600);
-        var m = Math.floor((seconds % 3600) / 60);
-        if (d > 0) return d + "d " + (h < 10 ? "0" : "") + h + "h";
-        if (h > 0) return h + "h " + (m < 10 ? "0" : "") + m + "m";
-        return m + "m";
-      }
-      state.humanDuration = humanDuration;
-
-      function humanNum(n) {
-        if (n == null) return "—";
-        if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
-        if (n >= 1000) return (n / 1000).toFixed(1) + "K";
-        return String(n);
-      }
-      state.humanNum = humanNum;
-
-      state.queueTotal = function (q) {
-        if (!q) return 0;
-        return (q.waiting || 0) + (q.active || 0) + (q.delayed || 0) + (q.failed || 0);
-      };
-
-      state.statusCount = function (status) {
-        if (!state.data || !state.data.repos) return 0;
-        var bd = state.data.repos.statusBreakdown || [];
-        for (var i = 0; i < bd.length; i++) {
-          if (bd[i]._id === status) return bd[i].count;
-        }
-        return 0;
-      };
-
-      state.barPct = function (status) {
-        var total = state.data && state.data.repos ? state.data.repos.total : 0;
-        if (!total) return 0;
-        var names = [status];
-        if (status === "expired") names.push("expiring");
-        if (status === "removed") names.push("removing");
-        if (status === "preparing") names.push("download");
-        var sum = 0;
-        names.forEach(function (n) { sum += state.statusCount(n); });
-        // A zero count draws no segment; a tiny non-zero count still gets a visible sliver.
-        return sum ? Math.max(0.4, (sum / total) * 100) : 0;
-      };
-
-      // Real errors are 5xx + 4xx; Info entries are logged but never counted as errors.
-      state.realErrors = function () {
-        var sev = state.data && state.data.errors && state.data.errors.severity;
-        if (!sev) return 0;
-        return (sev.error || 0) + (sev.warn || 0);
-      };
-      // Each bar is its share of the real errors.
-      state.errPct = function (key) {
-        if (!state.data || !state.data.errors) return 0;
-        var total = state.realErrors();
-        return total ? ((state.data.errors.severity[key] || 0) / total) * 100 : 0;
-      };
-
-      // Hourly real errors (5xx + 4xx) for the last 24 hours, from /api/admin/errors/stats.
-      state.errorHours = function () {
-        var rows = (state.errorStats && state.errorStats.buckets) || [];
-        var max = rows.reduce(function (m, b) { return Math.max(m, (b.error || 0) + (b.warn || 0)); }, 0);
-        return rows.map(function (b) {
-          var n = (b.error || 0) + (b.warn || 0);
-          var h = new Date(b.hour - 3600 * 1000);
-          return {
-            key: b.hour,
-            pct: max && n ? Math.max(6, (n / max) * 100) : 0,
-            errPct: max ? ((b.error || 0) / max) * 100 : 0,
-            warnPct: max ? ((b.warn || 0) / max) * 100 : 0,
-            bad: (b.error || 0) > 0,
-            zero: !n,
-            title: String(h.getHours()).padStart(2, "0") + ":00 · " + (b.error || 0) + " 5xx, " + (b.warn || 0) + " 4xx",
-          };
-        });
-      };
-
-      state.errorHoursPeak = function () {
-        var rows = (state.errorStats && state.errorStats.buckets) || [];
-        return rows.reduce(function (m, b) { return Math.max(m, (b.error || 0) + (b.warn || 0)); }, 0);
-      };
-
-      function computeDailyHistory(history) {
-        var rows = history || [];
-        return rows.map(function (d, i) {
-          var previous = rows[i - 1] || {};
-          var row = Object.assign({}, d);
-          row.dailyRepositories = i ? Math.max(0, (d.nbRepositories || 0) - (previous.nbRepositories || 0)) : 0;
-          row.dailyUsers = i ? Math.max(0, (d.nbUsers || 0) - (previous.nbUsers || 0)) : 0;
-          row.dailyPageViews = i ? Math.max(0, (d.nbPageViews || 0) - (previous.nbPageViews || 0)) : 0;
-          return row;
-        });
-      }
-
-      function todayDailyStats(history) {
-        var latest = history && history.length ? history[history.length - 1] : {};
-        return {
-          repositories: latest.dailyRepositories || 0,
-          users: latest.dailyUsers || 0,
-          pageViews: latest.dailyPageViews || 0,
-        };
-      }
-
-      // Always show a full 30-day axis; days before data exists are empty slots.
-      function padHistory(rows, days) {
-        if (!rows || !rows.length) return rows;
-        var last = new Date(rows[rows.length - 1].date);
-        if (isNaN(last)) return rows;
-        var byDay = {};
-        rows.forEach(function (r) { byDay[new Date(r.date).toISOString().slice(0, 10)] = r; });
-        var out = [];
-        for (var i = days - 1; i >= 0; i--) {
-          var dt = new Date(last.getTime() - i * 86400000);
-          var key = dt.toISOString().slice(0, 10);
-          out.push(byDay[key] || { date: dt.toISOString(), _empty: true, dailyPageViews: 0, dailyRepositories: 0, dailyUsers: 0, nbUsers: 0 });
-        }
-        return out;
-      }
-      var historyMaxes = {};
-      state.historyMax = function (field) { return historyMaxes[field] || 0; };
-      var historyMins = {};
-      // Top of the value scale: a round number at or above the peak whose half is an integer
-      // (2 -> 2, 7 -> 8, 22 -> 30, 161 -> 200), so the 0 / mid / max ticks are whole numbers.
-      state.axisMax = function (field) {
-        var max = historyMaxes[field] || 0;
-        if (max <= 2) return 2;
-        if (max <= 10) return Math.ceil(max / 2) * 2;
-        var unit = Math.pow(10, Math.floor(Math.log10(max)));
-        return Math.ceil(max / unit) * unit;
-      };
-      state.historyBarH = function (d, field) {
-        if (!d || !historyMaxes[field]) return 0;
-        // Zero (or missing) is 0px: the baseline is drawn separately. A non-zero day keeps at least 1px.
-        if (!d[field]) return 0;
-        return Math.max(1, Math.round((d[field] / state.axisMax(field)) * 140));
-      };
-      state.historyRange = function (field) {
-        return { min: historyMins[field], max: historyMaxes[field] };
-      };
-      var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-      state.historyLabel = function (d) {
-        if (!d || !d.date) return "";
-        var dt = new Date(d.date);
-        return MONTHS[dt.getUTCMonth()] + " " + dt.getUTCDate();
-      };
-      state.historyHasMissing = function () {
-        return !!(state.data && state.data.history || []).some(function (d) { return d && d._empty; });
-      };
-      state.firstDataIndex = function () {
-        var rows = (state.data && state.data.history) || [];
-        for (var i = 0; i < rows.length; i++) if (!rows[i]._empty) return i;
-        return rows.length;
-      };
-      state.usersFirst = function () {
-        var rows = (state.data && state.data.history) || [];
-        var i = state.firstDataIndex();
-        return rows[i] ? rows[i].nbUsers || 0 : 0;
-      };
-      state.usersGained = function () {
-        var rows = (state.data && state.data.history) || [];
-        return rows.reduce(function (sum, d) { return sum + (d._empty ? 0 : d.dailyUsers || 0); }, 0);
-      };
-      // A cumulative total under 10 users reads better as a number than as a chart.
-      state.usersTiny = function () { return (historyMaxes.nbUsers || 0) < 10; };
-      // Cumulative users as a step line / area anchored at 0, in a viewBox of (days x 140).
-      // A cumulative series on a 0-based axis is a flat slab; zoom the axis to the 30-day range
-      // (two "nice" steps that contain every value) so the growth is visible.
-      state.userAxis = function () {
-        var rows = ((state.data && state.data.history) || []).filter(function (d) { return d && !d._empty && d.nbUsers != null; });
-        if (!rows.length) return { lo: 0, hi: 1 };
-        var lo = Math.min.apply(null, rows.map(function (d) { return d.nbUsers; }));
-        var hi = Math.max.apply(null, rows.map(function (d) { return d.nbUsers; }));
-        var span = Math.max(hi - lo, 1);
-        var p = Math.pow(10, Math.floor(Math.log10(span / 2)));
-        var steps = [1, 2, 2.5, 5, 10, 20, 25, 50, 100].map(function (m) { return m * p; });
-        for (var i = 0; i < steps.length; i++) {
-          var a = Math.floor(lo / steps[i]) * steps[i];
-          if (a + 2 * steps[i] >= hi) return { lo: a, hi: a + 2 * steps[i] };
-        }
-        return { lo: 0, hi: state.axisMax("nbUsers") };
-      };
-      state.userStepPath = function (area) {
-        var rows = (state.data && state.data.history) || [];
-        var ax = state.userAxis();
-        var max = historyMaxes.nbUsers ? ax.hi - ax.lo : 0;
-        var start = state.firstDataIndex();
-        if (!max || start >= rows.length) return "";
-        var y = function (v) { return (140 - (((v || 0) - ax.lo) / max) * 140).toFixed(2); };
-        var d = area ? "M" + start + " 140" : "";
-        for (var i = start; i < rows.length; i++) {
-          var yy = y(rows[i].nbUsers);
-          d += (d ? " L" : "M") + i + " " + yy + " L" + (i + 1) + " " + yy;
-        }
-        if (area) d += " L" + rows.length + " 140 Z";
-        return d;
-      };
-
-      function load() {
-        state.loadPerformance();
-        state.loadCache();
-        http.get("/api/admin/errors/stats").then(function (r) { state.errorStats = r.data; }, function () { state.errorStats = null; });
-        http.get("/api/admin/overview").then(function (r) {
-          r.data.history = computeDailyHistory(r.data.history);
-          r.data.daily = {
-            today: todayDailyStats(r.data.history),
-          };
-          r.data.history = padHistory(r.data.history, 30);
-          r.data.daily = {
-            today: todayDailyStats(r.data.history),
-          };
-          state.data = r.data;
-          state.loading = false;
-          state.error = null;
-          historyMaxes = {};
-          historyMins = {};
-          (r.data.history || []).forEach(function (d) {
-            ["dailyPageViews", "dailyRepositories", "dailyUsers", "nbUsers"].forEach(function (k) {
-              if (!historyMaxes[k] || d[k] > historyMaxes[k]) historyMaxes[k] = d[k];
-              if (historyMins[k] == null || d[k] < historyMins[k]) historyMins[k] = d[k];
-            });
-          });
-        }, function (err) {
-          state.loading = false;
-          state.error = (err.data && err.data.error) || "Failed to load overview";
-        });
-      }
-
-      load();
-      var stop = interval(load, 30000);
-      state.on("dispose", function () { interval.cancel(stop); });
-    };
-
-// Admin repository meta lines ([data-meta-fit]): one fixed order (source · ref · conference · size · terms). Items
-// that don't fit on the line are hidden from the end, and a "+N" chip says how many, its tooltip listing them.
-function fitMetaLine(line) {
-  const chip = line.querySelector(":scope > .meta-more");
-  const items = [...line.querySelectorAll(":scope > .meta-item")];
-  items.forEach((el) => { el.removeAttribute("data-meta-hidden"); });
-  if (chip) { chip.hidden = true; chip.textContent = ""; chip.removeAttribute("title"); chip.removeAttribute("aria-label"); }
-  if (!line.clientWidth) return;
-  // Measure with the source at its natural width, so the tail yields before the repository name does.
-  line.classList.add("is-fitting");
-  if (line.scrollWidth <= line.clientWidth + 1) { line.classList.remove("is-fitting"); return; }
-  const hidden = [];
-  for (let i = items.length - 1; i >= 0 && line.scrollWidth > line.clientWidth + 1; i--) {
-    items[i].setAttribute("data-meta-hidden", "");
-    hidden.unshift(items[i]);
-    if (chip) {
-      const names = hidden.map((el) => el.dataset.metaLabel || el.textContent.trim().replace(/\s+/g, " "));
-      chip.hidden = false;
-      chip.textContent = "+" + hidden.length;
-      chip.title = names.join(" · ");
-      chip.setAttribute("aria-label", hidden.length + " more: " + names.join(", "));
-    }
-  }
-  line.classList.remove("is-fitting");
-}
-// Fits every meta line in the document while the calling controller's scope lives: on render changes, resize and
-// font load. The observer and listener are released with the scope (no work after the view is gone).
-function watchMetaLines(timers, listen) {
-  if (typeof document === "undefined" || typeof MutationObserver === "undefined" || !document.body) return;
-  let queued = false;
-  let observer = null;
-  const fitAll = () => {
-    queued = false;
-    if (!observer) return;
-    document.querySelectorAll("[data-meta-fit]").forEach(fitMetaLine);
-    observer.takeRecords();
+  state.statusCount = (status) => (state.data?.repos?.statusBreakdown || []).find((row) => row._id === status)?.count || 0;
+  // One group per status filter of the repository list, so the numbers match what its link shows.
+  const STATUS_GROUPS = { preparing: ["preparing", "download"], expired: ["expired", "expiring"], removed: ["removed", "removing"] };
+  state.statusTotal = (group) => (STATUS_GROUPS[group] || [group]).reduce((sum, status) => sum + state.statusCount(status), 0);
+  // A zero count draws no segment; a tiny non-zero count still gets a visible sliver.
+  state.barPct = (group) => {
+    const total = state.data?.repos?.total, count = state.statusTotal(group);
+    return total && count ? Math.max(0.4, (count / total) * 100) : 0;
   };
-  const queue = () => { if (!queued && observer) { queued = true; timers.timeout(fitAll, 30); } };
-  observer = new MutationObserver((records) => {
-    if (records.some((r) => !(r.target.closest && r.target.closest(".meta-more")))) queue();
-  });
-  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-  onScopeDispose(() => { observer.disconnect(); observer = null; });
-  listen(window, "resize", queue);
-  if (document.fonts?.ready) document.fonts.ready.then(queue);
-  queue();
-}
+
+  // What an admin should look at first, each entry linking to the page that deals with it.
+  state.attention = () => {
+    const items = [], n = formatNumber, plural = (count, one, many) => count === 1 ? one : many;
+    const errors = state.errorStats?.severity?.error || 0;
+    if (errors) items.push({ value: n(errors), text: plural(errors, "server error in 24 h", "server errors in 24 h"), href: "/admin/errors", bad: true });
+    const broken = state.data?.repos?.recentErrors24h || 0;
+    if (broken) items.push({ value: n(broken), text: plural(broken, "repository failed in 24 h", "repositories failed in 24 h"), href: "/admin/repositories?status=error&sort=statusDate", bad: true });
+    for (const [key, label] of [["download", "download"], ["remove", "removal"], ["cache", "cache cleanup"]]) {
+      const failed = state.data?.queues?.[key]?.failed || 0;
+      if (failed) items.push({ value: n(failed), text: `failed ${label} ${plural(failed, "job", "jobs")}`, href: `/admin/queues?queue=${key}&state=failed`, bad: true });
+    }
+    for (const [label, value] of [["CPU", state.data?.system?.cpuPercent], ["memory", state.data?.system?.memPercent], ["disk", state.data?.system?.diskPercent]])
+      if (value > 90) items.push({ value: value + "%", text: `${label} used on the server`, href: "/admin/performance", bad: true });
+    return items;
+  };
+
+  state.errorRows = () => (state.errorStats?.buckets || []).map((bucket) => ({
+    label: `${clockLabel(bucket.hour - 3600000)}–${clockLabel(bucket.hour)}`, tick: clockLabel(bucket.hour - 3600000), values: { error: bucket.error || 0, warn: bucket.warn || 0 },
+  }));
+
+  function computeDailyHistory(history) {
+    var rows = history || [];
+    return rows.map(function (d, i) {
+      var previous = rows[i - 1] || {};
+      var row = Object.assign({}, d);
+      row.dailyRepositories = i ? Math.max(0, (d.nbRepositories || 0) - (previous.nbRepositories || 0)) : 0;
+      row.dailyUsers = i ? Math.max(0, (d.nbUsers || 0) - (previous.nbUsers || 0)) : 0;
+      row.dailyPageViews = i ? Math.max(0, (d.nbPageViews || 0) - (previous.nbPageViews || 0)) : 0;
+      return row;
+    });
+  }
+
+  function todayDailyStats(history) {
+    var latest = history && history.length ? history[history.length - 1] : {};
+    return {
+      repositories: latest.dailyRepositories || 0,
+      users: latest.dailyUsers || 0,
+      pageViews: latest.dailyPageViews || 0,
+    };
+  }
+
+  // Always show a full 30-day axis; days before data exists are empty slots.
+  function padHistory(rows, days) {
+    if (!rows || !rows.length) return rows;
+    var last = new Date(rows[rows.length - 1].date);
+    if (isNaN(last)) return rows;
+    var byDay = {};
+    rows.forEach(function (r) { byDay[new Date(r.date).toISOString().slice(0, 10)] = r; });
+    var out = [];
+    for (var i = days - 1; i >= 0; i--) {
+      var dt = new Date(last.getTime() - i * 86400000);
+      var key = dt.toISOString().slice(0, 10);
+      out.push(byDay[key] || { date: dt.toISOString(), _empty: true, dailyPageViews: 0, dailyRepositories: 0, dailyUsers: 0, nbUsers: 0 });
+    }
+    return out;
+  }
+  const historyLabel = (day) => { const date = new Date(day.date); return MONTHS[date.getUTCMonth()] + " " + date.getUTCDate(); };
+  state.historyRows = (field) => (state.data?.history || []).map((day) => ({ label: historyLabel(day), values: { n: day[field] || 0 }, missing: !!day._empty }));
+  state.historySum = (field) => (state.data?.history || []).reduce((sum, day) => sum + (day[field] || 0), 0);
+
+  function load() {
+    http.get("/api/admin/errors/stats").then((r) => { state.errorStats = r.data; }, () => { state.errorStats = null; });
+    http.get("/api/admin/overview").then((r) => {
+      const history = padHistory(computeDailyHistory(r.data.history), 30);
+      state.data = { ...r.data, history, daily: { today: todayDailyStats(history) } };
+      state.loading = false;
+      state.error = null;
+    }, (err) => {
+      state.loading = false;
+      state.error = (err.data && err.data.error) || "Failed to load overview";
+    });
+  }
+  load();
+  const stop = interval(load, 30000);
+  state.on("dispose", () => interval.cancel(stop));
+};
 
 // Billing: subscriptions, sales and webhook health. Amounts arrive in minor units per currency
 // (Stripe's unit_amount) and are never added across currencies.
@@ -1879,16 +1356,7 @@ export const billingAdminController = function (state, http, location) {
       state.revenueOn = () => !!state.summary?.revenue?.available;
       state.planName = (id) => ((state.summary?.plans || []).find((p) => p.planId === id) || {}).name || BILLING_PLAN_NAMES[id] || id;
 
-      // Stacked sales chart: one column per bucket, scaled to a rounded axis maximum.
       state.bucketTotal = (d) => d ? d.subscription + d.repository + d.conference : 0;
-      state.chartMax = () => {
-        const peak = Math.max(0, ...(state.summary?.series || []).map(state.bucketTotal));
-        if (peak <= 4) return 4;
-        const step = Math.pow(10, Math.floor(Math.log10(peak)));
-        // An even maximum keeps the midline label a whole number.
-        return [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((m) => m * step).find((v) => v >= peak && v % 2 === 0) || 10 * step;
-      };
-      state.segmentPct = (d, family) => d && d[family] ? (d[family] / state.chartMax()) * 100 : 0;
       state.familyTotal = (family) => (state.summary?.series || []).reduce((n, d) => n + d[family], 0);
       const addMoney = (into, amounts) => { for (const [c, v] of Object.entries(amounts || {})) into[c] = (into[c] || 0) + v; return into; };
       state.familyRevenue = (family) => (state.summary?.series || []).reduce((m, d) => addMoney(m, d.revenue?.[family]), {});
@@ -1908,26 +1376,21 @@ export const billingAdminController = function (state, http, location) {
         if (state.period === "12m" || state.period === "all" || date.getUTCFullYear() !== new Date().getUTCFullYear()) opts.year = "numeric";
         return (state.summary?.bucket === "week" ? "Week of " : "") + date.toLocaleDateString(undefined, opts);
       };
-      // One line per family with its count and list-price revenue, then the
-      // bucket total per currency. The tooltip is monospace, so padding aligns columns.
-      state.bucketTip = (d) => {
-        const total = state.bucketTotal(d);
-        const head = state.bucketLabel(d) + " · " + (total ? total + (total === 1 ? " sale" : " sales") : "no sales");
-        if (!total) return head;
-        const revenue = state.revenueOn();
-        const rows = BILLING_FAMILIES.filter((f) => d[f.id]).map((f) => [f.label, String(d[f.id]), revenue ? moneyParts(d.revenue?.[f.id]).join(" · ") : ""]);
+      // Chart rows: sales per family, the tooltip adding their list-price revenue and the bucket total.
+      state.salesRows = () => (state.summary?.series || []).map((d) => {
+        const revenue = state.revenueOn(), total = state.bucketTotal(d);
         const sum = BILLING_FAMILIES.reduce((m, f) => addMoney(m, d.revenue?.[f.id]), {});
-        const footer = !revenue ? ["Revenue unavailable"]
-          : [...(moneyParts(sum).length ? ["Total " + moneyParts(sum).join(" · ")] : []), ...(d.missing ? [d.missing + (d.missing === 1 ? " sale" : " sales") + " without a known price"] : [])];
-        const width = (i) => Math.max(...rows.map((r) => r[i].length));
-        const lines = rows.map((r) => (r[0].padEnd(width(0)) + "  " + r[1].padStart(width(1)) + (r[2] ? "  " + r[2] : "")).trimEnd());
-        return [head, ...lines, ...footer].join("\n");
-      };
-      // Tips near the edges open inward so they stay inside the card.
-      state.tipSide = (index) => {
-        const n = (state.summary?.series || []).length;
-        return n < 3 ? "" : index < n / 4 ? "tip-start" : index >= n * 3 / 4 ? "tip-end" : "";
-      };
+        return {
+          label: state.bucketLabel(d), tick: state.bucketLabel(d).replace(/^Week of /, ""),
+          values: Object.fromEntries(BILLING_FAMILIES.map((f) => [f.id, d[f.id] || 0])),
+          tips: Object.fromEntries(BILLING_FAMILIES.map((f) => [f.id, [formatNumber(d[f.id] || 0), ...(revenue && d[f.id] ? moneyParts(d.revenue?.[f.id]) : [])].join(" · ")])),
+          notes: !total ? [] : !revenue ? ["Revenue unavailable"] : [
+            ...(moneyParts(sum).length ? ["Total " + moneyParts(sum).join(" · ")] : []),
+            ...(d.missing ? [d.missing + (d.missing === 1 ? " sale" : " sales") + " without a known price"] : []),
+          ],
+        };
+      });
+      state.salesSeries = () => BILLING_FAMILIES.map((f, i) => ({ key: f.id, label: f.label, tone: i + 1, note: state.legendText(f.id) }));
       state.bucketName = () => ({ day: "day", week: "week", month: "month" })[state.summary?.bucket] || "day";
       state.seriesSales = () => (state.summary?.series || []).reduce((n, d) => n + state.bucketTotal(d), 0);
 
@@ -2052,7 +1515,7 @@ export const billingAdminController = function (state, http, location) {
       state.packPartsTitle = (g) => "Paper pack: " + (g.parts || []).map((p) => state.planName(p.planId)).join(", ");
       state.statusText = (g) => (g.status || "unknown").replace(/_/g, " ");
       state.revocationText = (reason) => reason === "dispute" ? "Disputed" : reason === "full_refund" ? "Refunded" : "Revoked";
-      state.scopeHref = (scope) => scope?.kind === "repo" ? "/admin/repositories?search=" + encodeURIComponent(scope.id)
+      state.scopeHref = (scope) => scope?.kind === "repo" ? adminTo.repo(scope.id)
         : scope?.kind === "conference" ? "/conference/" + encodeURIComponent(scope.id) : null;
 
       let grantsRequest = 0;
@@ -2158,8 +1621,7 @@ export const emailsAdminController = function (state, http, location) {
   state.emailPageCount = () => state.emailTotal() == null ? null : Math.max(1, Math.ceil(state.emailTotal() / 25));
   state.emailDayTotal = (day) => statuses.reduce((sum, key) => sum + (Number(day[key]) || 0), 0);
   state.emailChartTotal = () => (state.emailSummary?.series || []).reduce((total, day) => total + state.emailDayTotal(day), 0);
-  state.jumpToEmailHistory = () => { const heading = browser?.document?.querySelector("#email-history-title"); if (heading) { heading.focus({ preventScroll: true }); heading.scrollIntoView({ block: "start" }); } };
-  state.emailChartMax = () => Math.max(1, ...(state.emailSummary?.series || []).map(state.emailDayTotal));
+  state.emailRowsPerDay = () => (state.emailSummary?.series || []).map((day) => ({ label: state.emailDayLabel(day), values: { accepted: day.accepted, rejected: day.rejected, open: (day.unknown || 0) + (day.sending || 0) } }));
   state.emailDayLabel = (day) => {
     const value = typeof day === "string" ? day : day?.date;
     if (!value) return "";
@@ -2237,12 +1699,6 @@ export const emailsAdminController = function (state, http, location) {
   state.applyEmailFilters = () => { appliedSearch = state.emailSearch.trim(); return state.refreshEmails(); };
   state.setEmailStatus = (value) => { state.emailState = statuses.includes(value) ? value : ""; return state.loadEmails(); };
   state.clearEmailFilters = () => { state.emailState = ""; state.emailKind = ""; state.emailSearch = ""; state.emailPeriod = "7d"; return state.applyEmailFilters(); };
-  let navTimer;
-  if (browser?.setTimeout) navTimer = browser.setTimeout(() => {
-    const nav = browser.document?.querySelector(".emails-page .admin-nav");
-    const active = nav?.querySelector('[aria-current="page"]');
-    if (nav && active) nav.scrollLeft = Math.max(0, active.offsetLeft - nav.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);
-  }, 0);
-  state.on("dispose", () => { disposed = true; generation++; summaryGeneration++; if (navTimer != null) browser.clearTimeout(navTimer); });
+  state.on("dispose", () => { disposed = true; generation++; summaryGeneration++; });
   state.refreshEmails();
 };

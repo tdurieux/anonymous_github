@@ -1,4 +1,5 @@
 import { nextTick } from "vue";
+import { chartTicks, tickIndexes } from "./admin-chart.js";
 
 // Admin › Logs: LogsQL search over central logs (GET /api/admin/logs/query,
 // /hits and /facets). Query and time range live in the URL so links are shareable:
@@ -234,7 +235,8 @@ export const logsAdminController = function (state, http, location, interval) {
 
   // ---- Histogram ----------------------------------------------------------
   state.buckets = () => histogramBuckets(state.logHits, ran.start, ran.end);
-  state.bucketMax = () => Math.max(1, ...state.buckets().map(bucket => bucket.total));
+  state.histTicks = () => chartTicks(Math.max(1, ...state.buckets().map(bucket => bucket.total)));
+  state.bucketMax = () => state.histTicks().at(-1);
   state.histSegments = bucket => ["error", "warn", "info", "debug", "other"].filter(key => bucket.counts[key]).map(key => ({ key, height: bucket.counts[key] / state.bucketMax() * 100 }));
   state.bucketLabel = bucket => `${fmtTime(new Date(bucket.t).toISOString(), true)}: ${state.logNumber(bucket.total)} records` +
     ["error", "warn"].filter(key => bucket.counts[key]).map(key => `, ${state.logNumber(bucket.counts[key])} ${key === "warn" ? "warnings" : "errors"}`).join("");
@@ -243,7 +245,7 @@ export const logsAdminController = function (state, http, location, interval) {
     const buckets = state.buckets();
     if (!buckets.length) return [];
     const withDate = buckets.at(-1).t - buckets[0].t > 86400000;
-    return [0, Math.floor(buckets.length / 2), buckets.length - 1].map(i => fmtTime(new Date(buckets[i].t).toISOString(), withDate).replace(/\.\d{3}$/, "").replace(/:\d{2}$/, ""));
+    return tickIndexes(buckets.length, 5).map(i => ({ at: i / Math.max(1, buckets.length - 1) * 100, label: fmtTime(new Date(buckets[i].t).toISOString(), withDate).replace(/\.\d{3}$/, "").replace(/:\d{2}$/, "") }));
   };
   function narrow(from, to) {
     const buckets = state.buckets();

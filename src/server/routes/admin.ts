@@ -1168,7 +1168,7 @@ router.get("/repos", async (req, res) => {
     page,
     total,
     sort,
-    results,
+    results: await withOwnerNames(results),
     statusCounts,
     totalSize: statusCounts.reduce(
       (total, row) => total + (row.storage || 0),
@@ -1176,6 +1176,41 @@ router.get("/repos", async (req, res) => {
     ),
   });
 });
+
+// Repositories store the owner's _id; admin pages show and link the username.
+async function withOwnerNames(repos: { owner?: unknown; toJSON(): object }[]) {
+  const ids = [...new Set(repos.map((repo) => String(repo.owner || "")).filter(Boolean))];
+  const owners = ids.length ? await UserModel.find({ _id: { $in: ids } }, { username: 1 }).lean() : [];
+  const names = new Map(owners.map((owner) => [String(owner._id), owner.username]));
+  return repos.map((repo) => ({ ...repo.toJSON(), ownerName: names.get(String(repo.owner)) }));
+}
+
+// One repository with its owner and its queue jobs, for the admin repository page.
+router.get(
+  "/repos/:repoId",
+  async (req: express.Request, res: express.Response) => {
+    const repo = await getRepo(req, res, { nocheck: true });
+    if (!repo) return;
+    try {
+      const queues = [["download", downloadQueue], ["remove", removeQueue], ["cache", cacheQueue]] as const;
+      const [owner, jobs] = await Promise.all([
+        UserModel.findById(repo.model.owner, { username: 1, photo: 1, status: 1, isAdmin: 1 }).lean(),
+        Promise.all(queues.map(async ([key, queue]) => {
+          const job = await queue?.getJob(`repo-${repo.repoId}`).catch(() => undefined);
+          return job ? { queue: key, id: job.id, state: await job.getState(), failedReason: job.failedReason, timestamp: job.timestamp } : null;
+        })),
+      ]);
+      res.json({
+        ...repo.model.toJSON(),
+        ownerName: owner?.username,
+        ownerInfo: owner && { username: owner.username, photo: owner.photo, status: owner.status, isAdmin: !!owner.isAdmin },
+        jobs: jobs.filter(Boolean),
+      });
+    } catch (error) {
+      handleError(error, res, req);
+    }
+  }
+);
 
 // delete a repository
 router.delete(
