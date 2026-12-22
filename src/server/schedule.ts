@@ -1,7 +1,7 @@
 import { REPOSITORY_ID_COLLATION } from "../core/repository-id";
 import { reconcileNeverExpiration } from "../core/billing/expiration";
 import { HydratedDocument, Model, QueryFilter } from "mongoose";
-import * as schedule from "node-schedule";
+import * as schedule from "../core/schedule";
 import AnonymizedGistModel from "../core/model/anonymizedGists/anonymizedGists.model";
 import AnonymizedPullRequestModel from "../core/model/anonymizedPullRequests/anonymizedPullRequests.model";
 import Gist from "../core/Gist";

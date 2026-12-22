@@ -1,4 +1,4 @@
-import * as schedule from "node-schedule";
+import * as schedule from "../schedule";
 import config from "../../config";
 import { BillingEvent, BillingAccount } from "./models";
 import { processBillingInbox, billingHealth, billingFailure } from "./events";
