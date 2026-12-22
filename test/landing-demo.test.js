@@ -1,4 +1,5 @@
 const { expect } = require("chai");
+const { setTimeout, clearTimeout } = require("node:timers");
 const path = require("node:path");
 const vm = require("node:vm");
 const { buildSync } = require("esbuild");
