@@ -172,6 +172,8 @@
   stroke-linejoin: round;
 }
 .lp-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: none; cursor: ew-resize; touch-action: pan-y; -webkit-appearance: none; appearance: none; }
+/* It covers the whole stage, so the fill every focused input gets would hide both readings. */
+.lp-stage .lp-range { background-color: transparent !important; }
 .lp-range::-webkit-slider-runnable-track { height: 100%; background: none; }
 .lp-range::-webkit-slider-thumb { -webkit-appearance: none; width: 44px; height: 100%; background: none; border: 0; box-shadow: none; }
 .lp-range::-moz-range-track { height: 100%; background: none; }

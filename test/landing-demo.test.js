@@ -98,4 +98,13 @@ describe("landing page demo", () => {
     expect(saved.addTerms).to.not.include("Ada Lovelace");
     expect(saved.addTerms.some(term => term.includes("C\\+\\+"))).to.equal(true);
   });
+
+  it("keeps the comparison visible while its slider has focus", () => {
+    // The slider lies over the whole stage, and focused inputs get an opaque fill.
+    const css = require("fs").readFileSync("public/css/base.min.css", "utf8");
+    const { window } = new (require("jsdom").JSDOM)(`<style>${css}</style><div class="lp-stage"><input class="lp-range" type="range"></div><input id="other">`);
+    const fill = element => { element.focus(); return window.getComputedStyle(element).backgroundColor; };
+    expect(fill(window.document.querySelector(".lp-range"))).to.not.equal(fill(window.document.querySelector("#other")));
+    expect(fill(window.document.querySelector(".lp-range"))).to.match(/^(?:transparent|none|rgba\(0, 0, 0, 0\)|)$/);
+  });
 });
