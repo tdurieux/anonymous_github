@@ -516,6 +516,11 @@
           </div>
           <button type="button" class="btn btn-outline-ink mobile-preview-jump" @click="selectMobilePane('preview')">Review preview <span aria-hidden="true">→</span></button>
           <div class="anonymize-submit-bar" v-show="detectedType">
+            <div id="checkout-finish" class="checkout-finish" role="status" v-if="paidCheckoutRepoId &amp;&amp; detectedType === 'repo' &amp;&amp; !isUpdate">
+              <strong>Payment received. One step left.</strong>
+              Your link is not created yet. Press <b>Create anonymous link</b> to publish <code>{{ paidCheckoutRepoId }}</code>.
+              <span v-if="repoId !== paidCheckoutRepoId">Your purchase applies to the ID <code>{{ paidCheckoutRepoId }}</code>. Change the ID back, or the paid option will not apply.</span>
+            </div>
             <template v-if="detectedType === 'repo'">
               <button type="button" class="btn btn-ink" v-if="billingPending" @click="refreshBilling()" :disabled="billingBusy">Check payment status</button>
               <button type="submit" class="btn btn-ink" v-else :disabled="sourceLoading || !sourceReady() || billingBusy || hostingSaving || billingLoading || (hostingNeedsPayment() &amp;&amp; ((!authorPlans().length &amp;&amp; !hostingOneTime()) || billing?.checkoutEnabled === false))" @click.prevent="submitForm($event, () =&gt; { submitRepository($event) })">{{ hostingSaving ? 'Saving draft…' : hostingNeedsPayment() ? 'Continue to checkout' : isUpdate ? 'Save changes' : 'Create anonymous link' }}</button>
@@ -535,7 +540,7 @@
             </button>
             <p class="submit-reason" role="status" v-if="submitBlockedReason()">{{ submitBlockedReason() }}</p>
             <p class="checkout-return-note" v-if="hostingNeedsPayment() &amp;&amp; !billingPending">You pay in Stripe, then come back here to finish.</p>
-            <div class="draft-status" role="status" v-if="draftRestored">Your unsaved draft was restored. <button type="button" class="draft-discard" @click="discardDraft()">Discard draft</button></div>
+            <div class="draft-status" role="status" v-if="draftRestored &amp;&amp; !paidCheckoutRepoId">Your unsaved draft was restored. <button type="button" class="draft-discard" @click="discardDraft()">Discard draft</button></div>
             <div class="draft-status" v-else-if="unsavedChanges &amp;&amp; sourceReady()">{{ draftSaved ? "Draft saved ·" : "Unsaved changes ·" }} <button type="button" class="draft-discard" @click="discardDraft()">{{ isUpdate ? "Restore saved" : "Discard" }}</button></div>
           </div>
         </form>

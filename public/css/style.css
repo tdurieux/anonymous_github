@@ -4854,6 +4854,9 @@ textarea::selection {
 
 /* Bootstrap's muted utility must use the same accessible colors as our copy. */
 .text-muted { color: var(--ink-muted) !important; }
+.checkout-finish { flex-basis: 100%; padding: 12px 14px; border: 1px solid var(--accent, currentColor); border-radius: 8px; background: var(--accent-soft, transparent); font-size: 14px; line-height: 1.5; }
+.checkout-finish strong { display: block; }
+.checkout-finish span { display: block; margin-top: 4px; }
 .draft-status { font-size: 13px; color: var(--ink-muted); display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 10px 0; }
 .anonymize-preview-status { padding: 20px 32px; color: var(--ink-muted); }
 .anonymize-preview-status p { margin: 0 0 12px; }
