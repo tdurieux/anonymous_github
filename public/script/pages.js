@@ -1159,6 +1159,16 @@ export const anonymizeController = function (state, http, html, params, location
       let restoredCheckoutConference = null;
       let checkoutDraftId = null;
       let checkoutDraftSnapshot = null;
+      // Set after returning from a paid checkout until the link is created:
+      // paying does not create the repository, the author still has to submit.
+      state.paidCheckoutRepoId = null;
+      const warnUnfinishedCheckout = (event) => {
+        if (!state.paidCheckoutRepoId) return;
+        event.preventDefault();
+        event.returnValue = "";
+      };
+      window.addEventListener("beforeunload", warnUnfinishedCheckout);
+      state.on?.("dispose", () => window.removeEventListener("beforeunload", warnUnfinishedCheckout));
       state.hostingReview = false;
       state.previewExpanded = false;
       state.taskValidationError = "";
@@ -1211,7 +1221,11 @@ export const anonymizeController = function (state, http, html, params, location
       setupBilling(state, http, async () => {
         await loadHostingQuota();
         state.hostingQuotaBlocked = false;
-      }, { confirmedMessage: "Hosting status refreshed. Your draft is ready to continue." });
+      }, { get confirmedMessage() {
+        return state.paidCheckoutRepoId
+          ? `Payment confirmed. Your link is not created yet: press Create anonymous link to publish ${state.paidCheckoutRepoId}.`
+          : "Hosting status refreshed. Your draft is ready to continue.";
+      } });
       loadHostingQuota().catch(() => {});
       state.authorPlans = () => (state.billing?.plans || []).filter(p => ["author_monthly", "author_annual"].includes(p.id));
       // A paid, open conference hosts the submission instead of the author.
@@ -1884,6 +1898,8 @@ export const anonymizeController = function (state, http, html, params, location
             checkoutDraftSnapshot = JSON.stringify(draft.checkpoint());
             state.draftRestored = true;
             state.hostingReview = true;
+            state.paidCheckoutRepoId = saved.values.repoId || null;
+            if (state.paidCheckoutRepoId) nextTick(() => document.getElementById("checkout-finish")?.scrollIntoView?.({ block: "center" }));
             if (state.sourceUrl) await refreshGitHubAccess();
             // Consume the return token so revisiting the form cannot overwrite newer edits.
             location.replace?.(location.path());
@@ -3114,7 +3130,7 @@ export const anonymizeController = function (state, http, html, params, location
         resetValidity();
         const url = state.isUpdate ? "/api/repo/" + state.repoId : "/api/repo/";
         http.post(url, payload, { headers: { "Content-Type": "application/json" } }).then(
-          () => { draft.clear(); window.location.href = "/status/" + state.repoId; },
+          () => { draft.clear(); state.paidCheckoutRepoId = null; window.location.href = "/status/" + state.repoId; },
           (error) => {
             if (error.data) {
               // The hosting section explains a hosting limit and offers the fix.

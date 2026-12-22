@@ -1186,6 +1186,17 @@ describe("Vue 3 UI", function () {
     expect(ui.window.document.querySelector("#sourceUrl")._field.binding.state.hostingNeedsPayment()).to.equal(false);
     expect(ui.window.document.querySelector("#repository-hosting").textContent).to.include("subscription is active");
     expect(ui.requests.some(r => r.method === "POST" && r.url.pathname === "/api/repo/")).to.equal(false);
+    // Paying does not create the link: the page must say the last step is still needed.
+    const state = ui.window.document.querySelector("#sourceUrl")._field.binding.state;
+    const finish = ui.window.document.querySelector("#checkout-finish");
+    expect(state.paidCheckoutRepoId).to.equal("saved-repo");
+    expect(finish.textContent).to.include("Payment received").and.include("Create anonymous link").and.include("saved-repo");
+    expect(ui.window.document.querySelector(".anonymize-submit-bar").textContent).not.to.include("Your unsaved draft was restored");
+    const leaving = new ui.window.Event("beforeunload", { cancelable: true });
+    ui.window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).to.equal(true);
+    state.repoId = "other-id"; await delay(10);
+    expect(ui.window.document.querySelector("#checkout-finish").textContent).to.include("Change the ID back");
     expect(ui.errors).to.deep.equal([]);
   });
   it("keeps all settings and the live preview visible in the split workspace", async () => {
