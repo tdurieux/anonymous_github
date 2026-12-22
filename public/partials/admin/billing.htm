@@ -1,29 +1,13 @@
-<div class="container paper-page admin-page overview-page billing-page">
-  <header class="page-head">
-  <div class="paper-crumbs"><a href="/admin/">Admin</a> &nbsp;/&nbsp; <span class="here">Billing</span></div>
-  <div class="ov-header page-head-main">
-    <h1 class="paper-page-title">Billing</h1>
-  </div>
-  </header>
-
-  <nav class="admin-nav">
-    <a href="/admin/"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chart"></use></svg> Overview</a>
-    <a href="/admin/repositories"><svg class="ui-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg> Repositories</a>
-    <a href="/admin/users"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-users"></use></svg> Users</a>
-    <a href="/admin/conferences"><svg class="ui-icon" aria-hidden="true"><use href="#project-icon-conference"></use></svg> Conferences</a>
-    <a href="/admin/billing" class="active"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-card"></use></svg> Billing</a>
-    <a href="/admin/queues"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-list"></use></svg> Queues</a>
-    <a href="/admin/emails"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-mail"></use></svg> Emails</a>
-    <a href="/admin/errors"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-bug"></use></svg> Errors</a>
-    <a href="/admin/logs"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-outline"></use></svg> Logs</a>
-  </nav>
-
-  <div class="bl-toolbar">
-    <div class="seg-filter" role="radiogroup" aria-label="Period">
-      <button type="button" role="radio" class="seg-chip" v-for="p in periods" :key="p.id" :class="{ active: period === p.id }" :aria-checked="period === p.id" @click="setPeriod(p.id)">{{ p.label }}</button>
+<div class="container paper-page admin-page billing-page">
+  <header class="admin-head">
+    <div class="admin-head-main">
+      <h1 class="admin-title">Billing</h1>
+      <p class="admin-head-note" v-if="summary">Sales are new checkouts and subscriptions. Revenue uses Stripe list prices; renewals count toward MRR.</p>
     </div>
-    <p class="bl-basis" v-if="summary">Sales are new checkouts and subscriptions. Revenue uses Stripe list prices; renewals count toward MRR.</p>
-  </div>
+    <div class="admin-head-actions"><div class="seg-filter" role="radiogroup" aria-label="Period">
+      <button type="button" role="radio" class="seg-chip" v-for="p in periods" :key="p.id" :class="{ active: period === p.id }" :aria-checked="period === p.id" @click="setPeriod(p.id)">{{ p.label }}</button>
+    </div></div>
+  </header>
 
   <div class="ov-performance-message ov-performance-warning bl-message" role="alert" v-if="summaryError">
     <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-warning"></use></svg>
@@ -90,29 +74,8 @@
   </section>
 
   <!-- ── Sales over time ─────────────────────────────────────── -->
-  <section class="ov-chart-card bl-chart-card" v-if="summary">
-    <div class="ov-chart-head">
-      <span class="ov-chart-title">Sales per {{ bucketName() }} &middot; {{ periodPhrase() }}</span>
-      <span class="ov-chart-legends" v-if="seriesSales()">
-        <span class="ov-chart-legend" v-for="f in families" :key="f.id"><span class="bl-swatch" :class="'bl-' + f.id" aria-hidden="true"></span>{{ f.label }} &middot; {{ legendText(f.id) }}</span>
-      </span>
-    </div>
-    <template v-if="seriesSales()">
-      <div class="ov-spark-bars ov-has-axis bl-bars" :class="{ 'is-dense': summary.series.length &gt; 45 }" role="img" :aria-label="fmt?.number(seriesSales()) + ' sales, ' + periodPhrase() + ', by plan family'">
-        <div class="ov-yaxis" aria-hidden="true"><span>{{ fmt?.number(chartMax()) }}</span><span>{{ fmt?.number(chartMax() / 2) }}</span><span>0</span></div>
-        <div class="ov-spark-col has-tip bl-col" v-for="(d, index) in summary.series" :key="index" :data-tip="bucketTip(d)" :class="[tipSide(index), { 'is-zero': !bucketTotal(d) }]">
-          <span class="bl-stack" :style="{ height: (bucketTotal(d) / chartMax() * 100) + '%' }">
-            <i v-for="f in families" :key="f.id" v-show="d[f.id]" :class="'bl-' + f.id" :style="{ flexGrow: d[f.id] }"></i>
-          </span>
-        </div>
-      </div>
-      <div class="ov-spark-x bl-x">
-        <span>{{ bucketLabel(summary.series[0]) }}</span>
-        <span>{{ bucketLabel(summary.series[Math.floor(summary.series.length / 2)]) }}</span>
-        <span>{{ bucketLabel(summary.series[summary.series.length - 1]) }}</span>
-      </div>
-    </template>
-    <p class="ov-performance-empty bl-empty" v-else role="status">No sales {{ period === 'all' ? 'yet' : 'in the ' + periodPhrase() }}.</p>
+  <section class="ov-panel-card bl-chart-card" v-if="summary">
+    <admin-chart :title="'Sales per ' + bucketName()" :summary="periodPhrase()" :rows="salesRows()" :series="salesSeries()" :height="180" :ticks="5" :empty="'No sales ' + (period === 'all' ? 'yet' : 'in the ' + periodPhrase()) + '.'"></admin-chart>
   </section>
 
   <!-- ── By plan ─────────────────────────────────────────────── -->
@@ -195,12 +158,6 @@
             <option v-for="s in statuses" :key="s" :value="s">{{ s.replace(/_/g, ' ') }}</option>
           </select>
         </span>
-        <span class="admin-filter-spacer"></span>
-        <span class="admin-filter-inline" aria-label="Pagination" v-if="totalPage &gt; 1">
-          <button class="btn btn-sm btn-icon" type="button" @click="query.page = Math.max(1, query.page - 1)" :disabled="query?.page &lt;= 1" aria-label="Previous page"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-left"></use></svg></button>
-          <span class="bl-page">{{ query?.page }}/{{ totalPage || 1 }}</span>
-          <button class="btn btn-sm btn-icon" type="button" @click="query.page = Math.min(totalPage, query.page + 1)" :disabled="query?.page &gt;= totalPage" aria-label="Next page"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-right"></use></svg></button>
-        </span>
       </div>
       <div class="admin-filter-row" v-if="chips?.length">
         <div class="admin-active-chips">
@@ -242,18 +199,17 @@
     </div>
     <div class="admin-empty" v-if="total &lt; 0 &amp;&amp; !grantsError">Loading subscriptions and purchases&hellip;</div>
 
-    <div class="admin-toolbar bl-pager" v-if="total &gt; 0">
-      <span aria-hidden="true"></span>
+    <div class="admin-pager" v-if="total &gt; 0">
+      <span class="admin-filter-inline">
+        <label for="bl-limit">Per page</label>
+        <select id="bl-limit" class="form-control form-control-sm" v-field="{ state: viewState, set: value =&gt; { query.limit = value }, value: query?.limit, form: null, options: {} }"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select>
+      </span>
       <div class="pagination-compact" v-if="totalPage &gt; 1">
         <button class="btn btn-sm" @click="query.page = Math.max(1, query.page - 1)" :disabled="query?.page &lt;= 1"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-left"></use></svg> Previous</button>
         <input type="number" class="form-control form-control-sm" min="1" style="width: 56px;" aria-label="Page" v-field="{ state: viewState, set: value =&gt; { query.page = value }, value: query?.page, form: null, options: {} }" :max="(totalPage)">
         <span>of {{ totalPage }}</span>
         <button class="btn btn-sm" @click="query.page = Math.min(totalPage, query.page + 1)" :disabled="query?.page &gt;= totalPage">Next <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-right"></use></svg></button>
       </div>
-      <span class="admin-filter-inline">
-        <label for="bl-limit">Per page</label>
-        <select id="bl-limit" class="form-control form-control-sm" v-field="{ state: viewState, set: value =&gt; { query.limit = value }, value: query?.limit, form: null, options: {} }"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select>
-      </span>
     </div>
   </section>
 </div>

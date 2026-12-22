@@ -39,6 +39,7 @@ import mongoose from "mongoose";
 
 import { createReviewCapabilities } from "./service/review-capabilities";
 
+import { isAppPath, renderPage, robotsTxt, searchIndexing, sitemapXml } from "./search-indexing";
 import { createReviewConsentPage, isReviewConsentPagePath } from "./review-consent-page";
 
 const reviewConsentPage = createReviewConsentPage();
@@ -74,8 +75,27 @@ function getIndexHtml(): string {
     .replace("__CORE_JS__", asset("core.min.js"))
     .replace("__VENDOR_JS__", asset("vendor.min.js"))
     .replace("__MERMAID_JS__", asset("mermaid.min.js"))
-    .replace("__ALL_CSS__", asset("all.min.css"));
+    .replace("__BASE_CSS__", asset("base.min.css"));
   indexHtmlCache = html;
+  return html;
+}
+
+// The front page and the FAQ as signed-out visitors see them, rendered by the
+// build so that they can be read without JavaScript.
+const renderedPages: Record<string, string> = { "/": "home", "/faq": "faq" };
+const pageCache = new Map<string, string>();
+
+function getPage(path: string, signedIn: boolean): string {
+  const name = path.toLowerCase().replace(/\/+$/, "") || "/";
+  const rendered = signedIn || !Object.hasOwn(renderedPages, name) ? null : renderedPages[name];
+  if (!rendered) return renderPage(getIndexHtml(), path, config.APP_HOSTNAME);
+  let html = pageCache.get(name);
+  if (!html) {
+    const file = resolve("public", "rendered", `${rendered}.html`);
+    const content = existsSync(file) ? readFileSync(file, "utf-8") : "";
+    html = renderPage(getIndexHtml(), name, config.APP_HOSTNAME, content);
+    pageCache.set(name, html);
+  }
   return html;
 }
 
@@ -101,13 +121,17 @@ function indexResponse(req: express.Request, res: express.Response) {
       )}`
     );
   }
-  res.type("html").send(getIndexHtml());
+  if (!isAppPath(req.path)) res.status(404);
+  // The page depends on whether the visitor is signed in.
+  res.set("Cache-Control", "private, no-cache");
+  res.type("html").send(getPage(req.path, !!req.user));
 }
 
 export default async function start() {
   const app = express();
   app.use(healthGate(["/healthcheck", "/api/healthcheck"]));
   app.use(monitorRequests("api"));
+  app.use(searchIndexing);
   app.use(serverOptions);
   startPerformanceMonitoring("api", getAnonymizationPoolStats);
   app.set("query parser", "extended");
@@ -318,6 +342,13 @@ export default async function start() {
     }
   );
 
+  app.get("/robots.txt", (_req, res) => {
+    res.type("text/plain").send(robotsTxt(config.APP_HOSTNAME));
+  });
+  app.get("/sitemap.xml", (_req, res) => {
+    res.type("application/xml").send(sitemapXml(config.APP_HOSTNAME));
+  });
+
   app.use(
     express.static(join("public"), {
       etag: true,
@@ -326,6 +357,11 @@ export default async function start() {
         // must permit anonymous cross-origin requests without relaxing CSP.
         if (/[/\\]css[/\\]fonts[/\\]KaTeX_[^/\\]+\.(?:woff2?|ttf)$/.test(filePath)) {
           res.setHeader("Access-Control-Allow-Origin", "*");
+        }
+        // Text fonts: also needed there, and versioned by file name.
+        if (/[/\\]fonts[/\\]web[/\\][^/\\]+\.woff2$/.test(filePath)) {
+          res.setHeader("Access-Control-Allow-Origin", "*");
+          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
         }
       },
       lastModified: true,

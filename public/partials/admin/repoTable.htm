@@ -1,0 +1,47 @@
+<div class="bulk-bar" v-if="selectedCount() &gt; 0">
+  <span><strong>{{ selectedCount() }}</strong> selected</span>
+  <button class="btn btn-sm" type="button" @click="bulkRefresh()"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-refresh"></use></svg> Refresh</button>
+  <button class="btn btn-sm" type="button" @click="bulkRemoveCache()"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-broom"></use></svg> Clear cache</button>
+  <button class="btn btn-sm btn-outline-danger" type="button" @click="bulkRemove()"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-trash"></use></svg> Remove</button>
+  <button class="btn btn-sm" type="button" @click="clearSelection()">Clear selection</button>
+</div>
+<div class="adm-table-wrap" :class="{ 'is-refreshing': listLoading &amp;&amp; listLoaded }">
+  <table class="adm-table adm-repos" aria-label="Repositories" :aria-busy="listLoading ? 'true' : 'false'">
+    <thead><tr>
+      <th class="adm-check"><input type="checkbox" aria-label="Select all on page" @click="selectAllOnPage()" :checked="allSelected"></th>
+      <th scope="col" v-for="col in repoColumns" :key="col.key" :class="col.cls" :aria-sort="col.sort &amp;&amp; query?.sort === col.sort ? (query.direction === 'asc' ? 'ascending' : 'descending') : null">
+        <button type="button" class="sortable" v-if="col.sort" :class="{ active: query?.sort === col.sort }" @click="sortBy(col.sort)">{{ col.label }} <svg class="ui-icon sort-direction" aria-hidden="true" v-if="sortIcon(col.sort)" :class="{ ascending: sortIcon(col.sort) === 'fa-arrow-up' }"><use href="#project-icon-arrow"></use></svg></button>
+        <template v-else>{{ col.label }}</template>
+      </th>
+      <th class="adm-actions"><span class="sr-only">Actions</span></th>
+    </tr></thead>
+    <tbody>
+      <tr v-for="repo in filteredRepositories" :key="repo?.repoId" :data-repo="repo?.repoId" :class="{ 'is-inactive': ['expired', 'removed'].includes(repo?.status), 'is-selected': selected[repo?.repoId] }">
+        <td class="adm-check"><input type="checkbox" :aria-label="'Select ' + repo?.repoId" v-field="{ state: viewState, set: value =&gt; { selected[repo.repoId] = value }, value: selected[repo?.repoId], form: null, options: {} }"></td>
+        <td class="adm-main">
+          <a class="adm-name" :href="adminTo.repo(repo?.repoId)" :title="repo?.repoId">{{ repo?.repoId }}</a>
+          <span class="adm-sub"><span class="adm-source" :title="repo?.source?.repositoryName || repo?.source?.fullName">{{ repo?.source?.repositoryName || repo?.source?.fullName || 'Source unknown' }}</span><span v-if="repo?.size?.storage &gt; 0">{{ fmt?.humanFileSize(repo.size.storage) }}</span><a v-if="repo?.conference" :href="adminTo.repos({ conference: repo.conference })" :title="'Repositories of conference ' + repo.conference">{{ repo.conference }}</a></span>
+        </td>
+        <td class="adm-owner" v-if="showOwner"><a v-if="repo?.ownerName" :href="adminTo.user(repo.ownerName)" :title="repo.ownerName">{{ repo.ownerName }}</a><span class="ov-muted" v-else>—</span></td>
+        <td class="adm-status"><span class="adm-state"><span class="status-dot" :class="'st-' + (repo?.status || 'unknown')"></span>{{ fmt?.statusLabel(repo?.status) }}</span><small v-if="repo?.statusMessage" :title="repo.statusMessage">{{ fmt?.statusMsg(repo.statusMessage) }}</small></td>
+        <td class="num adm-views">{{ fmt?.number(repo?.pageView || 0) }}<span class="adm-unit"> {{ repo?.pageView === 1 ? 'view' : 'views' }}</span></td>
+        <td class="adm-date">{{ (fmt?.humanTime(repo?.anonymizeDate) || '').replace(/^on /, '') }}</td>
+        <td class="adm-actions">
+          <a class="adm-icon" :href="adminTo.errors({ repoId: repo?.repoId })" title="Errors of this repository" :aria-label="'Errors of ' + repo?.repoId"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-bug"></use></svg></a>
+          <a class="adm-icon" :href="adminTo.logs({ repoId: repo?.repoId })" title="Logs of this repository" :aria-label="'Logs of ' + repo?.repoId"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-outline"></use></svg></a>
+          <button type="button" class="adm-icon" :title="repo?.status === 'removed' ? 'Enable again' : 'Refresh from GitHub'" :aria-label="'Refresh ' + repo?.repoId" @click="updateRepository(repo)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-refresh"></use></svg></button>
+          <a class="adm-icon" target="_blank" :href="safeUrl('/r/' + repo?.repoId + '/')" title="Open the public page" :aria-label="'Open the public page of ' + repo?.repoId"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-external-link"></use></svg></a>
+          <button type="button" class="adm-icon is-danger" v-if="!['removed', 'removing'].includes(repo?.status)" title="Remove" :aria-label="'Remove ' + repo?.repoId" @click="removeRepository(repo)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-trash"></use></svg></button>
+          <span class="adm-icon" v-else aria-hidden="true"></span>
+        </td>
+      </tr>
+      <!-- Placeholder rows until the first page arrives, and while a reload has none of the new rows yet -->
+      <template v-if="!listLoaded || (listLoading &amp;&amp; !filteredRepositories?.length)"><tr class="adm-skeleton" aria-hidden="true" v-for="i in 5" :key="'skeleton-' + i"><td class="adm-check"></td><td class="adm-main"><span class="skeleton skeleton-line" style="width: 42%"></span><span class="skeleton skeleton-line skeleton-line-sm" style="width: 64%"></span></td><td v-for="n in repoColumns.length - 1" :key="n"><span class="skeleton skeleton-line" style="width: 56%"></span></td><td></td></tr></template>
+    </tbody>
+  </table>
+  <div class="paper-table-empty" v-if="listLoaded &amp;&amp; !listLoading &amp;&amp; !filteredRepositories?.length">
+    <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-inbox"></use></svg>
+    <span>No repositories match the current filters.</span>
+    <button type="button" class="btn btn-sm btn-outline-ink" v-if="hasRepoFilters()" @click="clearRepoFilters()">Clear filters</button>
+  </div>
+</div>

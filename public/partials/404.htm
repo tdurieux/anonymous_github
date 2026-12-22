@@ -1,17 +1,14 @@
-<div class="paper-empty">
-  <div class="paper-empty-inner">
-    <div class="paper-eyebrow">Error &middot; 404</div>
-    <h1 class="paper-empty-title">
-      This link<br><em>isn&rsquo;t here.</em>
-    </h1>
-    <p class="paper-empty-lede">
-      The anonymous mirror you&rsquo;re looking for has expired, been removed
-      by its owner, or never existed. If you received this URL from an
-      author, ask them to re-issue it.
+<div class="lp-missing">
+  <partial-view name="partials/art/missing.htm" :state="viewState"></partial-view>
+  <div>
+    <h1 class="lp-h2">This link isn&rsquo;t here.</h1>
+    <p class="lp-lede">
+      The anonymous mirror expired, was removed by its owner, or never
+      existed. If an author sent you this URL, ask them for a new one.
     </p>
-    <div class="paper-empty-cta">
-      <a href="/" class="btn-hero">Back to home</a>
-      <a href="/faq" class="btn-hero-ghost">Read the FAQ</a>
+    <div class="lp-actions">
+      <a href="/" class="lp-btn">Back to home</a>
+      <a href="/faq" class="lp-btn lp-btn-quiet">Read the FAQ</a>
     </div>
   </div>
 </div>

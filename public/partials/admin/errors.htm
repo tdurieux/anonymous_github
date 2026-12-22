@@ -1,27 +1,12 @@
 <div class="container paper-page admin-page errs-page" :class="'errs-view-' + errView">
-  <header class="page-head">
-    <nav class="paper-crumbs" aria-label="Breadcrumb">
-      <a href="/admin/">Admin</a> &nbsp;/&nbsp;
-      <span class="here" v-if="errView === 'list'">Errors</span>
-      <template v-else>
-        <a href="/admin/errors">Errors</a> &nbsp;/&nbsp;
-        <span class="here" v-if="errView === 'issue'">{{ selectedIssue?.code || 'Issue' }}</span>
-        <template v-else><a :href="errIssueHref(selectedIssue?.id)">{{ selectedIssue?.code }}</a> &nbsp;/&nbsp; <span class="here">{{ traceKind() === 'job' ? 'job' : 'request' }} {{ currentOccurrence()?.requestId ? currentOccurrence().requestId.slice(0, 4) + '…' + currentOccurrence().requestId.slice(-4) : '#' + (occurrenceIndex + 1) }}</span></template>
-      </template>
+  <header class="admin-head"><div class="admin-head-main">
+    <nav class="paper-crumbs" aria-label="Breadcrumb" v-if="errView !== 'list'">
+      <a href="/admin/errors">Errors</a> &nbsp;/&nbsp;
+      <span class="here" v-if="errView === 'issue'">{{ selectedIssue?.code || 'Issue' }}</span>
+      <template v-else><a :href="errIssueHref(selectedIssue?.id)">{{ selectedIssue?.code }}</a> &nbsp;/&nbsp; <span class="here">{{ traceKind() === 'job' ? 'job' : 'request' }} {{ currentOccurrence()?.requestId ? currentOccurrence().requestId.slice(0, 4) + '…' + currentOccurrence().requestId.slice(-4) : '#' + (occurrenceIndex + 1) }}</span></template>
     </nav>
-    <div class="ov-header page-head-main" v-if="errView === 'list'"><h1 class="paper-page-title">Errors</h1></div>
-  </header>
-  <nav class="admin-nav" v-if="errView === 'list'">
-    <a href="/admin/"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chart"></use></svg> Overview</a>
-    <a href="/admin/repositories"><svg class="ui-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg> Repositories</a>
-    <a href="/admin/users"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-users"></use></svg> Users</a>
-    <a href="/admin/conferences"><svg class="ui-icon" aria-hidden="true"><use href="#project-icon-conference"></use></svg> Conferences</a>
-    <a href="/admin/billing"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-card"></use></svg> Billing</a>
-    <a href="/admin/queues"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-list"></use></svg> Queues</a>
-    <a href="/admin/emails"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-mail"></use></svg> Emails</a>
-    <a href="/admin/errors" class="active" aria-current="page"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-bug"></use></svg> Errors</a>
-    <a href="/admin/logs"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-outline"></use></svg> Logs</a>
-  </nav>
+    <h1 class="admin-title" v-if="errView === 'list'">Errors</h1>
+  </div></header>
 
   <p class="sr-only" role="status" aria-live="polite">{{ issueLoading ? 'Loading errors…' : traceLoading ? 'Loading the request timeline…' : '' }}</p>
   <p class="errs-copy-status" role="status" aria-live="polite">{{ copyStatus }}</p>
@@ -65,8 +50,8 @@
     <p class="errs-search-hint" id="errs-search-hint" v-if="searchFilters().invalid || issueData?.filters?.repoId || issueData?.filters?.userId"><template v-if="searchFilters().invalid">“{{ searchFilters().invalid }}” is not a repository ID or a 24-character user ID.</template><template v-else-if="issueData?.filters?.repoId || issueData?.filters?.userId">Showing records for <a v-if="issueData.filters.repoId" :href="errRepoHref(issueData.filters.repoId)">repository {{ issueData.filters.repoId }}</a><template v-if="issueData.filters.repoId &amp;&amp; issueData.filters.userId"> and </template><a v-if="issueData.filters.userId" :href="errUserHref(issueData.filters.userId)">user {{ userName(issueData.filters.userId) || issueData.filters.userId }}</a>.</template></p>
 
     <div class="errs-listbar">
-      <div class="errs-status-tabs" role="tablist" aria-label="Issue status">
-        <button type="button" role="tab" v-for="[key, label] in issueTabs" :key="key" :id="'errs-status-' + key" :aria-selected="issueTab === key ? 'true' : 'false'" :tabindex="issueTab === key ? 0 : -1" :class="{ active: issueTab === key }" aria-controls="errs-issue-panel" @click="selectTab(key)" @keydown="issueTabKey($event, key)">{{ label }} <span class="errs-count" v-if="issueData">{{ errNumber(tabCount(key)) }}</span></button>
+      <div class="seg-filter errs-status-filter" role="radiogroup" aria-label="Issue status">
+        <button type="button" role="radio" class="seg-chip" v-for="[key, label] in issueTabs" :key="key" :id="'errs-status-' + key" :aria-checked="issueTab === key ? 'true' : 'false'" :tabindex="issueTab === key ? 0 : -1" :class="{ active: issueTab === key }" @click="selectTab(key)" @keydown="issueTabKey($event, key)">{{ label }} <span class="count" v-if="issueData">{{ errNumber(tabCount(key)) }}</span></button>
       </div>
       <div class="errs-source" v-if="issueData">
         <span class="errs-source-dot" :class="'is-' + issueData.source" aria-hidden="true"></span>
@@ -119,7 +104,7 @@
     </div>
     <p class="errs-muted errs-states-off" v-if="issueData &amp;&amp; issueData.statesAvailable === false">Issue states are unavailable (database not connected): every issue is listed for review.</p>
 
-    <div id="errs-issue-panel" role="tabpanel" :aria-labelledby="'errs-status-' + issueTab">
+    <div id="errs-issue-panel">
     <div class="errs-bulk" role="toolbar" aria-label="Selected issues" v-if="selectedIds().length">
       <strong>{{ selectedIds().length }} selected</strong>
       <button type="button" class="btn btn-sm" :disabled="stateBusy" v-if="issueTab !== 'reviewed'" @click="bulkState('reviewed')">Mark reviewed</button>
@@ -188,8 +173,8 @@
     </div>
 
     <p class="errs-noise" id="errs-table-note" v-if="issueData">
-      <template v-if="issueData.excluded.slow || issueData.excluded.interrupted"><strong>{{ errNumber(issueData.excluded.slow + issueData.excluded.interrupted) }}</strong> slow or interrupted requests are not errors and are left out. <a href="/admin/#performance">Open Performance</a></template>
-      <template v-else>Slow and interrupted requests are left out; they are on the <a href="/admin/#performance">Performance</a> page.</template>
+      <template v-if="issueData.excluded.slow || issueData.excluded.interrupted"><strong>{{ errNumber(issueData.excluded.slow + issueData.excluded.interrupted) }}</strong> slow or interrupted requests are not errors and are left out. <a href="/admin/performance">Open Performance</a></template>
+      <template v-else>Slow and interrupted requests are left out; they are on the <a href="/admin/performance">Performance</a> page.</template>
     </p>
 
     <details class="errs-expected" v-if="issueData?.expected?.count">
@@ -261,8 +246,7 @@
               <a class="btn btn-sm" v-if="issueData.grafanaUrl" :href="safeUrl(issueData.grafanaUrl)" target="_blank" rel="noopener noreferrer">Grafana</a>
             </div>
           </div>
-          <div class="errs-histogram" role="img" :aria-label="errPlural(selectedIssue.count, 'event') + ' over the ' + windowLabels[issueData.window] + ', peak ' + errTrendMax(selectedIssue.trend) + ' per bucket'"><span v-for="(n, i) in selectedIssue.trend" :key="i" :style="{ height: (n ? Math.max(3, Math.round(n / errTrendMax(selectedIssue.trend) * 56)) : 2) + 'px' }" :class="{ 'is-zero': !n }" :title="n + ' events'"></span></div>
-          <div class="errs-hist-axis" aria-hidden="true"><span>{{ errClock(issueData.start) }}</span><span>now</span></div>
+          <admin-chart :rows="trendRows(selectedIssue)" :series="[{ key: 'n', label: 'Events', tone: 'bad' }]" :height="110"></admin-chart>
         </section>
 
         <section class="errs-card" aria-labelledby="errs-occ-title">

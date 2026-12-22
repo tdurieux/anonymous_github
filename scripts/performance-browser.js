@@ -49,7 +49,7 @@ app.use((req, _res, next) => { req.url = req.url.replace(/\.[a-f0-9]{10}\.min\./
 app.use(express.static(root, { index: false }));
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8")
   .replace("__CORE_JS__", "core.min.js").replace("__VENDOR_JS__", "vendor.min.js")
-  .replace("__MERMAID_JS__", "mermaid.min.js").replace("__ALL_CSS__", "all.min.css")
+  .replace("__MERMAID_JS__", "mermaid.min.js").replace("__BASE_CSS__", "base.min.css")
   .replace('<script src="/script/core.min.js">', `<script>
     window.__hashListeners = new Set();
     const add = window.addEventListener.bind(window), remove = window.removeEventListener.bind(window);

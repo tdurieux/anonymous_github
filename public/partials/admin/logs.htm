@@ -1,19 +1,9 @@
 <div class="container paper-page admin-page logs-page" :class="{ 'has-details': logSelected }">
-  <header class="page-head">
-    <nav class="paper-crumbs" aria-label="Breadcrumb"><a href="/admin/">Admin</a> &nbsp;/&nbsp; <span class="here">Logs</span></nav>
-    <div class="ov-header page-head-main"><h1 class="paper-page-title">Logs</h1></div>
+  <header class="admin-head">
+    <div class="admin-head-main">
+      <h1 class="admin-title">Logs</h1>
+    </div>
   </header>
-  <nav class="admin-nav">
-    <a href="/admin/"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chart"></use></svg> Overview</a>
-    <a href="/admin/repositories"><svg class="ui-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg> Repositories</a>
-    <a href="/admin/users"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-users"></use></svg> Users</a>
-    <a href="/admin/conferences"><svg class="ui-icon" aria-hidden="true"><use href="#project-icon-conference"></use></svg> Conferences</a>
-    <a href="/admin/billing"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-card"></use></svg> Billing</a>
-    <a href="/admin/queues"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-list"></use></svg> Queues</a>
-    <a href="/admin/emails"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-mail"></use></svg> Emails</a>
-    <a href="/admin/errors"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-bug"></use></svg> Errors</a>
-    <a href="/admin/logs" class="active" aria-current="page"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-outline"></use></svg> Logs</a>
-  </nav>
 
   <p class="sr-only" role="status" aria-live="polite">{{ logState === 'loading' ? 'Searching logs…' : logState === 'ready' ? logNumber(logRows.length) + ' records shown' : '' }}</p>
   <p class="errs-copy-status" role="status" aria-live="polite">{{ logCopy }}</p>
@@ -56,23 +46,29 @@
   <section class="logs-hist" aria-labelledby="logs-hist-title" v-if="logState !== 'unavailable' &amp;&amp; logState !== 'invalid_query' &amp;&amp; logState !== 'invalid_request'">
     <div class="logs-hist-head">
       <h2 id="logs-hist-title">{{ logNumber(histTotal()) }} records <span class="errs-muted">· {{ rangeLabel() }}</span></h2>
-      <div class="logs-legend" aria-hidden="true"><span><i class="sev-error"></i>error</span><span><i class="sev-warn"></i>warn</span><span><i class="sev-info"></i>info</span><span class="errs-muted">Drag to zoom</span></div>
+      <ul class="achart-legend"><li><i class="achart-key tone-1"></i>Info</li><li><i class="achart-key tone-warn"></i>Warnings</li><li><i class="achart-key tone-bad"></i>Errors</li><li class="errs-muted">Drag to zoom</li></ul>
     </div>
-    <div class="logs-hist-bars" role="group" aria-label="Records over time; Enter on a bar narrows the range to it" :class="{ 'is-loading': !logHits &amp;&amp; logState === 'loading' }" @pointerup="histUp()">
-      <button type="button" class="logs-bucket" v-for="(bucket, i) in buckets()" :key="bucket.t" :data-bucket="i" :tabindex="histTabIndex(i)" :aria-label="bucketLabel(bucket)" :title="bucketLabel(bucket)" :class="{ 'is-dragged': histInDrag(i) }" @pointerdown="histDown($event, i)" @pointerenter="histEnter(i)" @keydown="histKey($event, i)" @focus="histFocus = i">
-        <span class="logs-bucket-stack"><span v-for="seg in histSegments(bucket)" :key="seg.key" :class="'sev-' + seg.key" :style="{ height: seg.height + '%' }"></span></span>
-      </button>
+    <div class="achart-body logs-hist-body">
+      <div class="achart-y" aria-hidden="true"><span v-for="t in histTicks()" :key="t" :style="{ bottom: t / histTicks().at(-1) * 100 + '%' }">{{ logNumber(t) }}</span></div>
+      <div class="achart-plot">
+        <span class="achart-grid" v-for="t in histTicks()" :key="t" :class="{ 'is-base': !t }" :style="{ bottom: t / histTicks().at(-1) * 100 + '%' }"></span>
+        <div class="logs-hist-bars" role="group" aria-label="Records over time; Enter on a bar narrows the range to it" :class="{ 'is-loading': !logHits &amp;&amp; logState === 'loading' }" @pointerup="histUp()">
+          <button type="button" class="logs-bucket" v-for="(bucket, i) in buckets()" :key="bucket.t" :data-bucket="i" :tabindex="histTabIndex(i)" :aria-label="bucketLabel(bucket)" :title="bucketLabel(bucket)" :class="{ 'is-dragged': histInDrag(i) }" @pointerdown="histDown($event, i)" @pointerenter="histEnter(i)" @keydown="histKey($event, i)" @focus="histFocus = i">
+            <span class="logs-bucket-stack"><span v-for="seg in histSegments(bucket)" :key="seg.key" :class="'sev-' + seg.key" :style="{ height: seg.height + '%' }"></span></span>
+          </button>
+        </div>
+      </div>
+      <div class="achart-x" aria-hidden="true"><span v-for="tick in histAxis()" :key="tick.at" :class="{ 'is-start': tick.at === 0, 'is-end': tick.at === 100 }" :style="{ left: tick.at + '%' }">{{ tick.label }}</span></div>
     </div>
-    <div class="errs-hist-axis" aria-hidden="true"><span v-for="(label, i) in histAxis()" :key="i">{{ label }}</span></div>
   </section>
 
   <div class="logs-layout" v-if="logState !== 'unavailable' &amp;&amp; logState !== 'invalid_request'">
     <aside class="logs-facets" aria-label="Facets">
-      <h2 class="logs-facets-title">Facets</h2>
+      <h2 class="logs-facets-title">Filter by</h2>
       <p class="errs-muted" v-if="facetState === 'loading' &amp;&amp; !logFacets.length">Loading facets…</p>
       <p class="errs-muted" v-else-if="!logFacets.length &amp;&amp; logState === 'ready'">No facet values in this range.</p>
       <details class="logs-facet" v-for="facet in logFacets" :key="facet.field" :open="facetDefaultOpen">
-        <summary><span>{{ facetLabels[facet.field] || facet.field }}</span><code class="errs-muted">{{ facet.field }}</code></summary>
+        <summary><span>{{ facetLabels[facet.field] || facet.field }}</span><code class="errs-muted" v-if="(facetLabels[facet.field] || facet.field).toLowerCase() !== facet.field">{{ facet.field }}</code></summary>
         <ul>
           <li v-for="value in facet.values" :key="value.value">
             <button type="button" class="logs-facet-value" @click="facetClick($event, facet.field, value.value)" :title="'Filter on ' + facet.field + ' = ' + value.value + ' (Alt- or Shift-click to exclude)'">
@@ -119,6 +115,12 @@
         <h2 id="logs-details-title" tabindex="-1">{{ logSelected.event || 'Record' }} <span class="errs-muted">{{ logTime(logSelected._time, true) }}</span></h2>
         <button type="button" class="btn btn-sm" @click="closeDetails()" aria-label="Close details">Close</button>
       </div>
+      <nav class="adm-related" aria-label="Related to this record" v-if="logSelected.repoId || logSelected.userId || logSelected.queue">
+        <a v-if="logSelected.repoId" :href="adminTo.repo(logSelected.repoId)"><svg class="ui-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg> {{ logSelected.repoId }}</a>
+        <a v-if="logSelected.repoId" :href="adminTo.errors({ repoId: logSelected.repoId })"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-bug"></use></svg> Repository errors</a>
+        <a v-if="logSelected.userId" :href="adminTo.userId(logSelected.userId)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-user"></use></svg> User</a>
+        <a v-if="logSelected.userId" :href="adminTo.errors({ userId: logSelected.userId })"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-bug"></use></svg> User errors</a>
+      </nav>
       <div class="logs-details-actions" v-if="rowActions(logSelected).length">
         <button type="button" class="btn btn-sm" v-for="[label, q, range] in rowActions(logSelected)" :key="label" @click="setQuery(q, range)">{{ label }}</button>
       </div>

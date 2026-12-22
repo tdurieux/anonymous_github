@@ -84,7 +84,7 @@ app.use((req, res, next) => {
         .replace("__CORE_JS__", asset("core.min.js"))
         .replace("__VENDOR_JS__", asset("vendor.min.js"))
         .replace("__MERMAID_JS__", asset("mermaid.min.js"))
-        .replace("__ALL_CSS__", asset("all.min.css"));
+        .replace("__BASE_CSS__", asset("base.min.css"));
       res.type("html").send(html);
       return;
     }
@@ -113,7 +113,7 @@ app.use((req, res, next) => {
       .replace("__CORE_JS__", asset("core.min.js"))
       .replace("__VENDOR_JS__", asset("vendor.min.js"))
       .replace("__MERMAID_JS__", asset("mermaid.min.js"))
-      .replace("__ALL_CSS__", asset("all.min.css"));
+      .replace("__BASE_CSS__", asset("base.min.css"));
     res.type("html").send(html);
     return;
   }

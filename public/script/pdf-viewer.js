@@ -411,12 +411,12 @@ export default {
         }
 
         pages.addEventListener("scroll", schedule, { passive: true });
-        $(window).on("resize", onResize);
+        window.addEventListener("resize", onResize);
         syncToolbar();
         watch(() => props.src, load, { immediate: true });
         onBeforeUnmount(function () {
           pages.removeEventListener("scroll", schedule);
-          $(window).off("resize", onResize);
+          window.removeEventListener("resize", onResize);
           teardown();
         });
 

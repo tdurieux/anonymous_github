@@ -106,7 +106,7 @@ describe("dashboard UI", function () {
   });
 
   describe("theme tokens", function () {
-    const light = css.slice(css.indexOf("\nbody {"), css.indexOf("--font-serif"));
+    const light = css.slice(css.indexOf("\nbody {"), css.indexOf("--font-display"));
     const dark = css.slice(css.indexOf(".dark-mode {"), css.indexOf("\nbody {"));
 
     it("keeps muted text at or above 4.5:1 in light mode", function () {
@@ -126,9 +126,6 @@ describe("dashboard UI", function () {
     it("shows a keyboard focus ring instead of removing outlines", function () {
       expect(css).to.match(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
       expect(css).to.not.match(/\.btn:focus,\s*\.btn:active\s*\{[^}]*outline:\s*none/);
-    });
-    it("makes the paper palette win over Bootstrap's !important bg utilities", function () {
-      expect(css).to.match(/\.progress-bar\.bg-success \{ background: var\(--status-ready\) !important; \}/);
     });
   });
 });

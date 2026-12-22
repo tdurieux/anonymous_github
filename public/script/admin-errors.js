@@ -1,4 +1,5 @@
 import { nextTick } from "vue";
+import { adminTo } from "./admin-links.js";
 
 // Admin › Errors: one list of issues built server-side (GET /api/admin/errors/issues)
 // from central logs, or from the Redis history when central logs do not answer.
@@ -200,9 +201,15 @@ function installFormatters(state) {
   state.errPlural = (n, word, many) => `${fmtNumber(n)} ${n === 1 ? word : (many || word + "s")}`;
   state.errStatusClass = status => Number(status) >= 500 ? "is-error" : Number(status) >= 400 ? "is-warn" : "is-neutral";
   state.errIssueHref = (id, extra = "") => `/admin/errors?issue=${encodeURIComponent(id)}${extra}`;
-  state.errRepoHref = id => `/admin/repositories?search=${encodeURIComponent(id)}`;
+  state.errRepoHref = adminTo.repo;
   // Log records carry the internal _id; the admin user page takes it as "id:<_id>".
-  state.errUserHref = id => `/admin/users/id:${encodeURIComponent(id)}`;
+  state.errUserHref = adminTo.userId;
+  // An issue's trend has equal buckets over the window it was read for.
+  state.trendRows = issue => {
+    const from = Date.parse(state.issueData?.start), to = Date.parse(state.issueData?.end), trend = issue?.trend || [];
+    const at = i => clock(new Date(from + (to - from) * i / trend.length).toISOString());
+    return trend.map((n, i) => ({ label: Number.isFinite(from) && Number.isFinite(to) ? `${at(i)} – ${at(i + 1)}` : "", tick: Number.isFinite(from) && Number.isFinite(to) ? at(i) : "", values: { n } }));
+  };
   state.errTrendMax = trend => Math.max(1, ...(trend || [0]));
   state.viewerLabel = viewerLabel;
   state.viewerChip = viewerChip;
@@ -451,7 +458,12 @@ export const errorsAdminController = function (state, http, location, interval) 
     if (link) { link.focus({ preventScroll: true }); link.scrollIntoView?.({ block: "nearest" }); }
     else document.getElementById("errs-search")?.focus();
   }
-  state.on("routeUpdate", () => syncFromRoute(true));
+  state.on("routeUpdate", () => {
+    // Another link into this page (jump search, a repository or user page) can bring a new search.
+    const q = query();
+    if (typeof q.q === "string" && q.q !== state.issueSearch) state.issueSearch = q.q.slice(0, 200);
+    syncFromRoute(true);
+  });
   state.currentOccurrence = () => state.selectedIssue?.occurrences?.[state.occurrenceIndex] || null;
   state.occurrenceHref = index => state.errIssueHref(state.selectedIssue?.id || "", `&occurrence=${index}`);
   state.openOccurrence = index => { if (state.selectedIssue) { lastOccurrence = index; location.url(state.occurrenceHref(index)); } };

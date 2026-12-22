@@ -1,19 +1,17 @@
 <div class="container paper-page admin-page">
-  <div class="paper-crumbs">Admin &nbsp;/&nbsp; <span class="here">Conferences</span></div>
-  <h1 class="paper-page-title">Conferences</h1>
+  <header class="admin-head">
+    <div class="admin-head-main">
+      <h1 class="admin-title">Conferences</h1>
+      <p class="seg-countline" role="status"><strong>{{ total >= 0 ? fmt.number(total) : '…' }}</strong> shown</p>
+    </div>
+    <div class="admin-head-actions"><button class="btn btn-sm" type="button" v-if="total &gt; 0" @click="exportCsv()"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-export"></use></svg> Export</button></div>
+  </header>
 
-  <nav class="admin-nav">
-    <a href="/admin/"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chart"></use></svg> Overview</a>
-    <a href="/admin/repositories"><svg class="ui-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg> Repositories</a>
-    <a href="/admin/users"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-users"></use></svg> Users</a>
-    <a href="/admin/conferences" class="active"><svg class="ui-icon" aria-hidden="true"><use href="#project-icon-conference"></use></svg> Conferences</a>
-    <a href="/admin/billing"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-card"></use></svg> Billing</a>
-    <a href="/admin/queues"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-list"></use></svg> Queues</a>
-    <a href="/admin/emails"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-mail"></use></svg> Emails</a>
-    <a href="/admin/errors"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-bug"></use></svg> Errors</a>
-    <a href="/admin/logs"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-outline"></use></svg> Logs</a>
-  </nav>
+  <div class="alert alert-danger" style="margin: 8px 0;" v-if="fetchError">
+    <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-warning"></use></svg> {{ fetchError }}
+  </div>
 
+  <div class="admin-filters">
   <div class="seg-bar">
     <div class="seg-filter" role="radiogroup" aria-label="Filter by status">
       <button type="button" role="radio" class="seg-chip" :class="{ active: segView() === 'all' }" :aria-checked="segView() === 'all'" @click="setSegView('all')">All <span class="count">{{ fmt?.number(segCount('all')) }}</span></button>
@@ -23,26 +21,13 @@
       <button type="button" role="radio" class="seg-chip" :class="{ active: segView() === 'expired', 'is-empty': !segCount('expired') }" :aria-checked="segView() === 'expired'" @click="setSegView('expired')"><span class="seg-dot off" aria-hidden="true"></span>Expired <span class="count">{{ fmt?.number(segCount('expired')) }}</span></button>
       <button type="button" role="radio" class="seg-chip" :class="{ active: segView() === 'removed', 'is-empty': !segCount('removed') }" :aria-checked="segView() === 'removed'" @click="setSegView('removed')"><span class="seg-dot off" aria-hidden="true"></span>Removed <span class="count">{{ fmt?.number(segCount('removed')) }}</span></button>
     </div>
-    <p class="seg-countline" role="status"><strong>{{ total >= 0 ? fmt.number(total) : '…' }}</strong> shown</p>
   </div>
-
-  <div class="alert alert-danger" style="margin: 8px 0;" v-if="fetchError">
-    <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-warning"></use></svg> {{ fetchError }}
-  </div>
-
   <form class="w-100 admin-filter-toolbar" aria-label="Conferences" accept-charset="UTF-8" v-form="viewState">
     <div class="admin-filter-row">
       <div class="search-wrap">
         <input type="search" class="form-control" placeholder="Search conferences…" autocomplete="off" v-field="{ state: viewState, set: value =&gt; { query.search = value }, value: query?.search, form: null, options: {} }">
         <span class="admin-search-hint" v-if="!query?.search">/</span>
       </div>
-      <span class="admin-filter-spacer"></span>
-      <button class="btn btn-sm" type="button" v-if="total &gt; 0" @click="exportCsv()"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-export"></use></svg> Export</button>
-      <span class="admin-filter-inline" aria-label="Pagination" v-if="totalPage &gt; 1">
-        <button class="btn btn-sm btn-icon" type="button" @click="query.page = Math.max(1, query.page - 1)" :disabled="query?.page &lt;= 1" aria-label="Previous page"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-left"></use></svg></button>
-        <span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted);">{{ query?.page }}/{{ totalPage || 1 }}</span>
-        <button class="btn btn-sm btn-icon" type="button" @click="query.page = Math.min(totalPage, query.page + 1)" :disabled="query?.page &gt;= totalPage" aria-label="Next page"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-right"></use></svg></button>
-      </span>
     </div>
 
     <div class="admin-filter-row" v-if="chips?.length">
@@ -55,67 +40,53 @@
       </div>
     </div>
   </form>
-
-  <div class="paper-table paper-table-conferences w-100" role="table" aria-label="Conferences" :aria-busy="listLoading ? 'true' : 'false'" :class="{ 'is-refreshing': listLoading &amp;&amp; listLoaded }">
-    <div class="paper-table-head" role="row" v-if="total !== 0">
-      <div role="columnheader"><button type="button" class="sortable" :class="{active: query?.sort == &#x27;name&#x27;}" @click="sortBy(&#x27;name&#x27;)">Conference <svg class="ui-icon sort-direction" aria-hidden="true" v-if="sortIcon(&#x27;name&#x27;)" :class="{ascending: sortIcon(&#x27;name&#x27;) === 'fa-arrow-up'}"><use href="#project-icon-arrow"></use></svg></button></div>
-      <div role="columnheader"><button type="button" class="sortable" :class="{active: query?.sort == &#x27;status&#x27;}" @click="sortBy(&#x27;status&#x27;)">Status <svg class="ui-icon sort-direction" aria-hidden="true" v-if="sortIcon(&#x27;status&#x27;)" :class="{ascending: sortIcon(&#x27;status&#x27;) === 'fa-arrow-up'}"><use href="#project-icon-arrow"></use></svg></button></div>
-      <div role="columnheader" class="num">Repos</div>
-      <div role="columnheader"><button type="button" class="sortable" :class="{active: query?.sort == &#x27;startDate&#x27;}" @click="sortBy(&#x27;startDate&#x27;)">Window <svg class="ui-icon sort-direction" aria-hidden="true" v-if="sortIcon(&#x27;startDate&#x27;)" :class="{ascending: sortIcon(&#x27;startDate&#x27;) === 'fa-arrow-up'}"><use href="#project-icon-arrow"></use></svg></button></div>
-      <div role="columnheader" aria-label="Actions"></div>
-    </div>
-    <div class="paper-table-row" role="row" v-for="(conference, index) in filteredConferences">
-      <div class="cell-anon" role="cell">
-        <svg class="ui-icon record-type-icon" role="img" aria-label="Conference"><use href="#project-icon-conference"></use></svg>
-        <div class="anon-text">
-          <a class="repo-name" v-text="conference?.name" :href="safeUrl(&quot;/conference/&quot; + (conference?.conferenceID))"></a>
-          <div class="anon-sub">
-            <span>{{ conference?.conferenceID }}</span><span>{{ fmt?.money(conference?.price || 0) }}</span>
-          </div>
-        </div>
-      </div>
-      <div class="cell-status" role="cell">
-        <span class="status-dot" :class="'st-' + (conference?.status || 'unknown')"></span>
-        <span v-text="fmt?.statusLabel(conference?.status)"></span>
-      </div>
-      <div class="cell-views num" role="cell"><svg class="ui-icon mobile-meta-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg>
-        <a title="Show repositories in this conference" v-text="fmt?.number(conference?.repositories?.length || 0)" :href="safeUrl(&quot;/admin/?conference=&quot; + (conference?.conferenceID))"></a>
-      </div>
-      <div class="cell-expires" role="cell"><svg class="ui-icon mobile-meta-icon" aria-hidden="true"><use href="#project-icon-clock"></use></svg> {{ fmt?.date(conference?.startDate) }} &ndash; {{ fmt?.date(conference?.endDate) }}</div>
-      <div class="cell-actions" role="cell">
-        <div class="dropdown">
-          <button class="btn btn-icon-dots" type="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" aria-label="Actions">
-            <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-more"></use></svg>
-          </button>
-          <div class="dropdown-menu dropdown-menu-right">
-            <a class="dropdown-item" :href="safeUrl(&quot;/conference/&quot; + (conference?.conferenceID) + &quot;/edit&quot;)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-edit"></use></svg> Edit</a>
-            <a class="dropdown-item" :href="safeUrl(&quot;/conference/&quot; + (conference?.conferenceID) + &quot;/&quot;)"><svg class="ui-icon" aria-hidden="true"><use href="#project-icon-eye"></use></svg> View</a>
-            <a class="dropdown-item" :href="safeUrl(&quot;/admin/?conference=&quot; + (conference?.conferenceID))"><svg class="ui-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg> View repositories</a>
-            <div class="dropdown-divider"></div>
-            <a class="dropdown-item text-danger" href="#" v-show="conference?.status != &#x27;removed&#x27;" @click.prevent="removeConference(conference)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-trash"></use></svg> Remove</a>
-          </div>
-        </div>
-      </div>
-    </div>
-    <!-- Placeholder rows until the first page arrives, and while a reload has none of the new rows yet -->
-    <template v-for="i in [1, 2, 3, 4]" :key="'skeleton-' + i"><div class="paper-table-row paper-table-skeleton" role="row" aria-hidden="true" v-if="!listLoaded || (listLoading &amp;&amp; filteredConferences?.length == 0)"><div class="cell-anon" role="cell"><div class="anon-text"><span class="skeleton skeleton-line" style="width: 42%"></span><span class="skeleton skeleton-line skeleton-line-sm" style="width: 64%"></span></div></div><div role="cell"><span class="skeleton skeleton-line" style="width: 56%"></span></div><div role="cell"><span class="skeleton skeleton-line" style="width: 56%"></span></div><div role="cell"><span class="skeleton skeleton-line" style="width: 56%"></span></div><div role="cell"></div></div></template>
-    <div class="paper-table-empty" v-if="listLoaded &amp;&amp; !listLoading &amp;&amp; filteredConferences?.length == 0">
-      <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-inbox"></use></svg>
-      <span>{{ total ? 'No conferences match the current filters.' : 'No conferences yet.' }}</span>
-    </div>
   </div>
 
-  <div class="admin-toolbar" style="justify-content: space-between; border-bottom: none;">
-    <span aria-hidden="true"></span>
+  <div class="adm-table-wrap" :class="{ 'is-refreshing': listLoading &amp;&amp; listLoaded }">
+  <table class="adm-table adm-conferences" aria-label="Conferences" :aria-busy="listLoading ? 'true' : 'false'">
+    <thead><tr>
+      <th scope="col" :aria-sort="query?.sort === 'name' ? (query.direction === 'asc' ? 'ascending' : 'descending') : null"><button type="button" class="sortable" :class="{ active: query?.sort === 'name' }" @click="sortBy('name')">Conference <svg class="ui-icon sort-direction" aria-hidden="true" v-if="sortIcon('name')" :class="{ ascending: sortIcon('name') === 'fa-arrow-up' }"><use href="#project-icon-arrow"></use></svg></button></th>
+      <th scope="col" class="adm-status" :aria-sort="query?.sort === 'status' ? (query.direction === 'asc' ? 'ascending' : 'descending') : null"><button type="button" class="sortable" :class="{ active: query?.sort === 'status' }" @click="sortBy('status')">Status <svg class="ui-icon sort-direction" aria-hidden="true" v-if="sortIcon('status')" :class="{ ascending: sortIcon('status') === 'fa-arrow-up' }"><use href="#project-icon-arrow"></use></svg></button></th>
+      <th scope="col" class="num adm-views">Repositories</th>
+      <th scope="col" class="adm-window" :aria-sort="query?.sort === 'startDate' ? (query.direction === 'asc' ? 'ascending' : 'descending') : null"><button type="button" class="sortable" :class="{ active: query?.sort === 'startDate' }" @click="sortBy('startDate')">Dates <svg class="ui-icon sort-direction" aria-hidden="true" v-if="sortIcon('startDate')" :class="{ ascending: sortIcon('startDate') === 'fa-arrow-up' }"><use href="#project-icon-arrow"></use></svg></button></th>
+      <th class="adm-actions"><span class="sr-only">Actions</span></th>
+    </tr></thead>
+    <tbody>
+      <tr v-for="conference in filteredConferences" :key="conference?.conferenceID" :class="{ 'is-inactive': ['expired', 'removed'].includes(conference?.status) }">
+        <td class="adm-main">
+          <a class="adm-name" :href="adminTo.conference(conference?.conferenceID)" :title="conference?.name">{{ conference?.name }}</a>
+          <span class="adm-sub"><span>{{ conference?.conferenceID }}</span><span>{{ fmt?.money(conference?.price || 0) }}</span></span>
+        </td>
+        <td class="adm-status"><span class="adm-state"><span class="status-dot" :class="'st-' + (conference?.status || 'unknown')"></span>{{ fmt?.statusLabel(conference?.status) }}</span></td>
+        <td class="num adm-views"><a :href="adminTo.repos({ conference: conference?.conferenceID })" title="Show the repositories of this conference">{{ fmt?.number(conference?.repositories?.length || 0) }}<span class="adm-unit"> {{ conference?.repositories?.length === 1 ? 'repository' : 'repositories' }}</span></a></td>
+        <td class="adm-window">{{ fmt?.date(conference?.startDate) }} &ndash; {{ fmt?.date(conference?.endDate) }}</td>
+        <td class="adm-actions">
+          <a class="adm-icon" :href="adminTo.repos({ conference: conference?.conferenceID })" title="Repositories" :aria-label="'Repositories of ' + conference?.conferenceID"><svg class="ui-icon" aria-hidden="true"><use href="#project-type-repo"></use></svg></a>
+          <a class="adm-icon" :href="safeUrl('/conference/' + conference?.conferenceID + '/edit')" title="Edit" :aria-label="'Edit ' + conference?.conferenceID"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-edit"></use></svg></a>
+          <button type="button" class="adm-icon is-danger" v-if="conference?.status !== 'removed'" title="Remove" :aria-label="'Remove ' + conference?.conferenceID" @click="removeConference(conference)"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-trash"></use></svg></button>
+          <span class="adm-icon" v-else aria-hidden="true"></span>
+        </td>
+      </tr>
+      <!-- Placeholder rows until the first page arrives, and while a reload has none of the new rows yet -->
+      <template v-if="!listLoaded || (listLoading &amp;&amp; !filteredConferences?.length)"><tr class="adm-skeleton" aria-hidden="true" v-for="i in 4" :key="'skeleton-' + i"><td class="adm-main"><span class="skeleton skeleton-line" style="width: 42%"></span><span class="skeleton skeleton-line skeleton-line-sm" style="width: 64%"></span></td><td v-for="n in 3" :key="n"><span class="skeleton skeleton-line" style="width: 56%"></span></td><td></td></tr></template>
+    </tbody>
+  </table>
+  <div class="paper-table-empty" v-if="listLoaded &amp;&amp; !listLoading &amp;&amp; !filteredConferences?.length">
+    <svg class="ui-icon" aria-hidden="true"><use href="#project-icon-inbox"></use></svg>
+    <span>{{ total ? 'No conferences match the current filters.' : 'No conferences yet.' }}</span>
+  </div>
+  </div>
+
+  <div class="admin-pager">
+    <span class="admin-filter-inline">
+      <label>Per page</label>
+      <select class="form-control form-control-sm" v-field="{ state: viewState, set: value =&gt; { query.limit = value }, value: query?.limit, form: null, options: {} }"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option><option value="250">250</option></select>
+    </span>
     <div class="pagination-compact" v-if="totalPage &gt; 1">
       <button class="btn btn-sm" @click="query.page = Math.max(1, query.page - 1)" :disabled="query?.page &lt;= 1"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-left"></use></svg> Previous</button>
       <input type="number" class="form-control form-control-sm" min="1" style="width: 56px;" v-field="{ state: viewState, set: value =&gt; { query.page = value }, value: query?.page, form: null, options: {} }" :max="(totalPage)">
       <span>of {{ totalPage }}</span>
       <button class="btn btn-sm" @click="query.page = Math.min(totalPage, query.page + 1)" :disabled="query?.page &gt;= totalPage">Next <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-chevron-right"></use></svg></button>
     </div>
-    <span class="admin-filter-inline">
-      <label>Per page</label>
-      <select class="form-control form-control-sm" v-field="{ state: viewState, set: value =&gt; { query.limit = value }, value: query?.limit, form: null, options: {} }"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option><option value="250">250</option></select>
-    </span>
   </div>
 </div>

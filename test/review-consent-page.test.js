@@ -92,14 +92,14 @@ describe("isolated review consent page", function () {
       JSON.stringify({
         "core.min.js": "core.abc123.js",
         "vendor.min.js": "//evil.test/x.js",
-        "all.min.css": 'x.css" onload="alert(1)',
+        "base.min.css": 'x.css" onload="alert(1)',
       }),
     );
     const response = await get("/review-link");
     expect(response.body)
       .include("/script/core.abc123.js")
       .include("/script/vendor.min.js")
-      .include("/css/all.min.css");
+      .include("/css/base.min.css");
     expect(response.body).not.include("evil.test").not.include("onload");
     fs.writeFileSync(manifest, "null");
     expect((await get("/review-link")).status).equal(200);

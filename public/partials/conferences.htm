@@ -62,10 +62,7 @@
           <span v-if="filteredConferences?.length === conferences?.length">{{ fmt?.number(conferences?.length) }} conference<span v-if="conferences?.length !== 1">s</span></span>
           <span v-if="filteredConferences?.length !== conferences?.length">{{ fmt?.number(filteredConferences?.length) }} of {{ fmt?.number(conferences?.length) }} shown</span>
         </span>
-        <template v-for="(v, f, index) in filters?.status"><span class="filter-chip" v-if="v === false">
-          Hiding {{ statusLabels[f] }}
-          <button type="button" class="filter-chip-close" @click="filters.status[f] = true;" :aria-label="&quot;Show &quot; + (statusLabels[f]) + &quot; again&quot;">&times;</button>
-        </span></template>
+        <button type="button" class="task-text-button" v-if="Object.values(filters?.status || {}).includes(false) && filteredConferences?.length !== conferences?.length" @click="Object.keys(filters.status).forEach(key => { filters.status[key] = true })">Show expired and removed</button>
       </div>
     </div>
 

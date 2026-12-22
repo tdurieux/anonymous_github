@@ -1,150 +1,98 @@
-<div class="paper-landing">
-  <!-- Hero: copy on the left, the product on the right -->
-  <section class="paper-hero">
-    <div class="paper-hero-copy">
-      <div class="paper-eyebrow">For double-anonymous peer review</div>
-      <h1 class="hero-title">
-        Share the code,<br>
-        <span class="accent">not the author.</span>
-      </h1>
-      <p class="hero-subtitle">
+<div class="lp">
+  <section class="lp-hero lp-wrap">
+    <h1 class="lp-title">Share the code,<br>not the <span class="lp-ink"><span>author</span></span>.</h1>
+    <div class="lp-hero-foot">
+      <p class="lp-lede">
         Anonymous GitHub makes a read-only mirror of your repository, pull
-        request, or gist. It redacts the terms you choose in text files,
-        so reviewers can browse your artifact through an anonymous link.
+        request, or gist and redacts the terms you choose, so your artifact
+        can go through double-anonymous review.
       </p>
+      <form class="lp-ask" @submit.prevent="demoLoad()" novalidate>
+        <label for="demo-repo">See what gives a public repository away</label>
+        <div class="lp-ask-field" :class="{ 'is-invalid': demo.status === 'error' }">
+          <span aria-hidden="true">github.com/</span>
+          <input id="demo-repo" type="text" v-model="demo.input" placeholder="owner/repository" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" :aria-invalid="demo.status === 'error'" aria-describedby="demo-note">
+          <button class="lp-btn" type="submit" :disabled="demo.status === 'loading'">{{ demo.status === 'loading' ? 'Reading…' : 'Redact it' }}</button>
+        </div>
+        <p id="demo-note" class="lp-ask-note" :class="{ 'is-error': demo.status === 'error' }" role="status">{{ demoStatus() || 'Your browser reads it from GitHub. We never see which one.' }}</p>
+      </form>
+    </div>
+  </section>
 
-      <div class="paper-cta-row">
-        <a href="/signin" target="_self" class="btn-hero" v-if="!user">
-          <i class="fab fa-github mr-2" aria-hidden="true"></i>Sign in with GitHub
-        </a>
-        <a href="/anonymize" class="btn-hero" v-if="user">
-          Anonymize a repository &rarr;
-        </a>
-        <a class="paper-link-arrow" target="_self" href="https://anonymous.4open.science/r/840c8c57-3c32-451e-bf12-0e20be300389/">See an anonymized repository &rarr;</a>
+  <!-- One repository, two readings: the divider is a native range input, so it drags,
+       taps and answers to the arrow keys. Both copies share one layout. -->
+  <section class="lp-stage-wrap" aria-label="Before and after anonymization">
+    <div class="lp-stage" :class="{ 'is-live': splitTouched, 'is-sweeping': splitSweeping, 'is-loading': demo.status === 'loading' }" :style="splitTouched ? { '--split': split / 100 } : null">
+      <div class="lp-stage-bar" aria-hidden="true">
+        <span><b>{{ demo.owner === 'jane-smith' ? 'Your repository' : 'Today' }}</b><i>github.com/{{ demo.owner }}/{{ demo.repo }}</i></span>
+        <span><i>anonymous.4open.science/r/paper-7f2a</i><b>What reviewers see</b></span>
       </div>
-      <ul class="paper-reassure">
-        <li>Free, open source</li>
-        <li>Read-only access</li>
-        <li>Set an expiry date</li>
+      <div class="lp-stage-body">
+        <div class="lp-page" v-for="side in ['before', 'after']" :key="side" :class="['is-' + side, { 'has-no-file': !demo.view.file }]" aria-hidden="true">
+          <div class="lp-tree">
+            <div v-for="(entry, index) in demo.view.tree" :key="index" :class="{ 'is-on': entry.on }"><svg viewBox="0 0 16 16"><path :d="entry.dir ? 'M1.75 4.25c0-.55.45-1 1-1h3.2l1.5 1.75h5.8c.55 0 1 .45 1 1v6c0 .55-.45 1-1 1H2.75c-.55 0-1-.45-1-1z' : 'M3.75 2.75c0-.55.45-1 1-1h4.5l3 3v8.5c0 .55-.45 1-1 1h-6.5c-.55 0-1-.45-1-1zM9.25 1.9v3h3'"/></svg><span><template v-for="(p, i) in entry.parts" :key="i"><s v-if="p.n" :data-n="p.n">{{ p.text }}</s><template v-else>{{ p.text }}</template></template></span></div>
+          </div>
+          <div class="lp-readme">
+            <h3><template v-for="(p, i) in demo.view.title" :key="i"><s v-if="p.n" :data-n="p.n">{{ p.text }}</s><template v-else>{{ p.text }}</template></template></h3>
+            <template v-for="(block, index) in demo.view.blocks" :key="index"><h4 v-if="block.type === 'h'"><template v-for="(p, i) in block.parts" :key="i"><s v-if="p.n" :data-n="p.n">{{ p.text }}</s><template v-else>{{ p.text }}</template></template></h4><pre v-else-if="block.type === 'pre'"><template v-for="(p, i) in block.parts" :key="i"><s v-if="p.n" :data-n="p.n">{{ p.text }}</s><template v-else>{{ p.text }}</template></template></pre><p v-else><template v-for="(p, i) in block.parts" :key="i"><s v-if="p.n" :data-n="p.n">{{ p.text }}</s><template v-else>{{ p.text }}</template></template></p></template>
+          </div>
+          <div class="lp-code" v-if="demo.view.file">
+            <div class="lp-code-name">{{ demo.view.file.name }}</div>
+            <pre><span v-for="(line, index) in demo.view.file.lines" :key="index" :class="{ 'is-note': line.note }"><template v-for="(p, i) in line.parts" :key="i"><s v-if="p.n" :data-n="p.n">{{ p.text }}</s><template v-else>{{ p.text }}</template></template>{{ '\n' }}</span></pre>
+          </div>
+        </div>
+        <div class="lp-divider" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg></div>
+        <input class="lp-range" type="range" min="0" max="100" step="1" v-model.number="split" @input="splitTouched = true; splitSweeping = false" @pointerdown="splitTouched = true; splitSweeping = false" aria-label="Drag to compare the repository with what reviewers see" :aria-valuetext="(100 - split) + '% anonymized'">
+      </div>
+    </div>
+
+    <div class="lp-found">
+      <h2 class="lp-found-title">{{ demo.terms.length ? 'What gives ' + (demo.owner === 'jane-smith' ? 'Jane' : 'it') + ' away' : 'Nothing found yet' }}</h2>
+      <ul class="lp-found-list" aria-label="Terms to redact">
+        <li v-for="term in demo.terms" :key="term.text"><button type="button" class="lp-term" :aria-pressed="term.on" :title="term.kind + (term.on ? '. Click to show it' : '. Click to redact it')" @click="demoToggle(term)"><b aria-hidden="true">{{ term.on ? term.n : '' }}</b><span>{{ term.text }}</span><small>{{ term.count }}×</small></button></li>
+        <li><form class="lp-term-add" @submit.prevent="demoAdd()"><label class="sr-only" for="demo-add">Add a term to redact</label><input id="demo-add" type="text" v-model="demo.add" placeholder="Add a term" autocomplete="off" spellcheck="false"><button type="submit" aria-label="Add this term" v-if="demo.add.trim()"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button></form></li>
       </ul>
-      <p class="paper-proof-mobile">Used by authors at ICSE &middot; FSE &middot; OOPSLA</p>
-    </div>
-    <div class="paper-hero-shot">
-      <div class="paper-frame">
-        <div class="paper-frame-bar" aria-hidden="true">
-          <span class="dots"><i></i><i></i><i></i></span>
-          <span class="url">anonymous.4open.science/r/paper-7f2a</span>
-        </div>
-        <div class="hero-mock" role="img" aria-label="A reviewer browsing an anonymized repository: the author, affiliation, and email in the README are replaced by anonymous terms">
-          <div class="hero-mock-tree" aria-hidden="true">
-            <div class="hero-mock-tree-title">Files</div>
-            <div class="hero-mock-row is-folder"><svg viewBox="0 0 16 16"><path d="M1.5 3.5h4l1.5 1.5h7.5v8h-13z"/></svg>data</div>
-            <div class="hero-mock-row is-folder"><svg viewBox="0 0 16 16"><path d="M1.5 3.5h4l1.5 1.5h7.5v8h-13z"/></svg>experiments</div>
-            <div class="hero-mock-row is-folder"><svg viewBox="0 0 16 16"><path d="M1.5 3.5h4l1.5 1.5h7.5v8h-13z"/></svg>src</div>
-            <div class="hero-mock-row"><svg viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z"/></svg>LICENSE</div>
-            <div class="hero-mock-row is-active"><svg viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z"/></svg>README.md</div>
-            <div class="hero-mock-row"><svg viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z"/></svg>requirements.txt</div>
-          </div>
-          <div class="hero-mock-doc" aria-hidden="true">
-            <div class="hero-mock-doc-bar"><strong>README.md</strong><span class="hero-mock-count">3 redacted</span></div>
-            <div class="hero-mock-doc-body">
-              <div class="hero-mock-h1">DeepLearnUtils</div>
-              <p>Developed by <span class="redact" role="img" aria-label="Redacted term 1"><i>1</i></span> at <span class="redact" role="img" aria-label="Redacted term 2"><i>2</i></span>.</p>
-              <p class="hm-opt">Utilities for reproducing the paper&rsquo;s experiments.</p>
-              <div class="hero-mock-h2 hm-opt">Quick start</div>
-              <pre class="hm-opt">pip install -r requirements.txt
-python experiments/run.py</pre>
-              <p>Contact: <span class="redact" role="img" aria-label="Redacted term 3"><i>3</i></span></p>
-            </div>
-          </div>
-        </div>
+      <div class="lp-found-next">
+        <a class="lp-btn" :href="user ? '/anonymize' : '/signin'" :target="user ? null : '_self'" @click="demoContinue()"><i class="fab fa-github" aria-hidden="true" v-if="!user"></i>{{ demo.status === 'ready' ? 'Anonymize this repository' : user ? 'Anonymize a repository' : 'Sign in with GitHub' }}</a>
+        <a class="lp-link" target="_self" href="https://anonymous.4open.science/r/840c8c57-3c32-451e-bf12-0e20be300389/">Open an example mirror</a>
       </div>
     </div>
   </section>
 
-
-  <!-- Live stats -->
-  <section class="paper-stats paper-wrap" id="metrics" aria-label="Usage over the last 60 days" :class="{ 'is-empty': statsEmpty() }">
-    <div class="paper-stats-meta">
-      <div class="paper-stats-meta-left" v-if="!statsEmpty()"><span class="paper-stats-dot" aria-hidden="true"></span> <span>Live &middot; last 60 days<span class="paper-stats-daily"> &middot; updated daily</span></span></div>
-      <div class="paper-stats-meta-right">Used by authors at ICSE &middot; FSE &middot; OOPSLA</div>
+  <section class="lp-stats lp-wrap" id="metrics" aria-label="Usage" :class="{ 'is-empty': statsEmpty() }">
+    <div class="lp-stat" v-for="card in (statsEmpty() ? [] : cards)" :key="card?.key">
+      <div class="lp-stat-value" :class="{ 'is-pending': !stat }">{{ stat ? fmt?.bigNum(card?.total) : '—' }}</div>
+      <div class="lp-stat-label">{{ card?.label }}</div>
+      <svg class="lp-spark" v-if="history[card?.key].bars?.length &gt; 1" :viewBox="'0 0 ' + history[card.key].viewW + ' 36'" preserveAspectRatio="none" aria-hidden="true"><rect v-for="(b, i) in history[card.key].bars" :key="i" :x="b.x" :y="b.y" :width="b.w" :height="b.h"/></svg>
+      <div class="lp-stat-delta" v-if="history[card?.key].bars?.length &gt; 1">{{ history[card?.key].deltaToday &gt; 0 ? '+' + fmt?.number(history[card?.key].deltaToday) + ' today' : 'None yet today' }}</div>
     </div>
-    <div class="paper-stats-grid" v-if="!statsEmpty()">
-      <div class="paper-stat-card" v-for="(card, index) in cards" :key="card?.key">
-        <div class="paper-stat-value" :class="{ 'is-pending': !stat }">{{ stat ? fmt?.bigNum(card?.total) : '—' }}</div>
-        <div class="paper-stat-label">{{ card?.label }}</div>
-        <div class="paper-stat-delta" v-if="history[card?.key].bars?.length &gt; 1 &amp;&amp; history[card?.key].deltaToday &gt; 0">
-          +{{ fmt?.number(history[card?.key].deltaToday) }} today
-        </div>
-      </div>
-    </div>
+    <p class="lp-venues"><span v-if="!statsEmpty()">New activity per day, last 60 days. </span>Used by authors at ICSE, FSE, and OOPSLA.</p>
   </section>
 
-  <!-- Before / after -->
-  <section class="paper-section-head paper-wrap">
-    <div>
-      <div class="paper-eyebrow">Try it</div>
-      <h2>The same repository, <em>minus you.</em></h2>
-    </div>
-    <p>
-      Names, affiliations, emails, and any term you list are replaced across
-      the README, source files, notebooks, and PDF links. Reviewers browse the
-      real thing, not a zip.
-    </p>
+  <section class="lp-section lp-wrap" aria-labelledby="how-heading">
+    <h2 id="how-heading" class="lp-h2">Your repository stays put. Reviewers get a mirror.</h2>
+    <partial-view name="partials/art/mirror.htm" :state="viewState"></partial-view>
+    <ol class="lp-steps">
+      <li><h3>Point to your code</h3><p>Pick a repository, pull request, or gist. Access is read-only, and nothing is ever written back.</p></li>
+      <li><h3>List what gives you away</h3><p>Names, labs, emails, usernames. Each term is replaced in every text file, with regex if you need it.</p></li>
+      <li><h3>Submit the link</h3><p>Reviewers browse files, notebooks, and PDFs without an account, until the expiry date you set.</p></li>
+    </ol>
   </section>
-  <div class="demo paper-wrap" aria-label="Try redaction">
-    <div class="demo-terms">
-      <label for="demo-terms">Terms to redact <span>comma-separated<span class="dt-try">, try adding your own</span></span></label>
-      <textarea id="demo-terms" class="demo-terms-input" rows="1" v-model="demoTerms" spellcheck="false" autocomplete="off" @keydown.enter.prevent></textarea>
-    </div>
-    <div class="demo-panes">
-      <div class="pane">
-        <div class="pane-header"><span class="pane-label">Your repository <span class="pane-edit-hint">· editable</span></span><span class="pane-url">github.com/jane-smith/DeepLearnUtils</span></div>
-        <div class="demo-input-wrap">
-          <div class="pane-body demo-backdrop" aria-hidden="true"><template v-for="(p, i) in demoParts()" :key="i"><mark v-if="p.redacted" class="demo-match">{{ p.original }}</mark><template v-else>{{ p.text }}</template></template>&#8203;</div>
-          <textarea class="pane-body demo-input" v-model="demoText" spellcheck="false" aria-label="Sample README to anonymize"></textarea>
-        </div>
-      </div>
-      <div class="pane pane-after">
-        <div class="pane-header"><span class="pane-label">What reviewers see</span><span class="pane-url"><span class="meta-redact">{{ demoCount() }} redacted</span></span></div>
-        <div class="pane-body demo-output" aria-live="polite"><template v-for="(p, i) in demoParts()" :key="i"><span v-if="p.redacted" class="redact-chip" :title="'Replaces “' + p.original + '”'">{{ p.text }}</span><template v-else>{{ p.text }}</template></template></div>
-      </div>
-    </div>
-  </div>
 
-  <!-- What you get: one screenshot, three tabs -->
-  <section class="paper-section-head paper-wrap" id="about">
-    <div>
-      <div class="paper-eyebrow">What you get</div>
-      <h2>Anonymize, review, manage.</h2>
-    </div>
-    <p>
-      Terms are redacted in text files. Enabled images and PDFs are served
-      unchanged, so review them for identifying content before sharing.
-      Monitor your mirror, update it, or remove it when the review is over.
-    </p>
-  </section>
-  <section class="paper-features paper-wrap" aria-label="Product features">
-    <div class="paper-features-list" role="tablist" aria-label="Features" aria-orientation="vertical">
-      <div class="paper-feature" v-for="(f, index) in features" :key="f?.key" :class="{&#x27;is-on&#x27;: feature === f?.key}">
-        <button type="button" class="paper-feature-tab" role="tab" @click="selectFeature(f.key)" @keydown="featureKeydown($event, index)" :id="&quot;feature-tab-&quot; + (f?.key)" :aria-controls="&quot;feature-panel-&quot; + (f?.key)" :aria-selected="(feature === f?.key)" :tabindex="(feature === f?.key ? 0 : -1)">
-          <span class="paper-eyebrow"><span class="pf-num">{{ f?.num }}</span><span class="pf-sep"> &middot; </span><span class="pf-name">{{ f?.eyebrow }}</span></span>
-          <span class="paper-feature-title">{{ f?.title.split('-')[0] }}<span class="serif-hy" v-if="f?.title.includes('-')">-</span>{{ f?.title.split('-').slice(1).join('-') }} {{ f?.accent }}</span>
-        </button>
-        <div class="paper-feature-more">
-          <span class="paper-feature-title paper-feature-title-m" aria-hidden="true">{{ f?.title.split('-')[0] }}<span class="serif-hy" v-if="f?.title.includes('-')">-</span>{{ f?.title.split('-').slice(1).join('-') }} {{ f?.accent }}</span>
-          <p>{{ f?.text }}</p>
-          <a class="paper-link-arrow" :href="safeUrl((featureHref(f)))" :target="(featureTarget(f))">{{ f?.cta }} &rarr;</a>
+  <section class="lp-section lp-wrap" id="about" aria-labelledby="features-heading">
+    <h2 id="features-heading" class="lp-h2">From submission to decision.</h2>
+    <div class="lp-features">
+      <div class="lp-tabs" role="tablist" aria-label="Features" aria-orientation="vertical">
+        <div class="lp-tab-item" v-for="(f, index) in features" :key="f?.key" :class="{&#x27;is-on&#x27;: feature === f?.key}">
+          <button type="button" class="lp-tab" role="tab" @click="selectFeature(f.key)" @keydown="featureKeydown($event, index)" :id="&quot;feature-tab-&quot; + (f?.key)" :aria-controls="&quot;feature-panel-&quot; + (f?.key)" :aria-selected="(feature === f?.key)" :tabindex="(feature === f?.key ? 0 : -1)"><span class="lp-tab-long">{{ f?.title }} {{ f?.accent }}</span><span class="lp-tab-short">{{ f?.eyebrow }}</span></button>
+          <div class="lp-tab-more"><div>
+            <p>{{ f?.text }}</p>
+            <a class="lp-link" :href="safeUrl((featureHref(f)))" :target="(featureTarget(f))">{{ f?.cta }}</a>
+          </div></div>
         </div>
       </div>
-    </div>
-    <div class="paper-features-stage">
-      <div class="paper-feature-panel" role="tabpanel" v-for="(f, index) in features" :key="f?.key" v-show="feature === f?.key" :id="&quot;feature-panel-&quot; + (f?.key)" :aria-labelledby="&quot;feature-tab-&quot; + (f?.key)">
-        <div class="paper-frame">
-          <div class="paper-frame-bar" aria-hidden="true">
-            <span class="dots"><i></i><i></i><i></i></span>
-            <span class="url">{{ f?.url }}</span>
-          </div>
+      <div class="lp-panels">
+        <div class="lp-panel" role="tabpanel" v-for="(f, index) in features" :key="f?.key" v-show="feature === f?.key" :id="&quot;feature-panel-&quot; + (f?.key)" :aria-labelledby="&quot;feature-tab-&quot; + (f?.key)">
           <div class="feat-mock" :class="'is-' + f?.key" role="img" :aria-label="(f?.alt)">
             <template v-if="f?.key === 'anonymize'">
               <div class="fm-form">
@@ -165,7 +113,7 @@ python experiments/run.py</pre>
                 <div class="fm-code">
                   <div class="fm-code-bar"><span><b>train.py</b></span><span>48 lines · Python</span></div>
                   <pre><span class="ln">1</span><span class="c"># Training loop for DeepLearnUtils</span>
-<span class="ln">2</span><span class="c"># Author: <span class="redact">XXXX-1</span>, <span class="redact">XXXX-2</span></span>
+<span class="ln">2</span><span class="c"># Author: <span class="redact">1</span>, <span class="redact">2</span></span>
 <span class="ln">3</span><span class="k">import</span> torch
 <span class="ln">4</span><span class="k">from</span> utils <span class="k">import</span> load_config
 <span class="ln">5</span>
@@ -192,50 +140,36 @@ python experiments/run.py</pre>
     </div>
   </section>
 
-  <!-- FAQ teaser -->
-  <section class="paper-qa paper-qa-r3 paper-wrap" aria-labelledby="qa-heading">
-    <div class="qa-head">
+  <section class="lp-section lp-wrap lp-qa" aria-labelledby="qa-heading">
+    <div class="lp-qa-head">
+      <h2 id="qa-heading" class="lp-h2">Before you sign in</h2>
+      <a class="lp-link" href="/faq">Read the full FAQ</a>
+    </div>
+    <dl>
       <div>
-        <div class="paper-eyebrow">Before you sign in</div>
-        <h2 id="qa-heading">The questions that come up most.</h2>
+        <dt><a href="/faq#permissions">What access does GitHub sign-in require?</a></dt>
+        <dd>The GitHub App has read-only access to gists and the repositories you choose. Legacy OAuth uses broader permissions. Anonymous GitHub never writes to your repositories.</dd>
       </div>
-      <a class="paper-link-arrow" href="/faq">Read the full FAQ &rarr;</a>
-    </div>
-    <div class="qa-grid">
-      <div class="q">
-        <a href="/faq#permissions">What access does GitHub sign-in require?</a>
-        <p>
-          The GitHub App has read-only access to gists and the repositories you choose.
-          Legacy OAuth uses broader permissions.
-          Anonymous GitHub never writes to your repositories.
-        </p>
+      <div>
+        <dt><a href="/faq#formats">Which file formats are supported?</a></dt>
+        <dd>Source code with syntax highlighting, Markdown, Jupyter notebooks, PDFs, images, and GitHub Pages sites. Text files are anonymized. Enabled images and PDFs are served unchanged, so check them for identifying content before sharing.</dd>
       </div>
-      <div class="q">
-        <a href="/faq#formats">Which file formats are supported?</a>
-        <p>
-          Source code with syntax highlighting, Markdown, Jupyter notebooks,
-          PDFs, images, and GitHub Pages sites. Text files are anonymized;
-          enabled images and PDFs are served unchanged.
-        </p>
+      <div>
+        <dt><a href="/faq#expiration">What happens when an anonymized repository expires?</a></dt>
+        <dd>You choose: the mirror is removed, or visitors are redirected to the original GitHub repository once the review is over.</dd>
       </div>
-      <div class="q">
-        <a href="/faq#expiration">What happens when an anonymized repository expires?</a>
-        <p>
-          You choose: the mirror is removed, or visitors are redirected to the
-          original GitHub repository once the review is over.
-        </p>
-      </div>
-    </div>
+    </dl>
   </section>
 
-  <section class="paper-cta paper-wrap" aria-labelledby="cta-heading">
-    <div>
-      <h2 id="cta-heading">Ready for review?</h2>
-      <p>Create an anonymous mirror in a couple of minutes. Reviewers just open the link.</p>
+  <section class="lp-close dark-mode" aria-labelledby="cta-heading">
+    <div class="lp-wrap">
+    <h2 id="cta-heading">Submit the code. <span>Sign it later.</span></h2>
+    <div class="lp-actions">
+      <a class="lp-btn" href="/signin" target="_self" v-if="!user"><i class="fab fa-github" aria-hidden="true"></i>Sign in with GitHub</a>
+      <a class="lp-btn" href="/anonymize" v-if="user">Anonymize a repository</a>
+      <a class="lp-btn lp-btn-quiet" href="https://github.com/tdurieux/anonymous_github/" target="_blank" rel="noopener">View the source</a>
     </div>
-    <div class="paper-cta-actions">
-      <a class="btn-hero" href="/signin" target="_self"><i class="fab fa-github" aria-hidden="true"></i> Sign in with GitHub</a>
-      <a class="paper-link-arrow" target="_self" href="https://anonymous.4open.science/r/840c8c57-3c32-451e-bf12-0e20be300389/">See an anonymized repository &rarr;</a>
+    <p>Free hosting, open source under GPL-3.0.</p>
     </div>
   </section>
   <partial-view name="partials/footer.htm" :state="viewState"></partial-view>

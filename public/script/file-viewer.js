@@ -2,7 +2,7 @@ import { activeSection, headingOutline, jumpTo, redactParts } from "./outline.js
 import { parseDelimited } from "./formatters.js";
 import { nextTick, markRaw } from "vue";
 import { createTimers, createListeners } from "./state.js";
-import { slotRedactions } from "./app.js";
+import { slotRedactions } from "./pages.js";
 import { readHashState } from "./table-analysis.js";
 
 // Used by the reviewer page and the author's preview with pageView.htm.

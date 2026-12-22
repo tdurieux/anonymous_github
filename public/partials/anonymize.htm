@@ -250,6 +250,13 @@
             <div class="form-group">
               <label class="paper-field-label" for="terms">Terms to redact</label>
               <textarea class="form-control terms-input" id="terms" name="terms" :rows="Math.min(14, Math.max(4, String(terms || &quot;&quot;).split(&quot;\n&quot;).length + 1))" placeholder="Jane Smith&#10;MIT CSAIL&#10;jane.smith@example.org" v-field="{ state: viewState, set: value =&gt; { terms = value }, value: terms, form: &quot;anonymize&quot;, options: { debounce: 250 } }" :class="{&#x27;is-invalid&#x27;: anonymize?.terms?.invalid}"></textarea>
+              <div class="term-suggest" v-if="termSuggestions().length">
+                <span class="term-suggest-title" id="term-suggest-title">Found in {{ detectedType === 'pr' ? 'this pull request' : detectedType === 'gist' ? 'this gist' : 'the README' }}</span>
+                <div class="term-suggest-list" role="group" aria-labelledby="term-suggest-title">
+                  <button type="button" class="term-chip" v-for="item in termSuggestions()" :key="item.text" :title="item.kind + ', found ' + item.count + (item.count === 1 ? ' time' : ' times')" :aria-label="'Redact ' + item.text" @click="addTerms([item.text])"><svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>{{ item.text }}</button>
+                  <button type="button" class="term-chip term-chip-all" v-if="termSuggestions().length > 1" @click="addTerms(termSuggestions().map(item => item.text))">Redact all {{ termSuggestions().length }}</button>
+                </div>
+              </div>
               <small class="form-text text-muted">One term per line.</small><details class="redaction-syntax"><summary>Regex &amp; replacement syntax</summary>              <small class="form-text text-muted">Regex is supported. Replaced by <code>{{ site_options?.ANONYMIZATION_MASK }}-[N]</code>, or use <code>term=&gt;replacement</code> to pick your own (e.g. <code>Anonymous=&gt;ABC</code>).</small></details>
               <div class="term-hint" v-for="hint in (termHints || []).slice(0, 3)" :key="hint.line">
                 <span>In <code>{{ hint.term }}</code>, <code>{{ hint.symbols.join(" ") }}</code> {{ hint.symbols.length > 1 ? "are regex symbols" : "is a regex symbol" }}, so it may not match the text as written.</span>
@@ -549,7 +556,7 @@
         </div>
         <div class="rp-window">
           <div class="rp-chrome" aria-hidden="true"><i></i><i></i><i></i><span class="rp-url">{{ previewUrl() || 'anonymous.4open.science' }}</span></div>
-          <div class="rp-bar" aria-hidden="true"><span class="vb-logo">Anonymous <em>GitHub</em></span><span class="rp-bar-id" v-if="previewId()">{{ previewId() }}</span><span class="rp-bar-kind" v-if="detectedType !== 'repo'">{{ detectedType === 'pr' ? 'Pull request' : 'Gist' }}</span></div>
+          <div class="rp-bar" aria-hidden="true"><span class="vb-logo"><svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#brand-mark"></use></svg>Anonymous GitHub</span><span class="rp-bar-id" v-if="previewId()">{{ previewId() }}</span><span class="rp-bar-kind" v-if="detectedType !== 'repo'">{{ detectedType === 'pr' ? 'Pull request' : 'Gist' }}</span></div>
           <div class="rp-body" :class="{ 'reviewer-explorer': detectedType === 'repo', 'no-tree': detectedType === 'repo' && !details }">
             <aside id="preview-file-tree" class="leftCol" :class="{ collapsed: previewViewer.sidebarCollapsed }" v-if="detectedType === 'repo'" v-show="details" aria-label="Files reviewers will see">
               <div class="leftCol-head"><span class="leftCol-eyebrow">Files</span><button type="button" class="leftCol-close" aria-label="Close files" @click="previewViewer.sidebarCollapsed = true"><svg class="ui-icon" aria-hidden="true"><use href="#project-icon-close"></use></svg></button></div>

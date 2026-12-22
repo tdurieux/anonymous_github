@@ -3,18 +3,22 @@ const pending = new Map();
 const assets = __LAZY_ASSETS__;
 export function loadLibrary(name) {
   if (!pending.has(name)) {
-    const script = document.createElement("script");
-    script.src = assets[name];
+    const isStyle = assets[name].endsWith(".css");
+    const element = document.createElement(isStyle ? "link" : "script");
+    if (isStyle) { element.rel = "stylesheet"; element.href = assets[name]; } else element.src = assets[name];
     const promise = new Promise((resolve, reject) => {
-      script.onload = resolve;
-      script.onerror = () => {
+      element.onload = resolve;
+      element.onerror = () => {
         pending.delete(name);
-        script.remove();
+        element.remove();
         reject(new Error(`Unable to load ${name}. Please retry.`));
       };
     });
     pending.set(name, promise);
-    document.head.appendChild(script);
+    // The full stylesheet goes right after the base one, before any sheet a page
+    // adds itself (such as a code theme), so those keep the last word.
+    const base = isStyle && document.querySelector('link[rel="stylesheet"][href^="/css/base."]');
+    if (base) base.after(element); else document.head.appendChild(element);
   }
   return pending.get(name);
 }

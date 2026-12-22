@@ -1,7 +1,7 @@
 <div class="explorer-page" :class="{ 'files-hidden': sidebarHidden }" :style="{ '--sidebar-w': sidebarWidth + 'px' }">
   <header class="viewer-bar">
     <div class="vb-left">
-      <a class="vb-logo" href="/">Anonymous <em>GitHub</em></a>
+      <a class="vb-logo" href="/"><svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#brand-mark"></use></svg>Anonymous GitHub</a>
       <button type="button" class="vb-icon vb-sidebar" :aria-label="sidebarHidden ? 'Show file tree' : 'Hide file tree'" :title="sidebarHidden ? 'Show file tree' : 'Hide file tree'" @click="sidebarHidden = !sidebarHidden"><svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-sidebar"></use></svg></button>
       <a class="vb-artifact" v-if="repoId" :href="safeUrl('/r/' + repoId + '/')" :title="'Anonymous artifact ' + repoId"><span class="sr-only">Artifact </span><span class="vb-artifact-id">{{ repoId }}</span></a>
     </div>
