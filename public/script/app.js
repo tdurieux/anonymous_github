@@ -78,6 +78,26 @@ export const mainController = function (state, http, location, timeout) {
         state.headerShowSupport = !(billing?.grants || []).some(g => ["active", "paid", "past_due"].includes(g.status) && new Date(g.until).getTime() > Date.now());
         const subscribed = (billing?.grants || []).some(g => ["author_monthly", "author_annual"].includes(g.planId) && ["active", "paid", "past_due"].includes(g.status) && new Date(g.until).getTime() > Date.now());
         state.headerCanUpgrade = !!billing?.enabled && billing.checkoutEnabled !== false && !subscribed && (billing.plans || []).some(p => ["author_monthly", "author_annual"].includes(p.id));
+        state.headerBillingOverdue = !!billing?.enabled && (billing?.grants || []).some(g => ["author_monthly", "author_annual"].includes(g.planId) && ["past_due", "unpaid"].includes(g.status));
+        state.headerBillingCSRF = billing?.csrf || "";
+      };
+      // Shown after sign-in on every page except the profile, which has its own notice.
+      state.headerBillingOverdue = false;
+      state.headerOverdueBusy = false;
+      state.headerOverdueError = "";
+      state.headerOverdueDismissed = sessionStorage.getItem("billingOverdueDismissed") === "1";
+      state.dismissOverdueBanner = () => { state.headerOverdueDismissed = true; sessionStorage.setItem("billingOverdueDismissed", "1"); };
+      state.payOverdueInvoice = async () => {
+        if (state.headerOverdueBusy || !state.headerBillingCSRF) return;
+        state.headerOverdueBusy = true;
+        state.headerOverdueError = "";
+        try {
+          const res = await http.post("/api/billing/overdue", {}, { headers: { "x-csrf-token": state.headerBillingCSRF } });
+          window.location.assign(res.data.url);
+        } catch (error) {
+          if (error.data?.error === "billing_nothing_due") state.headerBillingOverdue = false;
+          else state.headerOverdueError = "The invoice could not be opened. Try again from your profile.";
+        } finally { state.headerOverdueBusy = false; }
       };
       state.on("billing:updated", (_, billing) => updateHeaderBilling(billing));
       state.on("billing:pending", (_, pending) => { state.headerBillingPending = pending; });

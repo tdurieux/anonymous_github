@@ -1,4 +1,4 @@
-import { sendTrackedEmail } from "./email-history";
+import { sendEmail } from "./email-template";
 import { createHash, randomUUID } from "crypto";
 import { mongo, Types } from "mongoose";
 import { isGitHubRateLimitError } from "./github-rate-limit";
@@ -578,18 +578,16 @@ export async function notifyOwnerAccessProblem(ownerId: string, error: unknown, 
     let httpStatus: number | undefined;
     try {
       providerStarted = true;
-      const response = await sendTrackedEmail({ kind: "owner-access", recipient: to, ownerId,
-        resourceId: resource.id, resourceKind: resource.kind }, "https://api.resend.com/emails", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${config.RESEND_API_KEY}`, "Content-Type": "application/json",
-          "Idempotency-Key": `owner-access-alert/${attemptId}` },
-        signal: AbortSignal.timeout(15000),
-        body: JSON.stringify({
-          from: config.EMAIL_FROM, to: [to],
-          subject: "Your Anonymous GitHub connection needs attention",
-          text: `Anonymous GitHub could not access GitHub using your connection, or could not read a repository.\n\nOpen your connections page to reconnect your account or restore repository access:\n${url}\n\nYou are receiving this email because you own content on Anonymous GitHub. You can change your alert address on the connections page.\n`,
-        }),
-      });
+      const response = await sendEmail({ kind: "owner-access", recipient: to, ownerId,
+        resourceId: resource.id, resourceKind: resource.kind }, "Your Anonymous GitHub connection needs attention", {
+        preview: "Reconnect GitHub so reviewers can keep reading your anonymized work.",
+        title: "Your GitHub connection needs attention",
+        paragraphs: ["Anonymous GitHub could not access GitHub using your connection, or could not read one of your repositories.",
+          "Until this is fixed, reviewers may see missing or outdated files."],
+        action: { label: "Open your connections", url },
+        closing: ["From there you can reconnect your account or restore repository access."],
+        reason: "You are receiving this email because you own content on Anonymous GitHub. You can change your alert address on the connections page.",
+      }, `owner-access-alert/${attemptId}`);
       httpStatus = response.status;
       accepted = response.ok;
     } catch { /* Delivery can be ambiguous; retain the recipient guard. */ }

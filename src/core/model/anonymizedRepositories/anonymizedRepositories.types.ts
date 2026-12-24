@@ -7,6 +7,8 @@ export interface IAnonymizedRepository extends OwnerAlertClaim {
   dateOfEntry?: Date;
   /** Expiration date an expiration email was already claimed for. */
   expirationEmailClaimedFor?: Date;
+  expirationWarningClaimedFor?: Date;
+  billingNeverWarningClaimedFor?: Date;
   /** Bumped inside review-consent transactions to serialize them. */
   reviewConsentRevision?: number;
   /** Lease held by the worker refreshing this repository. */

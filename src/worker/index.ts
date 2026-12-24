@@ -20,6 +20,7 @@ import { closeWorkers, recoverStuckPreparing, recoverStuckRemoving, startWorker 
 import {
   conferenceStatusCheck,
   dailyStatsSnapshot,
+  repositoryDigestCheck,
   repositoryStatusCheck,
   runRepositoryStatusCheck,
 } from "../server/schedule";
@@ -38,6 +39,7 @@ async function start() {
   startWorker({ processJobs: true });
   conferenceStatusCheck();
   repositoryStatusCheck();
+  repositoryDigestCheck();
   dailyStatsSnapshot();
   await startBillingMaintenance();
   await startTemporaryStorageMaintenance();

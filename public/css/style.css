@@ -451,6 +451,19 @@ a:hover {
   padding-right: 0;
 }
 
+/* Overdue subscription: one quiet strip under the header, not a modal. */
+.billing-overdue-banner {
+  display: flex; align-items: center; justify-content: center; gap: 12px 20px; flex-wrap: wrap;
+  padding: 10px 16px; background: var(--highlight); color: inherit; border-bottom: 1px solid var(--border-color); font-size: 14px;
+}
+.billing-overdue-banner p { margin: 0; max-width: 720px; }
+.billing-overdue-actions { display: flex; align-items: center; gap: 8px; }
+.billing-overdue-dismiss { border: 0; background: none; color: inherit; font-size: 20px; line-height: 1; padding: 4px 6px; border-radius: var(--radius-control); }
+.billing-overdue-dismiss:hover, .billing-overdue-dismiss:focus-visible { background: rgba(0, 0, 0, 0.06); }
+.billing-overdue-error { color: var(--status-error); }
+.settings-notice.billing-overdue { border-color: var(--status-progress); }
+.settings-notice.billing-overdue p { margin: 0 0 12px; }
+
 .generalMessage {
   display: block;
   text-align: center;

@@ -21,7 +21,7 @@
     <div class="email-section-head"><h2 id="email-history-title" tabindex="-1">Email history</h2><span class="email-muted">Newest first · {{ emailTimezone }}</span></div>
     <form class="email-toolbar" @submit.prevent="applyEmailFilters()" aria-label="Filter email history">
       <label class="email-search">Search attempts<input class="form-control" v-model="emailSearch" type="search" maxlength="200" placeholder="Search recipients or IDs" aria-describedby="email-search-help"></label>
-      <label>Email type<select class="form-control" v-model="emailKind" @change="applyEmailFilters()"><option value="">All email types</option><option value="repository-expiration">Repository expiration</option><option value="owner-access">GitHub access</option></select></label>
+      <label>Email type<select class="form-control" v-model="emailKind" @change="applyEmailFilters()"><option value="">All email types</option><option value="repository-expiration">Repository expiration</option><option value="owner-access">GitHub access</option><option value="billing-overdue">Overdue payment</option></select></label>
       <button class="btn" type="submit">Search</button><button v-if="hasEmailFilters()" class="btn" type="button" @click="clearEmailFilters()">Clear</button>
     </form>
     <p id="email-search-help" class="email-search-help">Search part of a recipient address, or an exact attempt, owner or resource ID.</p>

@@ -1562,7 +1562,7 @@ export const emailsAdminController = function (state, http, location) {
   const statuses = ["accepted", "rejected", "unknown", "sending"];
   state.emailRows = [];
   state.emailState = statuses.includes(query?.get("state")) ? query.get("state") : "";
-  state.emailKind = ["repository-expiration", "owner-access"].includes(query?.get("kind")) ? query.get("kind") : "";
+  state.emailKind = ["repository-expiration", "owner-access", "billing-overdue"].includes(query?.get("kind")) ? query.get("kind") : "";
   state.emailPeriod = periods.includes(query?.get("period")) ? query.get("period") : "7d";
   state.emailSearch = query?.get("search") || "";
   let appliedSearch = state.emailSearch.trim();
@@ -1580,7 +1580,7 @@ export const emailsAdminController = function (state, http, location) {
   state.emailCopiedValue = null;
   state.emailTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   state.emailStatusLabel = (value) => ({ sending: "Pending", accepted: "Accepted", rejected: "Rejected", unknown: "Unknown" }[value] || value);
-  state.emailKindLabel = (value) => ({ "repository-expiration": "Repository expiration", "owner-access": "GitHub access" }[value] || value);
+  state.emailKindLabel = (value) => ({ "repository-expiration": "Repository expiration", "owner-access": "GitHub access", "billing-overdue": "Overdue payment" }[value] || value);
   state.emailTime = (value) => value ? new Date(value).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short" }) : "Not recorded";
   state.emailShortTime = (value) => {
     if (!value) return "Not recorded";

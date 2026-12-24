@@ -19,7 +19,7 @@ export function emailHistoryQuery(query: Record<string, unknown>, now = new Date
     filter.state = query.state as EmailHistoryRecord["state"];
   }
   if (query.kind) {
-    if (typeof query.kind !== "string" || !["repository-expiration", "owner-access"].includes(String(query.kind))) throw new Error("Invalid email type");
+    if (typeof query.kind !== "string" || !["repository-expiration", "owner-access", "billing-overdue"].includes(String(query.kind))) throw new Error("Invalid email type");
     filter.kind = query.kind as EmailHistoryRecord["kind"];
   }
   const period = emailHistoryPeriod(query.period, now);

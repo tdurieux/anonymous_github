@@ -7,6 +7,8 @@ const AnonymizedRepositorySchema = new Schema<IAnonymizedRepository>({
   billingManaged: Boolean,
   billingNeverExpiresUntil: Date,
   expirationEmailClaimedFor: { type: Date, select: false },
+  expirationWarningClaimedFor: { type: Date, select: false },
+  billingNeverWarningClaimedFor: { type: Date, select: false },
   accessAlertGeneration: { type: String, select: false },
   accessAlertClaimedAt: { type: Date, select: false },
   accessAlertAttemptId: { type: String, select: false },

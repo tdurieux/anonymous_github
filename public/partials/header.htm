@@ -127,6 +127,13 @@
   </div>
 </nav>
 <div class="navbar shadow generalMessage" v-if="generalMessage" v-html="sanitize(generalMessage)"></div>
+<div class="billing-overdue-banner" role="alert" v-if="user?.username &amp;&amp; headerBillingOverdue &amp;&amp; !headerOverdueDismissed &amp;&amp; !isReviewerRoute &amp;&amp; !(path || '').startsWith('/profile')">
+  <p><strong>Your subscription payment did not go through.</strong> <span>Pay the overdue invoice to keep never-expiring links and automatic updates.</span><span class="billing-overdue-error" v-if="headerOverdueError"> {{ headerOverdueError }}</span></p>
+  <div class="billing-overdue-actions">
+    <button type="button" class="btn btn-ink btn-sm" @click="payOverdueInvoice()" :disabled="headerOverdueBusy">{{ headerOverdueBusy ? 'Opening…' : 'Pay overdue invoice' }}</button>
+    <button type="button" class="billing-overdue-dismiss" aria-label="Hide this message" title="Hide this message" @click="dismissOverdueBanner()"><span aria-hidden="true">×</span></button>
+  </div>
+</div>
 
 <dialog id="email-prompt" class="email-prompt" v-if="emailPromptOpen" aria-labelledby="email-prompt-title" aria-describedby="email-prompt-reason" @cancel.prevent="respondToEmailPrompt('later')">
   <form @submit.prevent="respondToEmailPrompt('save')">

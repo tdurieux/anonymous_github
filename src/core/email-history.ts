@@ -6,7 +6,7 @@ const logger = createLogger("email-history");
 export const EMAIL_HISTORY = "email_delivery_history";
 export interface EmailHistoryRecord {
   _id: string;
-  kind: "repository-expiration" | "owner-access";
+  kind: "repository-expiration" | "owner-access" | "billing-overdue";
   recipient: string;
   ownerId: string;
   resourceId: string;

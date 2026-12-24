@@ -13,6 +13,8 @@ export const MANUAL_REFRESH_PLANS = ["free", "repo_slot"];
 export const CONFERENCE_PLANS: PlanId[] = ["conference_workshop", "conference", "conference_large"];
 export function isConferencePlan(id?: string | null) { return !!id && (CONFERENCE_PLANS as string[]).includes(id); }
 export const REPO_EXTEND_MS = 365 * 86400_000;
+// Never-expiring links stay online this long after a subscription stops being paid.
+export const NEVER_EXPIRATION_GRACE_MS = 90 * 86400000;
 export const REPO_NEVER_UNTIL = new Date("9999-12-31T00:00:00Z");
 export const GiB = 1024 ** 3;
 // Plans with `capacity` provide a storage allowance. The others only change expiration.

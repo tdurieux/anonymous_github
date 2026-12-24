@@ -27,6 +27,8 @@ export function setupBilling(state, http, onRefresh = () => {}, context = {}) {
     billing_checkout_disabled: "New purchases are temporarily unavailable. You can still manage existing billing.",
     billing_unavailable: "Payments are not available yet. Please try again later.",
     billing_subscription_exists: "You already have a subscription. Use Manage billing to change or cancel it.",
+    billing_subscription_overdue: "Your subscription has an unpaid invoice. Use Pay overdue invoice to restore it instead of subscribing again.",
+    billing_nothing_due: "There is no unpaid invoice any more. Your billing status has been refreshed.",
     billing_checkout_in_progress: "You have another checkout open. Complete it, or wait up to 30 minutes for it to expire, before choosing a different option.",
     billing_busy: "Another billing request is processing. Please try again shortly.",
     billing_already_paid: "This repository or conference already has this paid option.",
@@ -73,6 +75,11 @@ export function setupBilling(state, http, onRefresh = () => {}, context = {}) {
   }
   state.checkout = (planId, target = "", extra = {}) => action("checkout", { planId, target, ...extra });
   state.billingPortal = () => action("portal", {});
+  state.payOverdueInvoice = async () => {
+    await action("overdue", {});
+    // A paid or voided invoice was synced on the server: show the new state.
+    if (state.billingError && !state.billingBusy) await state.loadBilling().then(() => onRefresh());
+  };
   state.refreshBilling = () => action("refresh", {}, false);
   async function confirmPayment() {
     for (let attempt = 0; attempt < 5; attempt++) {

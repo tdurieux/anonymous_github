@@ -3,12 +3,12 @@ import { reconcileBillingAccount } from "./reconciliation";
 import { createLogger } from "../logger";
 import config from "../../config";
 import { BillingGrant } from "./models";
-import { billingError, MANUAL_REFRESH_PLANS } from "./config";
+import { billingError, MANUAL_REFRESH_PLANS, NEVER_EXPIRATION_GRACE_MS } from "./config";
 import { allowance, usableGrant } from "./quotas";
 import Repo from "../model/anonymizedRepositories/anonymizedRepositories.model";
 import ConferenceModel from "../model/conference/conferences.model";
 
-export const NEVER_EXPIRATION_GRACE_MS = 90 * 86400000;
+export { NEVER_EXPIRATION_GRACE_MS };
 // A one-time Never expire add-on keeps a rolling deadline this far ahead, so a
 // refund or dispute still ends it after the usual grace period.
 const ROLLING_REFRESH_MS = 7 * 86400000;

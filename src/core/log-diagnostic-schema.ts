@@ -78,6 +78,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   ],
   "src/core/Conference.ts": [
     "<anonymous>",
+    "conferencePrice",
     "expire",
     "isExpired",
     "remove",
@@ -87,6 +88,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   ],
   "build/core/Conference.js": [
     "<anonymous>",
+    "conferencePrice",
     "expire",
     "isExpired",
     "remove",
@@ -570,6 +572,16 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   "build/core/billing/models.js": [
     "<anonymous>"
   ],
+  "src/core/billing/overdue-email.ts": [
+    "<anonymous>",
+    "day",
+    "notifyPaymentOverdue"
+  ],
+  "build/core/billing/overdue-email.js": [
+    "<anonymous>",
+    "day",
+    "notifyPaymentOverdue"
+  ],
   "src/core/billing/quotas.ts": [
     "<anonymous>",
     "allocationExpression",
@@ -665,6 +677,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "cancelAccountBilling",
     "createCheckout",
     "fulfillCheckout",
+    "notify",
     "objectId",
     "outcomeUrl",
     "planForPrice",
@@ -680,6 +693,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "cancelAccountBilling",
     "createCheckout",
     "fulfillCheckout",
+    "notify",
     "objectId",
     "outcomeUrl",
     "planForPrice",
@@ -914,6 +928,26 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "ensureEmailHistoryIndexes",
     "sendTrackedEmail"
   ],
+  "src/core/email-template.ts": [
+    "<anonymous>",
+    "appUrl",
+    "emailEnabled",
+    "escape",
+    "p",
+    "renderEmail",
+    "sendEmail",
+    "senderAddress"
+  ],
+  "build/core/email-template.js": [
+    "<anonymous>",
+    "appUrl",
+    "emailEnabled",
+    "escape",
+    "p",
+    "renderEmail",
+    "sendEmail",
+    "senderAddress"
+  ],
   "src/core/expiring-map.ts": [
     "<anonymous>",
     "get",
@@ -988,19 +1022,27 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   ],
   "src/core/github-app.ts": [
     "<anonymous>",
+    "ageAppRepositoryLists",
     "appError",
     "appJWT",
     "appRepositories",
     "appUserToken",
     "boundAppToken",
+    "checkAccessOnce",
+    "clearAppRepositoryCache",
     "clearAppTokenCache",
     "encode",
     "exchangeAppToken",
+    "expireAccessChecks",
+    "find",
     "githubRequest",
     "installationToken",
     "installationURL",
+    "listAppRepositories",
+    "publicAccessKey",
     "reconcileAppGrant",
     "reconcileInstallation",
+    "rememberAccess",
     "renew",
     "saveAppGrant",
     "selectRepositoryAccess",
@@ -1009,19 +1051,27 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   ],
   "build/core/github-app.js": [
     "<anonymous>",
+    "ageAppRepositoryLists",
     "appError",
     "appJWT",
     "appRepositories",
     "appUserToken",
     "boundAppToken",
+    "checkAccessOnce",
+    "clearAppRepositoryCache",
     "clearAppTokenCache",
     "encode",
     "exchangeAppToken",
+    "expireAccessChecks",
+    "find",
     "githubRequest",
     "installationToken",
     "installationURL",
+    "listAppRepositories",
+    "publicAccessKey",
     "reconcileAppGrant",
     "reconcileInstallation",
+    "rememberAccess",
     "renew",
     "saveAppGrant",
     "selectRepositoryAccess",
@@ -1196,6 +1246,12 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "processOwner",
     "verifyCredentials"
   ],
+  "src/core/model/adminIssueStates/adminIssueStates.model.ts": [
+    "<anonymous>"
+  ],
+  "build/core/model/adminIssueStates/adminIssueStates.model.js": [
+    "<anonymous>"
+  ],
   "src/core/model/anonymized-path.ts": [
     "<anonymous>"
   ],
@@ -1332,6 +1388,18 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "<anonymous>"
   ],
   "build/core/model/github-installation.js": [
+    "<anonymous>"
+  ],
+  "src/core/model/mongoose-options.ts": [
+    "<anonymous>"
+  ],
+  "build/core/model/mongoose-options.js": [
+    "<anonymous>"
+  ],
+  "src/core/model/owner-alert-claim.types.ts": [
+    "<anonymous>"
+  ],
+  "build/core/model/owner-alert-claim.types.js": [
     "<anonymous>"
   ],
   "src/core/model/owner-alert-lifecycle.schema.ts": [
@@ -1600,11 +1668,23 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   ],
   "src/core/repository-expiration-email.ts": [
     "<anonymous>",
-    "notifyRepositoryExpired"
+    "day",
+    "digestQueries",
+    "list",
+    "notifyRepositoryExpired",
+    "runRepositoryDigests",
+    "sendRepositoryDigest",
+    "unclaimed"
   ],
   "build/core/repository-expiration-email.js": [
     "<anonymous>",
-    "notifyRepositoryExpired"
+    "day",
+    "digestQueries",
+    "list",
+    "notifyRepositoryExpired",
+    "runRepositoryDigests",
+    "sendRepositoryDigest",
+    "unclaimed"
   ],
   "src/core/repository-failure-status.ts": [
     "<anonymous>",
@@ -1702,6 +1782,34 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "streamResponse",
     "upstreamFailed"
   ],
+  "src/core/schedule.ts": [
+    "<anonymous>",
+    "gracefulShutdown",
+    "scheduleJob"
+  ],
+  "build/core/schedule.js": [
+    "<anonymous>",
+    "gracefulShutdown",
+    "scheduleJob"
+  ],
+  "src/core/shutdown.ts": [
+    "<anonymous>",
+    "closeServer",
+    "healthGate",
+    "installShutdownHandlers",
+    "isDraining",
+    "onShutdown",
+    "shutdown"
+  ],
+  "build/core/shutdown.js": [
+    "<anonymous>",
+    "closeServer",
+    "healthGate",
+    "installShutdownHandlers",
+    "isDraining",
+    "onShutdown",
+    "shutdown"
+  ],
   "src/core/source/GitHubBase.ts": [
     "<anonymous>",
     "classifyGitHubMissError",
@@ -1781,7 +1889,9 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "normalize",
     "pMap",
     "produce",
+    "refuse",
     "rejectLfsPointer",
+    "renamedRawHop",
     "resolve",
     "resolveLfsPointer",
     "stopSourceOnDestroy",
@@ -1823,7 +1933,9 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "normalize",
     "pMap",
     "produce",
+    "refuse",
     "rejectLfsPointer",
+    "renamedRawHop",
     "resolve",
     "resolveLfsPointer",
     "stopSourceOnDestroy",
@@ -2253,6 +2365,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   "src/queue/index.ts": [
     "<anonymous>",
     "addRemovalJob",
+    "closeWorkers",
     "markErrorIfInFlight",
     "markErrorIfRemoving",
     "recoverStuckPreparing",
@@ -2262,6 +2375,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   "build/queue/index.js": [
     "<anonymous>",
     "addRemovalJob",
+    "closeWorkers",
     "markErrorIfInFlight",
     "markErrorIfRemoving",
     "recoverStuckPreparing",
@@ -2396,50 +2510,73 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   ],
   "src/server/admin-error-issues.ts": [
     "<anonymous>",
+    "applyIssueStates",
     "buildIssues",
+    "capital",
     "codeOf",
     "countBy",
+    "deployOverlap",
     "deriveCause",
+    "distribution",
+    "edgeTitle",
+    "envelopeOf",
+    "envelopesByRequest",
     "filterRows",
     "firstFrame",
     "hostLabel",
+    "internalRoute",
     "issueId",
     "issueOptions",
+    "issueStateBody",
     "issueTitle",
     "median",
     "occurrence",
     "plural",
+    "publicRoute",
     "recordKind",
     "seconds",
     "statusOf",
     "time",
-    "uncodedSite"
+    "uncodedSite",
+    "validCount"
   ],
   "build/server/admin-error-issues.js": [
     "<anonymous>",
+    "applyIssueStates",
     "buildIssues",
+    "capital",
     "codeOf",
     "countBy",
+    "deployOverlap",
     "deriveCause",
+    "distribution",
+    "edgeTitle",
+    "envelopeOf",
+    "envelopesByRequest",
     "filterRows",
     "firstFrame",
     "hostLabel",
+    "internalRoute",
     "issueId",
     "issueOptions",
+    "issueStateBody",
     "issueTitle",
     "median",
     "occurrence",
     "plural",
+    "publicRoute",
     "recordKind",
     "seconds",
     "statusOf",
     "time",
-    "uncodedSite"
+    "uncodedSite",
+    "validCount"
   ],
   "src/server/admin-log-investigation.ts": [
     "<anonymous>",
     "collector",
     "endpoint",
+    "externalCall",
     "grafana",
     "identity",
     "incidentGroups",
@@ -2452,6 +2589,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "rows",
     "safeRedisLog",
     "safeRow",
+    "seenBefore",
     "signature",
     "timestampKey"
   ],
@@ -2459,6 +2597,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "<anonymous>",
     "collector",
     "endpoint",
+    "externalCall",
     "grafana",
     "identity",
     "incidentGroups",
@@ -2471,8 +2610,41 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "rows",
     "safeRedisLog",
     "safeRow",
+    "seenBefore",
     "signature",
     "timestampKey"
+  ],
+  "src/server/admin-logs.ts": [
+    "<anonymous>",
+    "autoStep",
+    "balanced",
+    "call",
+    "clip",
+    "fetchCapped",
+    "logFacets",
+    "logHits",
+    "logRow",
+    "logsRequest",
+    "queryLogs",
+    "stepLabel",
+    "timeArgs",
+    "wrapQuery"
+  ],
+  "build/server/admin-logs.js": [
+    "<anonymous>",
+    "autoStep",
+    "balanced",
+    "call",
+    "clip",
+    "fetchCapped",
+    "logFacets",
+    "logHits",
+    "logRow",
+    "logsRequest",
+    "queryLogs",
+    "stepLabel",
+    "timeArgs",
+    "wrapQuery"
   ],
   "src/server/dailyStatsSnapshot.ts": [
     "<anonymous>",
@@ -2519,6 +2691,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "apiRateKey",
     "asset",
     "getIndexHtml",
+    "getPage",
     "indexResponse",
     "setHeaders",
     "start"
@@ -2528,6 +2701,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "apiRateKey",
     "asset",
     "getIndexHtml",
+    "getPage",
     "indexResponse",
     "setHeaders",
     "start"
@@ -2582,6 +2756,12 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "emailHistorySummary",
     "emptyCounts"
   ],
+  "src/server/routes/admin-logs.ts": [
+    "<anonymous>"
+  ],
+  "build/server/routes/admin-logs.js": [
+    "<anonymous>"
+  ],
   "src/server/routes/admin-tokens.ts": [
     "<anonymous>"
   ],
@@ -2601,13 +2781,17 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "hourKey",
     "isSafeSortField",
     "issueNames",
+    "issueStates",
     "matches",
     "parseDateRange",
     "parseSort",
     "pickQueue",
     "queueStats",
     "repositorySearchTerm",
-    "sendCsv"
+    "sendCsv",
+    "setIssueState",
+    "withOwnerNames",
+    "writeIssueStates"
   ],
   "build/server/routes/admin.js": [
     "<anonymous>",
@@ -2622,13 +2806,17 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "hourKey",
     "isSafeSortField",
     "issueNames",
+    "issueStates",
     "matches",
     "parseDateRange",
     "parseSort",
     "pickQueue",
     "queueStats",
     "repositorySearchTerm",
-    "sendCsv"
+    "sendCsv",
+    "setIssueState",
+    "withOwnerNames",
+    "writeIssueStates"
   ],
   "src/server/routes/anonymize-preview.ts": [
     "<anonymous>",
@@ -2693,12 +2881,14 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   "src/server/routes/dashboard-names.ts": [
     "<anonymous>",
     "ensureDashboardNames",
-    "invalidateDashboardNames"
+    "invalidateDashboardNames",
+    "upsertNames"
   ],
   "build/server/routes/dashboard-names.js": [
     "<anonymous>",
     "ensureDashboardNames",
-    "invalidateDashboardNames"
+    "invalidateDashboardNames",
+    "upsertNames"
   ],
   "src/server/routes/dashboard-summary.ts": [
     "<anonymous>",
@@ -2939,6 +3129,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "dailyStatsSnapshot",
     "expireContent",
     "flushBatch",
+    "repositoryDigestCheck",
     "repositoryMaintenanceQuery",
     "repositoryStatusCheck",
     "runRepositoryStatusCheck"
@@ -2950,9 +3141,34 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "dailyStatsSnapshot",
     "expireContent",
     "flushBatch",
+    "repositoryDigestCheck",
     "repositoryMaintenanceQuery",
     "repositoryStatusCheck",
     "runRepositoryStatusCheck"
+  ],
+  "src/server/search-indexing.ts": [
+    "<anonymous>",
+    "escapeHtml",
+    "isAppPath",
+    "isCrawler",
+    "meta",
+    "publicPath",
+    "renderPage",
+    "robotsTxt",
+    "searchIndexing",
+    "sitemapXml"
+  ],
+  "build/server/search-indexing.js": [
+    "<anonymous>",
+    "escapeHtml",
+    "isAppPath",
+    "isCrawler",
+    "meta",
+    "publicPath",
+    "renderPage",
+    "robotsTxt",
+    "searchIndexing",
+    "sitemapXml"
   ],
   "src/server/server-options.ts": [
     "<anonymous>",
@@ -3084,6 +3300,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "completionCode",
     "confirm",
     "createReviewOwnerConsent",
+    "db",
     "decode",
     "deny",
     "exchange",
@@ -3103,6 +3320,7 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "completionCode",
     "confirm",
     "createReviewOwnerConsent",
+    "db",
     "decode",
     "deny",
     "exchange",
@@ -3173,8 +3391,18 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "fileError",
     "handleStreamError",
     "replyError"
+  ],
+  "src/worker/index.ts": [
+    "<anonymous>",
+    "background",
+    "start"
+  ],
+  "build/worker/index.js": [
+    "<anonymous>",
+    "background",
+    "start"
   ]
 };
 export const LOG_ERROR_TYPES = ["Error","TypeError","RangeError","ReferenceError","SyntaxError","URIError","EvalError","AggregateError","AnonymousError","HTTPError","HttpError","RequestError","MongoServerError","MongoNetworkError","MongoServerSelectionError","ValidationError","TimeoutError","AbortError","UnknownError"];
 export const LOG_ROUTES = ["/","other","/dashboard","/anonymize","/healthcheck","/api/healthcheck","/api","/api/download","/api/stat","/api/stat/history","/api/options","/api/message","/api/user","/api/user/quota","/api/user/dashboard","/api/repo","/api/anonymize-preview","/api/admin/overview","/api/admin/performance","/api/admin/errors","/api/admin/errors/stats","/api/admin/queues","/api/admin/queues/metrics","/github/app/webhook","/api/repo/:repoId","/api/repo/:repoId/file/:path","/api/repo/:repoId/files","/api/repo/:repoId/files/counts","/api/repo/:repoId/files/search","/api/repo/:repoId/zip","/api/repo/:repoId/options","/api/repo/:repoId/refresh","/api/repo/:repoId/coauthors","/api/repo/:repoId/extend","/api/repo/:owner/:repo","/api/repo/:owner/:repo/tree","/api/repo/:owner/:repo/file","/api/repo/:owner/:repo/readme","/api/repo/:owner/:repo/branches","/w/:repoId/:path","/r/:repoId/:path","/api/pr/:id/:path","/api/gist/:id/:path","/assets/:path","/github/:action","/api/admin/:action","/api/user/:action","/api/repo/:id/file/:path","/api/repo/:id/files/counts","/api/repo/:id/files/search","/api/repo/:id/files","/api/repo/:id/zip","/api/repo/:id","/viewer/:id/:path","/api/billing","/api/billing/draft","/api/billing/draft/:id","/api/billing/checkout","/api/billing/portal","/api/billing/refresh","/api/billing/webhook","/api/conferences/plans","/profile","/conference/:id"];
-export const LOG_THROWN_ERROR_CODES = ["anonymization_timeout","anonymization_worker_failed","another_login_required","billing_address_missing","billing_already_paid","billing_busy","billing_checkout_disabled","billing_checkout_in_progress","billing_city_missing","billing_country_missing","billing_customer_mismatch","billing_draft_not_found","billing_email_missing","billing_invalid_conference","billing_invalid_draft","billing_invalid_purchase","billing_invalid_repository_size","billing_invalid_review_window","billing_missing","billing_name_missing","billing_plan_change_not_supported","billing_plan_unavailable","billing_price_misconfigured","billing_recovery_required","billing_review_window_locked","billing_subscription_exists","billing_unavailable","billing_zip_missing","branch_not_found","branch_not_specified","cache_busy","cache_miss","cannot_coauthor_self","commit_not_found","commit_not_specified","conf_end_date_invalid","conf_end_date_missing","conf_id_missing","conf_id_used","conf_name_missing","conf_not_activated","conf_not_found","conf_start_date_invalid","conf_start_date_missing","conference_not_found","conference_payment_required","connection_changed","download_not_enabled","expiration_limit_reached","file_listing_too_large","file_not_accessible","file_not_found","file_not_supported","file_too_big","folder_not_supported","gistId_already_used","gistId_not_specified","gist_expired","gist_not_available","gist_not_found","gist_not_ready","github_app_access_required","github_app_authorization_cancelled","github_app_disabled","github_app_permissions_invalid","github_app_reconnect_required","github_app_refresh_busy","github_grant_revocation_failed","github_identity_mismatch","github_oauth_required","github_rate_limit_exceeded","github_unavailable","github_user_not_found","invalid_auth_state","invalid_billing_expiration","invalid_commit_format","invalid_connection","invalid_cursor","invalid_file_path","invalid_gistId","invalid_github_path","invalid_path","invalid_plan","invalid_preserve_files_format","invalid_project_name","invalid_pullRequestId","invalid_repo","invalid_repoId","invalid_request","invalid_settings","invalid_sort","invalid_status","invalid_terms_format","invalid_token_id","invalid_token_options","is_removed","not_authorized","not_connected","not_owner","oauth_resources_remaining","options_not_provided","page_not_activated","page_not_supported_on_different_branch","path_not_defined","path_not_specified","preview_busy","preview_superseded","pullRequestId_already_used","pullRequestId_is_not_a_number","pullRequestId_not_specified","pull_request_expired","pull_request_not_available","pull_request_not_found","pull_request_not_ready","quota_exceeded","quota_repository_limit","quota_storage_limit","rate_limited","readme_not_available","repoId_already_used","repoId_not_defined","repoUrl_not_defined","repo_access_limited","repo_empty","repo_not_accessible","repo_not_found","repo_saml_enforcement","repository_archived","repository_busy","repository_changed","repository_expired","repository_job_cancelled","repository_not_accessible","repository_not_ready","repository_not_specified","repository_tree_incomplete","repository_tree_too_large","s3_config_not_provided","source_not_provided","storage_delete_failed","storage_write_size_mismatch","streamer_route_not_found","streamer_unexpected_response","streamer_unreachable","streamer_upstream_error","submodule_not_available","subscription_required_for_never_expiration","symlink_loop","symlink_not_supported","symlink_outside_repository","sync_failed","terms_not_specified","token_expired","token_limit_reached","unable_to_connect_user","unable_to_download","upstream_error","user_banned","user_not_found","username_not_defined","zip_not_available","zip_unsafe_entry_path"];
+export const LOG_THROWN_ERROR_CODES = ["anonymization_timeout","anonymization_worker_failed","another_login_required","billing_address_missing","billing_already_paid","billing_busy","billing_checkout_disabled","billing_checkout_in_progress","billing_city_missing","billing_country_missing","billing_customer_mismatch","billing_draft_not_found","billing_email_missing","billing_invalid_conference","billing_invalid_draft","billing_invalid_purchase","billing_invalid_repository_size","billing_invalid_review_window","billing_missing","billing_name_missing","billing_plan_change_not_supported","billing_plan_unavailable","billing_price_misconfigured","billing_recovery_required","billing_review_window_locked","billing_subscription_exists","billing_subscription_overdue","billing_unavailable","billing_zip_missing","branch_not_found","branch_not_specified","cache_busy","cache_miss","cannot_coauthor_self","commit_not_found","commit_not_specified","conf_end_date_invalid","conf_end_date_missing","conf_id_missing","conf_id_used","conf_name_missing","conf_not_activated","conf_not_found","conf_start_date_invalid","conf_start_date_missing","conference_not_found","conference_payment_required","connection_changed","download_not_enabled","expiration_limit_reached","file_listing_too_large","file_not_accessible","file_not_found","file_not_supported","file_too_big","folder_not_supported","gistId_already_used","gistId_not_specified","gist_expired","gist_not_available","gist_not_found","gist_not_ready","github_app_access_required","github_app_authorization_cancelled","github_app_disabled","github_app_permissions_invalid","github_app_reconnect_required","github_app_refresh_busy","github_grant_revocation_failed","github_identity_mismatch","github_oauth_required","github_rate_limit_exceeded","github_unavailable","github_user_not_found","invalid_auth_state","invalid_billing_expiration","invalid_commit_format","invalid_connection","invalid_cursor","invalid_file_path","invalid_gistId","invalid_github_path","invalid_path","invalid_plan","invalid_preserve_files_format","invalid_project_name","invalid_pullRequestId","invalid_repo","invalid_repoId","invalid_request","invalid_settings","invalid_sort","invalid_status","invalid_terms_format","invalid_token_id","invalid_token_options","is_removed","not_authorized","not_connected","not_owner","oauth_resources_remaining","options_not_provided","page_not_activated","page_not_supported_on_different_branch","path_not_defined","path_not_specified","preview_busy","preview_superseded","pullRequestId_already_used","pullRequestId_is_not_a_number","pullRequestId_not_specified","pull_request_expired","pull_request_not_available","pull_request_not_found","pull_request_not_ready","quota_exceeded","quota_repository_limit","quota_storage_limit","rate_limited","readme_not_available","repoId_already_used","repoId_not_defined","repoUrl_not_defined","repo_access_limited","repo_empty","repo_not_accessible","repo_not_found","repo_saml_enforcement","repository_archived","repository_busy","repository_changed","repository_expired","repository_job_cancelled","repository_not_accessible","repository_not_ready","repository_not_specified","repository_tree_incomplete","repository_tree_too_large","s3_config_not_provided","source_not_provided","storage_delete_failed","storage_write_size_mismatch","streamer_route_not_found","streamer_unexpected_response","streamer_unreachable","streamer_upstream_error","submodule_not_available","subscription_required_for_never_expiration","symlink_loop","symlink_not_supported","symlink_outside_repository","sync_failed","terms_not_specified","token_expired","token_limit_reached","unable_to_connect_user","unable_to_download","upstream_error","user_banned","user_not_found","username_not_defined","zip_not_available","zip_unsafe_entry_path"];
