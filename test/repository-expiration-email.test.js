@@ -7,7 +7,8 @@ const Repo = require("../src/core/model/anonymizedRepositories/anonymizedReposit
 const Users = require("../src/core/model/users/users.model").default;
 const { BillingGrant } = require("../src/core/billing/models");
 const { renderEmail } = require("../src/core/email-template");
-const { sendRepositoryDigest, notifyRepositoryExpired, runRepositoryDigests, DIGEST_INTERVAL_MS } = require("../src/core/repository-expiration-email");
+const { sendRepositoryDigest, notifyRepositoryExpired, runRepositoryDigests, DIGEST_INTERVAL_MS, resetDigestBackoff } = require("../src/core/repository-expiration-email");
+const { emailHistoryCollection } = require("../src/core/email-history");
 const { notifyPaymentOverdue } = require("../src/core/billing/overdue-email");
 
 const DAY = 86400000;
@@ -40,7 +41,8 @@ const uri = process.env.BILLING_TEST_MONGODB_URI;
   });
   beforeEach(async () => {
     Object.assign(config, { RESEND_API_KEY: "test-key", EMAIL_FROM: "noreply@example.com", APP_HOSTNAME: "https://anonymous.example.com" });
-    await Promise.all([Repo.deleteMany({}), BillingGrant.deleteMany({}), Users.deleteMany({ username: /^digest-/ })]);
+    await Promise.all([Repo.deleteMany({}), BillingGrant.deleteMany({}), Users.deleteMany({ username: /^digest-/ }), emailHistoryCollection().deleteMany({})]);
+    resetDigestBackoff();
     ownerId = (await Users.create({ username: "digest-owner", emails: [{ email: "owner@example.com", default: true }] }))._id;
     sent = [];
     global.fetch = async (url, options) => { sent.push({ url, body: JSON.parse(options.body), headers: options.headers }); return { ok: true, status: 200 }; };
@@ -104,6 +106,45 @@ const uri = process.env.BILLING_TEST_MONGODB_URI;
     expect((await Users.findById(ownerId).select("+repositoryDigestSentAt").lean()).repositoryDigestSentAt).to.equal(undefined);
   });
 
+  it("stays under the daily limit and warns about the soonest expirations first", async () => {
+    config.REPOSITORY_DIGEST_DAILY_LIMIT = 2;
+    try {
+      const owners = [];
+      for (const [name, days] of [["late", 13], ["soonest", 1], ["middle", 6]]) {
+        const user = await Users.create({ username: `digest-${name}`, emails: [{ email: `${name}@example.com`, default: true }] });
+        owners.push(user);
+        await Repo.create({ repoId: name, owner: user._id, status: "ready", options: { expirationMode: "remove", expirationDate: new Date(now.getTime() + days * DAY) } });
+      }
+      await runRepositoryDigests(now);
+      expect(sent.map(s => s.body.to[0])).to.deep.equal(["soonest@example.com", "middle@example.com"]);
+      // The owner left out is not marked, so a later run reaches them.
+      expect((await Users.findOne({ username: "digest-late" }).select("+repositoryDigestSentAt").lean()).repositoryDigestSentAt).to.equal(undefined);
+      await notifyRepositoryExpired((await Repo.findOne({ repoId: "late" }))._id);
+      expect(sent).to.have.length(2);
+      config.REPOSITORY_DIGEST_DAILY_LIMIT = 3;
+      await runRepositoryDigests(now);
+      expect(sent.map(s => s.body.to[0])).to.include("late@example.com");
+    } finally { config.REPOSITORY_DIGEST_DAILY_LIMIT = 60; }
+  });
+
+  it("releases its claims when the provider refuses, and pauses after a quota refusal", async () => {
+    const r = await repo("refused", {});
+    const other = await Users.create({ username: "digest-other", emails: [{ email: "other@example.com", default: true }] });
+    await Repo.create({ repoId: "other", owner: other._id, status: "ready", options: { expirationMode: "remove", expirationDate: new Date(now.getTime() + 3 * DAY) } });
+    let attempts = 0;
+    global.fetch = async () => { attempts++; return { ok: false, status: 429 }; };
+    await runRepositoryDigests(now);
+    expect(attempts).to.equal(1);
+    expect((await Users.findById(ownerId).select("+repositoryDigestSentAt").lean()).repositoryDigestSentAt ?? null).to.equal(null);
+    expect((await Repo.findById(r._id).select("+expirationWarningClaimedFor").lean()).expirationWarningClaimedFor ?? null).to.equal(null);
+    await runRepositoryDigests(now);
+    expect(attempts).to.equal(1);
+    resetDigestBackoff();
+    global.fetch = async (url, options) => { sent.push({ body: JSON.parse(options.body) }); return { ok: true, status: 200 }; };
+    await runRepositoryDigests(now);
+    expect(sent.map(s => s.body.to[0]).sort()).to.deep.equal(["other@example.com", "owner@example.com"]);
+  });
+
   it("emails an overdue subscription once per invoice with its grace deadline", async () => {
     const until = new Date("2026-12-12T13:18:54Z");
     await BillingGrant.create({ _id: "sub_1", owner: String(ownerId), scope: `user:${ownerId}`, planId: "author_monthly", status: "past_due", until });
@@ -115,6 +156,10 @@ const uri = process.env.BILLING_TEST_MONGODB_URI;
     expect(body.text).to.include("€5.00").and.include("ended on 12 December 2026").and.include("- forever: Online until 12 March 2027")
       .and.include("Pay overdue invoice: https://anonymous.example.com/profile?billing=overdue");
     expect(headers["Idempotency-Key"]).to.equal("billing-overdue/sub_1/in_1");
+    global.fetch = async () => ({ ok: false, status: 429 });
+    await notifyPaymentOverdue("sub_1", "in_2");
+    global.fetch = async (url, options) => { sent.push({ url, body: JSON.parse(options.body), headers: options.headers }); return { ok: true, status: 200 }; };
+    expect(sent).to.have.length(1);
     await notifyPaymentOverdue("sub_1", "in_2");
     expect(sent).to.have.length(2);
     await BillingGrant.updateOne({ _id: "sub_1" }, { $set: { status: "active" } });

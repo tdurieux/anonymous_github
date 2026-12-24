@@ -34,6 +34,7 @@ interface Config {
 
   RESEND_API_KEY: string;
   EMAIL_FROM: string;
+  REPOSITORY_DIGEST_DAILY_LIMIT: number;
 
   SHARED_CACHE_ENABLED: boolean;
   SHARED_CACHE_PATH: string;
@@ -151,6 +152,9 @@ const config: Config = {
 
   RESEND_API_KEY: "",
   EMAIL_FROM: "",
+  // Expiration emails per 24 hours. Keeps most of the provider's daily quota
+  // (100 on the current plan) and leaves room for access and billing emails.
+  REPOSITORY_DIGEST_DAILY_LIMIT: 60,
 
   SHARED_CACHE_ENABLED: false,
   SHARED_CACHE_PATH: resolve(process.env.FOLDER || resolve(__dirname, "..", "repositories"), ".shared-cache-v1"),
