@@ -1,4 +1,4 @@
-import { createClient, RedisClientType } from "redis";
+import { createRedisClient, RedisClient } from "./redis-client";
 import { hostname } from "os";
 import { readdir, readFile, readlink } from "fs/promises";
 import { monitorEventLoopDelay, performance } from "perf_hooks";
@@ -8,7 +8,7 @@ import { activeRequestCount, LATENCY_BUCKETS, Metric, requestMetrics, Service } 
 
 const PREFIX = "performance:v1:";
 const RETENTION = 2 * 3600;
-let client: RedisClientType | undefined;
+let client: RedisClient | undefined;
 let stop: (() => Promise<void>) | undefined;
 let flushNow: (() => Promise<void>) | undefined;
 const reports = new AsyncCache<unknown>(10000, 2);
@@ -24,7 +24,7 @@ async function containerMemoryLimit() {
   return null;
 }
 
-async function redisDeadline<T>(work: Promise<T>, redis: RedisClientType): Promise<T> {
+async function redisDeadline<T>(work: Promise<T>, redis: RedisClient): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([work, new Promise<never>((_resolve, reject) => {
@@ -77,8 +77,8 @@ export async function socketSnapshot() {
 /** One bounded batch every 15s. Redis outages never queue commands or hold HTTP requests. */
 export function startPerformanceMonitoring(service: Service, workers: () => unknown = () => null) {
   if (stop) return stop;
-  const redis = createClient({ disableOfflineQueue: true, socket: { host: config.REDIS_HOSTNAME,
-    port: config.REDIS_PORT, connectTimeout: 2000, reconnectStrategy: (retries: number) => Math.min(5000, 250 * (retries + 1)) } }) as RedisClientType;
+  const redis = createRedisClient({ disableOfflineQueue: true, socket: { host: config.REDIS_HOSTNAME,
+    port: config.REDIS_PORT, connectTimeout: 2000, reconnectStrategy: (retries: number) => Math.min(5000, 250 * (retries + 1)) } }) as RedisClient;
   client = redis;
   redis.on("error", () => {});
   void redis.connect().catch(() => {});

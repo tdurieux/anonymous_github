@@ -1,6 +1,6 @@
 import { resetOwnerAccessAlerts } from "../../core/owner-notifications";
 import { saveRegistrationEmail } from "../../core/registration-email";
-import { createClient } from "redis";
+import { createRedisClient } from "../../core/redis-client";
 import * as passport from "passport";
 import * as session from "express-session";
 import { RedisStore } from "connect-redis";
@@ -165,7 +165,7 @@ passport.deserializeUser(async (id: string, done) => {
   }
 });
 
-export function initSession(redisClient = createClient({
+export function initSession(redisClient = createRedisClient({
     socket: {
       port: config.REDIS_PORT,
       host: config.REDIS_HOSTNAME,

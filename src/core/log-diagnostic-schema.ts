@@ -1650,6 +1650,14 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "<anonymous>",
     "redactSecrets"
   ],
+  "src/core/redis-client.ts": [
+    "<anonymous>",
+    "createRedisClient"
+  ],
+  "build/core/redis-client.js": [
+    "<anonymous>",
+    "createRedisClient"
+  ],
   "src/core/registration-email.ts": [
     "<anonymous>",
     "saveRegistrationEmail",

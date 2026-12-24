@@ -1,7 +1,7 @@
 import { errorDiagnostics } from "./log-diagnostics";
 import { logRecord } from "./log-record";
 import { redactSecrets } from "./redact-secrets";
-import { createClient, RedisClientType } from "redis";
+import { createRedisClient, RedisClient } from "./redis-client";
 import config from "../config";
 
 export const ERROR_LOG_KEY = "admin:errors";
@@ -42,14 +42,14 @@ function resolveThreshold(): number {
 
 const threshold = resolveThreshold();
 
-let redisClient: RedisClientType | null = null;
+let redisClient: RedisClient | null = null;
 let redisDisabled = false;
 
-function getRedis(): RedisClientType | null {
+function getRedis(): RedisClient | null {
   if (redisDisabled) return null;
   if (redisClient) return redisClient;
   try {
-    redisClient = createClient({
+    redisClient = createRedisClient({
       disableOfflineQueue: true,
       commandsQueueMaxLength: 128,
       socket: {
@@ -61,7 +61,7 @@ function getRedis(): RedisClientType | null {
         // recursively retrigger if redis is down.
         reconnectStrategy: false,
       },
-    }) as RedisClientType;
+    }) as RedisClient;
     redisClient.on("error", () => {
       if (redisDisabled) return;
       redisDisabled = true;

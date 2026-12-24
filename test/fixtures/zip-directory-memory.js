@@ -3,7 +3,7 @@
 const { setTimeout } = require("timers");
 const { Writable } = require("stream");
 const { once } = require("events");
-const Entry = require("compress-commons/lib/archivers/zip/zip-archive-entry");
+const Entry = require("compress-commons").ZipArchiveEntry;
 const { boundedZip } = require("../../build/core/bounded-zip");
 (async () => {
   const archive = boundedZip();

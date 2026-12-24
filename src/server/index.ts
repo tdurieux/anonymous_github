@@ -5,7 +5,7 @@ import { githubAppRouter, githubAppWebhook } from "./routes/github-app";
 import { config as dotenv } from "dotenv";
 dotenv();
 
-import { createClient } from "redis";
+import { createRedisClient } from "../core/redis-client";
 import { resolve, join, sep } from "path";
 import { existsSync, readFileSync } from "fs";
 import rateLimit from "express-rate-limit";
@@ -176,7 +176,7 @@ export default async function start() {
   // (src/worker); the API only enqueues jobs.
   startWorker({ processJobs: false });
 
-  const redisClient = createClient({
+  const redisClient = createRedisClient({
     socket: {
       host: config.REDIS_HOSTNAME,
       port: config.REDIS_PORT,

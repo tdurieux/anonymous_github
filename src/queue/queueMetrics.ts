@@ -1,23 +1,23 @@
-import { createClient, RedisClientType } from "redis";
+import { createRedisClient, RedisClient } from "../core/redis-client";
 import config from "../config";
 
 const KEY_PREFIX = "qmetrics";
 const TTL_SECONDS = 7 * 24 * 3600 + 3600;
 
-let client: RedisClientType | null = null;
+let client: RedisClient | null = null;
 let disabled = false;
 
-function getClient(): RedisClientType | null {
+function getClient(): RedisClient | null {
   if (disabled) return null;
   if (client) return client;
   try {
-    client = createClient({
+    client = createRedisClient({
       socket: {
         host: config.REDIS_HOSTNAME,
         port: config.REDIS_PORT,
         reconnectStrategy: false,
       },
-    }) as RedisClientType;
+    }) as RedisClient;
     client.on("error", () => {
       disabled = true;
       if (client?.isOpen) client.destroy();

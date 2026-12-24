@@ -1,12 +1,12 @@
-import { createClient } from "redis";
+import { createRedisClient, RedisClient } from "./redis-client";
 import { randomUUID } from "crypto";
 import config from "../config";
 
-let connection: ReturnType<typeof createClient> | undefined;
-let connecting: Promise<ReturnType<typeof createClient> | undefined> | undefined;
+let connection: RedisClient | undefined;
+let connecting: Promise<RedisClient | undefined> | undefined;
 let retryAt = 0;
 /** Bound commands even when a connected server stops replying. */
-export async function cacheCommand<T>(command: Promise<T>, client: ReturnType<typeof createClient>, timeoutMs = 1000): Promise<T> {
+export async function cacheCommand<T>(command: Promise<T>, client: RedisClient, timeoutMs = 1000): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([command, new Promise<never>((_, reject) => {
@@ -24,7 +24,7 @@ export async function cacheRedis() {
   if (connecting) return connecting;
   if (Date.now() < retryAt) return undefined;
   connecting = (async () => {
-    const client = createClient({ disableOfflineQueue: true, socket: {
+    const client = createRedisClient({ disableOfflineQueue: true, socket: {
       host: config.REDIS_HOSTNAME, port: config.REDIS_PORT,
       connectTimeout: 500, reconnectStrategy: false,
     } });
