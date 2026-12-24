@@ -108,7 +108,7 @@ const uri = process.env.BILLING_TEST_MONGODB_URI;
     const until = new Date("2026-12-12T13:18:54Z");
     await BillingGrant.create({ _id: "sub_1", owner: String(ownerId), scope: `user:${ownerId}`, planId: "author_monthly", status: "past_due", until });
     await repo("forever", { options: { expirationMode: "never" }, billingNeverExpiresUntil: new Date(until.getTime() + 90 * DAY) });
-    await Promise.all([notifyPaymentOverdue("sub_1", "in_1", { value: 500, currency: "eur" }), notifyPaymentOverdue("sub_1", "in_1")]);
+    await Promise.all([notifyPaymentOverdue("sub_1", "in_1", { value: 500, currency: "eur" }), notifyPaymentOverdue("sub_1", "in_1", { value: 500, currency: "eur" })]);
     expect(sent).to.have.length(1);
     const { body, headers } = sent[0];
     expect(body.subject).to.equal("Your Anonymous GitHub payment did not go through");
