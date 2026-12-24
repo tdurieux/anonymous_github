@@ -43,7 +43,13 @@ export async function notifyPaymentOverdue(grantId: string, invoiceId: string, a
         reason: "You are receiving this email because you have an Anonymous GitHub subscription. You can change your alert address on the connections page.",
       }, `billing-overdue/${grantId}/${invoiceId}`);
     if (response.ok) logger.info("overdue payment email accepted", { subscriptionId: grantId });
-    else logger.warn("overdue payment email delivery failed", { subscriptionId: grantId, httpStatus: response.status });
+    else {
+      logger.warn("overdue payment email delivery failed", { subscriptionId: grantId, httpStatus: response.status });
+      // The provider did not take it (for example, quota): the next event retries.
+      if (response.status >= 400 && response.status < 500) {
+        await BillingGrant.updateOne({ _id: grantId, overdueEmailInvoice: invoiceId }, { $set: { overdueEmailInvoice: null } });
+      }
+    }
   } catch {
     logger.warn("overdue payment email unavailable", { subscriptionId: grantId });
   }

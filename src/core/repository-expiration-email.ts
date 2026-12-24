@@ -5,6 +5,8 @@ import { notificationEmail } from "./owner-notifications";
 import { appUrl, emailEnabled, EmailItem, sendEmail } from "./email-template";
 import { createLogger } from "./logger";
 import { RepositoryStatus } from "./types";
+import config from "../config";
+import { emailHistoryCollection } from "./email-history";
 
 const logger = createLogger("repository-expiration-email");
 const DAY = 86400000;
@@ -35,6 +37,20 @@ function digestQueries(now: Date): Record<Kind, Record<string, unknown>> {
 
 const day = (date: Date) => date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
+// After the provider refuses for quota or rate, wait before trying again.
+const PROVIDER_BACKOFF_MS = 60 * 60 * 1000;
+let providerBlockedUntil = 0;
+/** Test hook: forget a provider refusal. */
+export function resetDigestBackoff() { providerBlockedUntil = 0; }
+/** Expiration emails the provider accepted, or may have accepted, in the last 24 hours. */
+async function digestsSentToday(now: Date) {
+  return emailHistoryCollection().countDocuments({ kind: "repository-expiration", state: { $in: ["accepted", "sending", "unknown"] },
+    createdAt: { $gt: new Date(Date.now() - DAY) } });
+}
+async function digestAllowed(now: Date) {
+  return now.getTime() >= providerBlockedUntil && await digestsSentToday(now) < config.REPOSITORY_DIGEST_DAILY_LIMIT;
+}
+
 /**
  * Send one email listing an owner's expired and soon-expiring repositories,
  * at most once per DIGEST_INTERVAL_MS. Each repository is reported once per
@@ -48,6 +64,7 @@ export async function sendRepositoryDigest(ownerId: string | Types.ObjectId, now
     if (!owner || !to) return;
     const since = new Date(now.getTime() - DIGEST_INTERVAL_MS);
     if (owner.repositoryDigestSentAt && owner.repositoryDigestSentAt > since) return;
+    if (!await digestAllowed(now)) return;
     const queries = digestQueries(now);
     const found: { kind: Kind; repo: { _id: Types.ObjectId; repoId: string; options: { expirationMode?: string; expirationDate?: Date }; billingNeverExpiresUntil?: Date } }[] = [];
     for (const kind of Object.keys(queries) as Kind[]) {
@@ -57,7 +74,7 @@ export async function sendRepositoryDigest(ownerId: string | Types.ObjectId, now
     }
     if (!found.length) return;
     // The owner claim is the weekly limit, shared by every worker.
-    const claimed = await UserModel.updateOne({ _id: owner._id, $or: [{ repositoryDigestSentAt: { $exists: false } }, { repositoryDigestSentAt: { $lte: since } }] },
+    const claimed = await UserModel.updateOne({ _id: owner._id, $or: [{ repositoryDigestSentAt: null }, { repositoryDigestSentAt: { $lte: since } }] },
       { $set: { repositoryDigestSentAt: now } }).exec();
     if (!claimed.modifiedCount) return;
     const reported: typeof found = [];
@@ -92,9 +109,19 @@ export async function sendRepositoryDigest(ownerId: string | Types.ObjectId, now
       action: { label: "Open your dashboard", url: appUrl("/dashboard") },
       reason: "You are receiving this email because you own these repositories on Anonymous GitHub. We send at most one expiration email per week. You can change your alert address on the connections page.",
     }, `repository-digest/${owner._id}/${now.getTime()}`);
-    // Keep the claims even after a failure: the provider may have accepted the email.
-    if (response.ok) logger.info("repository expiration email accepted", { repositories: reported.length });
-    else logger.warn("repository expiration email delivery failed", { httpStatus: response.status });
+    if (response.ok) { logger.info("repository expiration email accepted", { repositories: reported.length }); return; }
+    logger.warn("repository expiration email delivery failed", { httpStatus: response.status });
+    // A 4xx answer means the provider did not take the email: release the
+    // claims so it is sent later. A 5xx or a timeout may have been delivered.
+    if (response.status >= 400 && response.status < 500) {
+      if (response.status === 429) providerBlockedUntil = Date.now() + PROVIDER_BACKOFF_MS;
+      for (const entry of reported) {
+        const date = entry.kind === "never" ? entry.repo.billingNeverExpiresUntil : entry.repo.options.expirationDate;
+        await RepositoryModel.updateOne({ _id: entry.repo._id, [claimField[entry.kind]]: date }, { $set: { [claimField[entry.kind]]: null } }).exec();
+      }
+      await UserModel.updateOne({ _id: owner._id, repositoryDigestSentAt: now },
+        { $set: { repositoryDigestSentAt: owner.repositoryDigestSentAt || null } }).exec();
+    }
   } catch {
     // Email delivery must not interrupt expiration or expose addresses in logs.
     logger.warn("repository expiration email unavailable");
@@ -113,9 +140,20 @@ export async function notifyRepositoryExpired(id: Types.ObjectId): Promise<void>
 /** Find every owner with something to report and send their weekly email. */
 export async function runRepositoryDigests(now = new Date()): Promise<void> {
   if (!emailEnabled()) return;
-  const owners = new Set<string>();
-  for (const query of Object.values(digestQueries(now))) {
-    for (const owner of await RepositoryModel.distinct("owner", query)) owners.add(String(owner));
+  // Most urgent first: the daily limit leaves the rest for later runs.
+  const urgency = new Map<string, number>();
+  const queries = digestQueries(now);
+  for (const kind of Object.keys(queries) as Kind[]) {
+    const rows = await RepositoryModel.aggregate<{ _id: Types.ObjectId; first: Date }>([{ $match: queries[kind] },
+      { $group: { _id: "$owner", first: { $min: `$${dateField[kind]}` } } }]);
+    for (const row of rows) {
+      // Expired repositories are news, not warnings: they wait behind upcoming expirations.
+      const rank = new Date(row.first).getTime() + (kind === "expired" ? 365 * DAY : 0);
+      urgency.set(String(row._id), Math.min(urgency.get(String(row._id)) ?? Infinity, rank));
+    }
   }
-  for (const owner of owners) await sendRepositoryDigest(owner, now);
+  for (const [owner] of [...urgency].sort((a, b) => a[1] - b[1])) {
+    if (!await digestAllowed(now)) return;
+    await sendRepositoryDigest(owner, now);
+  }
 }
