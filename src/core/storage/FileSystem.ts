@@ -6,7 +6,7 @@ import { Extract } from "unzip-stream";
 import { join, dirname } from "path";
 import { Response } from "express";
 import { Readable, pipeline, Transform } from "stream";
-import * as archiver from "archiver";
+import { TarArchive } from "archiver";
 import { promisify } from "util";
 import { lookup } from "mime-types";
 import StorageBase, { FILE_TYPE } from "./Storage";
@@ -262,7 +262,7 @@ export default class FileSystem extends StorageBase {
     }
   ) {
     this.assertSafePath(dir);
-    const archive = opt?.format === "tar" ? archiver("tar", {}) : boundedZip();
+    const archive = opt?.format === "tar" ? new TarArchive({}) : boundedZip();
     let active: Readable | undefined;
     let stopped = false;
     archive.once("close", () => { stopped = true; active?.destroy(); });

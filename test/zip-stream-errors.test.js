@@ -4,14 +4,14 @@ const { setImmediate } = require("timers");
 const { once } = require("events");
 const vm = require("vm");
 const got = require("got");
-const archiver = require("archiver");
+const { ZipArchive } = require("archiver");
 require("ts-node/register/transpile-only");
 const GitHubDownload = require("../src/core/source/GitHubDownload").default;
 const { AnonymizeTransformer } = require("../src/core/anonymize-utils");
 const { streamAnonymizedZip } = require("../src/core/zipStream");
 
 async function fixture(extra = []) {
-  const zip = archiver("zip");
+  const zip = new ZipArchive();
   const chunks = [];
   zip.on("data", chunk => chunks.push(chunk));
   const finished = once(zip, "end");

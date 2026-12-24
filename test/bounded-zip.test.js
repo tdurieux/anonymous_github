@@ -2,7 +2,7 @@ const { expect } = require("chai");
 const { setImmediate, setTimeout } = require("timers");
 const { once } = require("events");
 const { Writable } = require("stream");
-const archiver = require("archiver");
+const { ZipArchive } = require("archiver");
 const fs = require("fs");
 const os = require("os");
 const { execFileSync } = require("child_process");
@@ -26,12 +26,12 @@ describe("bounded ZIP central directory", function () {
       { body: Buffer.from([0, 1, 255]), options: { name: "binary.dat", store: true } },
       { body: "", options: { name: "empty.txt" } },
     ];
-    expect(await bytes(boundedZip(), entries)).to.deep.equal(await bytes(archiver("zip"), entries));
-    expect(await bytes(boundedZip(), [])).to.deep.equal(await bytes(archiver("zip"), []));
+    expect(await bytes(boundedZip(), entries)).to.deep.equal(await bytes(new ZipArchive(), entries));
+    expect(await bytes(boundedZip(), [])).to.deep.equal(await bytes(new ZipArchive(), []));
   });
 
   it("preserves ZIP64 size and offset encoding beyond 4 GiB", async () => {
-    const Entry = require("compress-commons/lib/archivers/zip/zip-archive-entry");
+    const Entry = require("compress-commons").ZipArchiveEntry;
     async function directory(archive) {
       const entry = new Entry("large.bin");
       entry.setMethod(0); entry.setTime(new Date("2020-01-01"));
@@ -41,7 +41,7 @@ describe("bounded ZIP central directory", function () {
       archive._module.engine.offset = 2 ** 33;
       return bytes(archive, []);
     }
-    expect(await directory(boundedZip())).to.deep.equal(await directory(archiver("zip")));
+    expect(await directory(boundedZip())).to.deep.equal(await directory(new ZipArchive()));
   });
 
   it("preserves ZIP64 counts and drains 180,636 records under a 128 MiB heap", function () {
@@ -59,7 +59,7 @@ describe("bounded ZIP central directory", function () {
     const archive = boundedZip();
     let failure;
     archive.on("error", error => { failure = error; });
-    const Entry = require("compress-commons/lib/archivers/zip/zip-archive-entry");
+    const Entry = require("compress-commons").ZipArchiveEntry;
     const entry = new Entry("file.txt"); entry.setMethod(0); entry.setTime(new Date()); entry._offsets = { file: 0 };
     const write = fs.writeSync;
     try {
@@ -80,7 +80,7 @@ describe("bounded ZIP central directory", function () {
     const created = fs.readdirSync(os.tmpdir()).filter(n => n.startsWith("anonymous-zip-directory-") && !existing.has(n));
     expect(created).to.have.length(1);
     const engine = archive._module.engine;
-    const Entry = require("compress-commons/lib/archivers/zip/zip-archive-entry");
+    const Entry = require("compress-commons").ZipArchiveEntry;
     for (let i = 0; i < 50000; i++) {
       const entry = new Entry(`${"directory/".repeat(32)}file-${i}.txt`); entry.setMethod(0); entry.setTime(new Date()); entry._offsets = { file: 0 };
       engine._entries.push(entry);

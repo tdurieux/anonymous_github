@@ -6,7 +6,7 @@ const express = require("express");
 const compression = require("compression");
 const { randomBytes } = require("node:crypto");
 const { gunzipSync } = require("node:zlib");
-const archiver = require("archiver");
+const { ZipArchive } = require("archiver");
 const { Parse } = require("unzip-stream");
 require("ts-node/register/transpile-only");
 const got = require("got");
@@ -33,7 +33,7 @@ async function collect(stream) {
 }
 
 async function zip(entries) {
-  const archive = archiver("zip");
+  const archive = new ZipArchive();
   const result = collect(archive);
   for (const [name, content] of Object.entries(entries)) archive.append(content, { name });
   await archive.finalize();

@@ -9,7 +9,7 @@ import { githubQuotaKey, githubTokenContext, PUBLIC_CDN_TOKEN } from "./github-t
 import { boundAppToken } from "./github-app";
 import { Octokit } from "@octokit/rest";
 import { throttling } from "@octokit/plugin-throttling";
-import { createClient, RedisClientType } from "redis";
+import { createRedisClient, RedisClient } from "./redis-client";
 
 import AnonymousError from "./AnonymousError";
 import Repository from "./Repository";
@@ -135,20 +135,20 @@ async function waitForTokenGate(token: string, signal?: AbortSignal): Promise<vo
 const REDIS_GATE_PREFIX = "gh_rate_gate:";
 
 let redisGateDisabled = false;
-let redisGateReady: Promise<RedisClientType | null> | null = null;
+let redisGateReady: Promise<RedisClient | null> | null = null;
 
-function ensureRedisGateClient(): Promise<RedisClientType | null> {
+function ensureRedisGateClient(): Promise<RedisClient | null> {
   if (redisGateDisabled) return Promise.resolve(null);
   if (redisGateReady) return redisGateReady;
   redisGateReady = (async () => {
     try {
-      const c = createClient({
+      const c = createRedisClient({
         socket: {
           host: config.REDIS_HOSTNAME,
           port: config.REDIS_PORT,
           reconnectStrategy: false,
         },
-      }) as RedisClientType;
+      }) as RedisClient;
       c.on("error", () => {
         redisGateDisabled = true;
         if (c.isOpen) c.destroy();

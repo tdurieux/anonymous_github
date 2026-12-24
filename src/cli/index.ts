@@ -8,7 +8,7 @@ import { writeFile } from "fs/promises";
 import { join } from "path";
 
 import * as gh from "parse-github-url";
-import * as inquirer from "inquirer";
+import inquirer from "inquirer";
 
 import server from "../server";
 import config from "../config";
@@ -31,23 +31,23 @@ async function main() {
   config.STORAGE = "filesystem";
   const inq = await inquirer.prompt([
     {
-      type: "string",
+      type: "input",
       name: "token",
       message: `Enter your GitHub token. You can create one at https://github.com/settings/personal-access-tokens/new.`,
       default: process.env.GITHUB_TOKEN,
     },
     {
-      type: "string",
+      type: "input",
       name: "repo",
       message: `URL of the repository to anonymize (if you want to download a specific branch or commit use the GitHub URL of that branch or commit).`,
     },
     {
-      type: "string",
+      type: "input",
       name: "terms",
       message: `Terms to remove from your repository (separated with comma).`,
     },
     {
-      type: "string",
+      type: "input",
       name: "output",
       message: `The output folder where to save the zipped repository.`,
       default: process.cwd(),

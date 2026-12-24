@@ -1,11 +1,11 @@
 import "dotenv/config";
-import { createClient } from "redis";
+import { createRedisClient } from "../core/redis-client";
 import config from "../config";
 
 async function main() {
   const args = process.argv.slice(2);
   if (args.some(arg => arg !== "--apply")) throw new Error("Unknown option");
-  const client = createClient({ socket: { host: config.REDIS_HOSTNAME, port: config.REDIS_PORT, reconnectStrategy: false } });
+  const client = createRedisClient({ socket: { host: config.REDIS_HOSTNAME, port: config.REDIS_PORT, reconnectStrategy: false } });
   client.on("error", () => {});
   try {
     await client.connect();

@@ -41,7 +41,7 @@ import {
   ERROR_LOG_DROPPED_KEY,
   getInProcessDropped,
 } from "../../core/logger";
-import { createClient, RedisClientType } from "redis";
+import { createRedisClient, RedisClient } from "../../core/redis-client";
 import config from "../../config";
 import { performanceReport } from "../../core/performance-monitoring";
 
@@ -49,8 +49,8 @@ const logger = createLogger("admin");
 const execFileAsync = promisify(execFile);
 const diskUsageCache = new AsyncCache<string>(30000, 1);
 
-let errorLogClient: RedisClientType | null = null;
-let errorLogConnecting: Promise<RedisClientType | null> | null = null;
+let errorLogClient: RedisClient | null = null;
+let errorLogConnecting: Promise<RedisClient | null> | null = null;
 // Each admitted operation queues at most 51 commands (49 stats reads + MULTI/EXEC).
 // Keep headroom above 4 * 51, and reject excess work before touching the client.
 const ERROR_LOG_CONCURRENCY = 4;
@@ -58,11 +58,11 @@ let errorLogActive = 0;
 
 let errorStatsCache: { data: unknown; ts: number } | null = null;
 const ERROR_STATS_CACHE_TTL = 30_000;
-async function getErrorLogClient(): Promise<RedisClientType | null> {
+async function getErrorLogClient(): Promise<RedisClient | null> {
   if (errorLogClient?.isReady) return errorLogClient;
   if (errorLogConnecting) return errorLogConnecting;
   errorLogConnecting = (async () => {
-    const client = createClient({
+    const client = createRedisClient({
       socket: {
         host: config.REDIS_HOSTNAME,
         port: config.REDIS_PORT,
@@ -71,7 +71,7 @@ async function getErrorLogClient(): Promise<RedisClientType | null> {
       },
       disableOfflineQueue: true,
       commandsQueueMaxLength: 256,
-    }) as RedisClientType;
+    }) as RedisClient;
     client.on("error", () => undefined);
     try {
       await client.connect();

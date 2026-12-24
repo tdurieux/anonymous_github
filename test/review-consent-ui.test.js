@@ -43,6 +43,18 @@ async function browser(overrides = {}, hash = fragment) {
     close() { app.app.unmount(); w.close(); },
   };
 }
+// vue-router 5 keeps scroll offsets in sessionStorage, keyed by history
+// position. Nothing else may be stored, and the offsets carry no page data.
+function expectNoSessionData(w) {
+  const keys = Object.keys(w.sessionStorage);
+  expect(keys.filter(key => key !== 'vue-router:scroll')).deep.equal([]);
+  const scroll = JSON.parse(w.sessionStorage.getItem('vue-router:scroll') || '{}');
+  for (const [position, offset] of Object.entries(scroll)) {
+    expect(position).match(/^-?\d+$/);
+    expect(Object.keys(offset).sort()).deep.equal(['left', 'top']);
+    expect(offset.left).a('number'); expect(offset.top).a('number');
+  }
+}
 describe('review consent browser page', function () {
   this.timeout(10000);
   let b;
@@ -56,7 +68,7 @@ describe('review consent browser page', function () {
     expect(b.document.documentElement.outerHTML).not.include(token).not.include('private-ticket');
     expect(Object.keys(b.w.localStorage)).deep.equal(['darkMode']);
     expect(JSON.stringify(b.w.localStorage)).not.include(token).not.include('private-ticket');
-    expect(b.w.sessionStorage.length).equal(0);
+    expectNoSessionData(b.w);
     expect(b.document.querySelector('.app-header')).equal(null);
     expect(b.requests.find(r => r.pathname.endsWith('/preview')).payload.intent.token).equal(token);
     expect(b.errors).deep.equal([]);
@@ -112,7 +124,7 @@ describe('review consent browser page', function () {
     expect(b.document.querySelector('#review-repository')).equal(null);
     expect(b.document.body.textContent).include('Sign in first');
     expect(b.w.location.hash).equal('');
-    expect(b.w.sessionStorage.length).equal(0);
+    expectNoSessionData(b.w);
     expect(b.requests.some(r => r.pathname.startsWith('/api/review-consent'))).equal(false);
   });
   it('rejects malformed policy previews and mismatched confirmation receipts', async function () {
@@ -137,7 +149,7 @@ describe('review consent browser page', function () {
     await b.click('button[type=button]');
     expect(submissions).deep.equal([{action:callbackUrl,method:'post',completion}]);
     expect(b.w.location.href).equal('https://anonymous.example.test/review-link');
-    expect(JSON.stringify(b.w.localStorage)).not.include(completion.code);expect(b.w.sessionStorage.length).equal(0);
+    expect(JSON.stringify(b.w.localStorage)).not.include(completion.code);expectNoSessionData(b.w);
     expect(b.document.documentElement.outerHTML).not.include(token).not.include('private-ticket');
     expect(b.requests.find(r=>r.pathname.endsWith('/handoff')).payload).deep.equal({ticket:'private-ticket'});
   });

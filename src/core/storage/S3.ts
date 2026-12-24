@@ -13,7 +13,7 @@ import { pipeline, Readable, Transform } from "stream";
 import ArchiveStreamToS3 from "decompress-stream-to-s3";
 import { Response } from "express";
 import { lookup } from "mime-types";
-import * as archiver from "archiver";
+import { TarArchive } from "archiver";
 import { dirname, basename, join } from "path";
 import AnonymousError from "../AnonymousError";
 import StorageBase, { FILE_TYPE } from "./Storage";
@@ -372,7 +372,7 @@ export default class S3Storage extends StorageBase {
   ) {
     if (!config.S3_BUCKET) throw new Error("S3_BUCKET not set");
     this.assertSafePath(dir);
-    const archive = opt?.format === "tar" ? archiver("tar", {}) : boundedZip();
+    const archive = opt?.format === "tar" ? new TarArchive({}) : boundedZip();
     if (dir && dir[dir.length - 1] != "/") dir = dir + "/";
 
     let active: Readable | undefined;

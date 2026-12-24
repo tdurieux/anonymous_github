@@ -2,7 +2,7 @@ const { expect } = require("chai");
 const { Readable, PassThrough } = require("node:stream");
 const { once } = require("node:events");
 const { setImmediate } = require("node:timers");
-const archiver = require("archiver");
+const { ZipArchive } = require("archiver");
 const got = require("got");
 require("ts-node/register/transpile-only");
 const utils = require("../src/core/GitHubUtils");
@@ -18,7 +18,7 @@ const upstream = { organization: "child", repoName: "public", commit: sha, path:
 const mount = () => new FileModel({ repoId: parent.repoId, name: "dependency", path: "vendor", sha, submodule: "unsupported" });
 
 async function zip(entries) {
-  const archive = archiver("zip"); const chunks = [];
+  const archive = new ZipArchive(); const chunks = [];
   archive.on("data", chunk => chunks.push(chunk)); const done = once(archive, "end");
   for (const [name, content] of Object.entries(entries)) archive.append(content, { name });
   await archive.finalize(); await done; return Buffer.concat(chunks);

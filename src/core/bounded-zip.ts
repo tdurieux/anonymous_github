@@ -1,11 +1,11 @@
-import archiver = require("archiver");
+import { ZipArchive } from "archiver";
 import { once } from "events";
 import { createReadStream, closeSync, mkdtempSync, openSync, rmSync, writeSync, utimesSync, ReadStream } from "fs";
 import { setInterval, clearInterval } from "timers";
 import { tmpdir } from "os";
 import { join } from "path";
 
-// archiver 7 / zip-stream 6 / compress-commons 6 retain all directory entries
+// archiver 8 / zip-stream 7 / compress-commons 7 retain all directory entries
 // and synchronously emit millions of buffers at finalize(). Keep their ZIP
 // encoding (including ZIP64), but spool directory records as entries finish.
 interface ZipEngine extends NodeJS.WritableStream {
@@ -21,7 +21,7 @@ interface ZipEngine extends NodeJS.WritableStream {
 }
 
 export function boundedZip() {
-  const archive = archiver("zip", {});
+  const archive = new ZipArchive({});
   const engine = (archive as unknown as { _module: { engine: ZipEngine } })._module.engine;
   if (!Array.isArray(engine._entries) || typeof engine._writeCentralFileHeader !== "function" ||
       typeof engine._writeCentralDirectoryZip64 !== "function" || typeof engine._writeCentralDirectoryEnd !== "function") {

@@ -10,7 +10,7 @@ const { randomBytes } = require("node:crypto");
 const { URL } = require("node:url");
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
-const archiver = require("archiver");
+const { ZipArchive } = require("archiver");
 const got = require("got");
 require("ts-node/register/transpile-only");
 const { serverOptions } = require("../src/server/server-options");
@@ -414,7 +414,7 @@ describe("production follow-up fixes", function () {
     it(`avoids recompressing binary assets in ${backend} ZIPs and still anonymizes text`, async () => {
       let zip;
       if (backend === "github") {
-        const fixture = archiver("zip");
+        const fixture = new ZipArchive();
         const collected = collect(fixture);
         for (const [name, body] of Object.entries(contents)) fixture.append(body, { name: `repo/${name}` });
         await fixture.finalize(); const input = await collected;
