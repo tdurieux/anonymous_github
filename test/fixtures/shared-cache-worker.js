@@ -4,6 +4,9 @@ const { Readable } = require("node:stream");
 const { BlobCache } = require("../../src/core/blob-cache");
 require("../../src/config").default.CACHE_MONITORING_ENABLED = false;
 const cache = new BlobCache(JSON.parse(process.env.BLOB_TEST_OPTIONS));
+// Production waits only 50 ms for the index lock and serves busy requests
+// without the cache. These tests check coalescing, so wait for the lock instead.
+cache.db.exec("PRAGMA busy_timeout=5000"); cache.disk?.exec("PRAGMA busy_timeout=5000");
 if (process.env.BLOB_TEST_CRASH_AFTER_RENAME) {
   const fs = require("node:fs").promises, rename = fs.rename.bind(fs);
   fs.rename = async (...args) => {

@@ -116,7 +116,14 @@ describe("shared content-addressed blob pool", function () {
         worker.on("exit", code => { if (code) reject(Error("worker exited " + code)); });
       }));
       await Promise.all(readiness);
+      // A slow runner makes the two claims collide on the index lock. Hold the
+      // lock briefly so that collision happens on every run, not by chance.
+      const { DatabaseSync } = require("node:sqlite");
+      const locker = new DatabaseSync(join(root, "index.sqlite"));
+      locker.exec("BEGIN IMMEDIATE");
       workers.forEach(worker => worker.send("start"));
+      await delay(300);
+      locker.exec("COMMIT"); locker.close();
       assert.deepEqual(await Promise.all(results), ["shared across processes", "shared across processes"]);
       assert.equal(fills, 1); assert.equal(cache.stats().blobs, 1);
     } finally { workers.forEach(worker => worker.kill()); }
