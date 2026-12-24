@@ -1650,6 +1650,14 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
     "<anonymous>",
     "redactSecrets"
   ],
+  "src/core/redis-client.ts": [
+    "<anonymous>",
+    "createRedisClient"
+  ],
+  "build/core/redis-client.js": [
+    "<anonymous>",
+    "createRedisClient"
+  ],
   "src/core/registration-email.ts": [
     "<anonymous>",
     "saveRegistrationEmail",
@@ -1669,9 +1677,12 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   "src/core/repository-expiration-email.ts": [
     "<anonymous>",
     "day",
+    "digestAllowed",
     "digestQueries",
+    "digestsSentToday",
     "list",
     "notifyRepositoryExpired",
+    "resetDigestBackoff",
     "runRepositoryDigests",
     "sendRepositoryDigest",
     "unclaimed"
@@ -1679,9 +1690,12 @@ export const LOG_SOURCE_FUNCTIONS: Record<string, readonly string[]> = {
   "build/core/repository-expiration-email.js": [
     "<anonymous>",
     "day",
+    "digestAllowed",
     "digestQueries",
+    "digestsSentToday",
     "list",
     "notifyRepositoryExpired",
+    "resetDigestBackoff",
     "runRepositoryDigests",
     "sendRepositoryDigest",
     "unclaimed"
