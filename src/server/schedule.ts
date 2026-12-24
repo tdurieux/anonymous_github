@@ -14,6 +14,7 @@ import FileModel from "../core/model/files/files.model";
 import { createLogger, serializeError } from "../core/logger";
 import { RepositoryStatus } from "../core/types";
 import { computeAndStoreDailyStats } from "./dailyStatsSnapshot";
+import { runRepositoryDigests } from "../core/repository-expiration-email";
 
 const logger = createLogger("schedule");
 
@@ -32,6 +33,18 @@ export function conferenceStatusCheck() {
         logger.error("conference expire failed", serializeError(error));
       }
     }
+  });
+}
+
+export function repositoryDigestCheck() {
+  // Hourly, so a weekly email goes out soon after the previous one's week ends.
+  let running = false;
+  schedule.scheduleJob("17 * * * *", async () => {
+    if (running) return;
+    running = true;
+    try { await runRepositoryDigests(); }
+    catch (error) { logger.error("repository expiration emails failed", serializeError(error)); }
+    finally { running = false; }
   });
 }
 

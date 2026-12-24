@@ -64,7 +64,7 @@ const staticRoutes = new Set([
   "/api/options", "/api/message", "/api/user", "/api/user/quota", "/api/user/dashboard", "/api/repo",
   "/api/anonymize-preview", "/api/admin/overview", "/api/admin/performance", "/api/admin/errors",
   "/api/admin/errors/stats", "/api/admin/queues", "/api/admin/queues/metrics", "/github/app/webhook",
-  "/api/billing", "/api/billing/draft", "/api/billing/checkout", "/api/billing/portal", "/api/billing/refresh",
+  "/api/billing", "/api/billing/draft", "/api/billing/checkout", "/api/billing/portal", "/api/billing/overdue", "/api/billing/refresh",
   "/api/billing/webhook", "/api/conferences/plans", "/profile",
 ]);
 

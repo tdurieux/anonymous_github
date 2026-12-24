@@ -118,6 +118,8 @@
     "billing_city_missing": "A billing city is required.",
     "billing_zip_missing": "A billing ZIP/postal code is required.",
     "billing_country_missing": "A billing country is required.",
+    "billing_nothing_due": "There is no unpaid invoice any more. Your billing status has been refreshed.",
+    "billing_subscription_overdue": "Your subscription has an unpaid invoice. Pay it with Pay overdue invoice instead of subscribing again.",
     "queue_not_found": "The specified queue could not be found.",
     "job_not_found": "The specified job could not be found in the queue.",
     "error_retrying_job": "An error occurred while retrying the job.",

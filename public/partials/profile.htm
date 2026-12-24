@@ -47,7 +47,10 @@ jane.smith@example.org" v-field="{ state: viewState, set: value =&gt; { terms = 
       </div>
       <div id="settings-quota"><quota-usage :quota="quota" :fmt="fmt" v-if="quota"></quota-usage><p v-else role="status">Loading usage…</p></div>
       <p class="settings-notice" v-if="quota?.repository &amp;&amp; !quota.repository.unlimited &amp;&amp; quota.repository.used >= quota.repository.total">Your free repositories are used up. Add the next one for {{ profileSlotPlan() ? billingPrice(profileSlotPlan()) : 'a one-time payment' }} when you create it, or <a href="/dashboard">remove work you no longer need</a>.</p>
-      <p class="settings-notice" v-if="profileAuthorGrant()?.status === 'past_due'">A subscription payment is overdue. Update your payment details in Manage billing and invoices.</p>
+      <div class="settings-notice billing-overdue" role="alert" v-if="profileOverdueGrant()">
+        <p><strong>Your subscription payment did not go through.</strong> Until the invoice is paid, your account uses the free limits. Never-expiring links stay online for 90 days after {{ billingDate(profileOverdueGrant().until) }}.</p>
+        <button type="button" class="btn btn-ink" @click="payOverdueInvoice()" :disabled="billingBusy">Pay overdue invoice</button>
+      </div>
       <p class="settings-notice" v-if="profilePastSubscription()">Your previous subscription has ended. Never-expiring repositories stay online for a 90-day grace period. <a href="/dashboard">Review expiration dates</a>.</p>
       <p class="billing-footnote">Co-authored, paid and conference repositories aren't counted here.</p>
     </section>

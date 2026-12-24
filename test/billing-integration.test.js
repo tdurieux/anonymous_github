@@ -482,6 +482,28 @@ async function rejects(promise, message) {
     await syncSubscription("sub_owner", stripe);
     expect((await allowance(owner)).plan).to.equal("free");
   });
+  it("emails the owner once when a renewal invoice stays unpaid", async () => {
+    const Users = require("../src/core/model/users/users.model").default;
+    await Users.deleteMany({ _id: owner });
+    await Users.create({ _id: owner, username: "billing-overdue-owner", emails: [{ email: "owner@example.com", default: true }] });
+    const restore = { fetch: global.fetch, key: config.RESEND_API_KEY, from: config.EMAIL_FROM };
+    const sent = [];
+    Object.assign(config, { RESEND_API_KEY: "test-key", EMAIL_FROM: "noreply@example.com" });
+    global.fetch = async (url, options) => { sent.push(JSON.parse(options.body)); return { ok: true, status: 200 }; };
+    try {
+      const value = subscription({ status: "past_due", latest_invoice: { id: "in_open", status: "open", amount_due: 500, currency: "eur" } });
+      const stripe = { subscriptions: { retrieve: async () => value } };
+      await syncSubscription("sub_owner", stripe);
+      await syncSubscription("sub_owner", stripe);
+      expect(sent).to.have.length(1);
+      expect(sent[0].subject).to.equal("Your Anonymous GitHub payment did not go through");
+      expect(sent[0].text).to.include("€5.00");
+    } finally {
+      Object.assign(config, { RESEND_API_KEY: restore.key, EMAIL_FROM: restore.from });
+      global.fetch = restore.fetch;
+      await Users.deleteMany({ _id: owner });
+    }
+  });
   it("protects a newer subscription update from an older in-flight fetch", async () => {
     await BillingGrant.create({ _id: "sub_owner", owner, scope: `user:${owner}`, planId: "author_monthly", status: "active", until: future() });
     let release; const gate = new Promise(resolve => { release = resolve; }); let started;

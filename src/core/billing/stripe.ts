@@ -5,6 +5,7 @@ import { BillingAccount, BillingGrant, BillingLock, BillingRevocation, BillingPr
 import { REPOSITORY_ID_COLLATION } from "../repository-id";
 import { billingError, billingOrigin, billingPlans, legacyPricePlans, requireBilling, REPOSITORY_ADDONS, REPO_EXTEND_MS, REPO_NEVER_UNTIL, PACK_PLANS, isConferencePlan } from "./config";
 import { usableGrant } from "./quotas";
+import { notifyPaymentOverdue, OVERDUE_STATUSES } from "./overdue-email";
 import ConferenceModel from "../model/conference/conferences.model";
 import RepositoryModel from "../model/anonymizedRepositories/anonymizedRepositories.model";
 
@@ -83,12 +84,15 @@ export async function syncSubscription(id: string, stripe = stripeClient()) {
       subscriptionId: id, status: sub.status, cancelAtPeriodEnd: sub.cancel_at_period_end || !!sub.cancel_at,
       until: paidThrough, ...(sub.start_date ? { purchasedAt: new Date(sub.start_date * 1000) } : {}),
     };
+    // One email per unpaid invoice, however many events report it.
+    const notify = () => OVERDUE_STATUSES.includes(sub.status) && invoice?.status === "open" && invoice.id
+      ? notifyPaymentOverdue(id, invoice.id, { value: invoice.amount_due, currency: invoice.currency }) : undefined;
     if (!previous) {
-      try { await BillingGrant.create({ _id: id, ...values }); return; }
+      try { await BillingGrant.create({ _id: id, ...values }); await notify(); return; }
       catch (error) { if ((error as { code?: number }).code !== 11000) throw error; }
     } else {
       const result = await BillingGrant.updateOne({ _id: id, revision: previous.revision }, { $set: values, $inc: { revision: 1 } });
-      if (result.matchedCount) return;
+      if (result.matchedCount) { await notify(); return; }
     }
   }
   throw billingError("billing_busy", 409);
@@ -271,6 +275,8 @@ export async function createCheckout(owner: string, planId: string, target = "",
       let after: string | undefined;
       do {
         const subscriptions = await stripe.subscriptions.list({ customer: account.customerId, status: "all", limit: 100, ...(after ? { starting_after: after } : {}) });
+        // An unpaid subscription is restored by paying its invoice, not by a second subscription.
+        if (subscriptions.data.some(s => OVERDUE_STATUSES.includes(s.status))) throw billingError("billing_subscription_overdue", 409);
         if (subscriptions.data.some(s => !["canceled", "incomplete_expired"].includes(s.status))) throw billingError("billing_subscription_exists", 409);
         after = subscriptions.has_more ? subscriptions.data.at(-1)?.id : undefined;
       } while (after);

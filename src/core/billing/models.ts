@@ -15,6 +15,8 @@ const grantSchema = new Schema({
   priceId: String, salePriceId: String, salePlanId: String,
   revision: { type: Number, default: 0 }, revoked: { type: Boolean, default: false },
   revocationReason: String, revokedAt: Date,
+  // The unpaid invoice the owner was last emailed about.
+  overdueEmailInvoice: String,
 });
 // The admin billing list sorts grants by purchase date.
 grantSchema.index({ purchasedAt: -1, _id: -1 });

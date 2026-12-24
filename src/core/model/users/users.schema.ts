@@ -20,6 +20,8 @@ const UserSchema = new Schema<IUser>({
   emailPromptNever: { type: Boolean, default: false },
   // Last GitHub email lookup that found no usable address; skips repeats at sign-in.
   emailLookupEmptyAt: { type: Date },
+  // Last repository expiration email; owners get at most one a week.
+  repositoryDigestSentAt: { type: Date, select: false },
   accessAlertAfter: { type: Date, select: false },
   accessAlertResetRevision: { type: Number, select: false },
   accessAlertResetUntil: { type: Date, select: false },

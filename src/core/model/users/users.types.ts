@@ -35,6 +35,7 @@ export interface IUser {
   notificationEmail?: string;
   emailPromptNever?: boolean;
   emailLookupEmptyAt?: Date;
+  repositoryDigestSentAt?: Date;
   emails: {
     email: string;
     default: boolean;

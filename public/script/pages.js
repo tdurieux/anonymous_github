@@ -154,7 +154,9 @@ export const profileController = function (state, http, translate, timeout, quot
       state.settingsTab = /(?:billing|upgrade)=/.test(window.location.search) ? "billing" : "defaults";
       state.confirmDeleteAccount = false;
       state.deleteUsername = "";
-      state.profilePastSubscription = () => !state.profileAuthorGrant() && (state.billing?.grants || []).some(g => ["author_monthly", "author_annual"].includes(g.planId));
+      // An unpaid renewal keeps the subscription open after its paid period ends.
+      state.profileOverdueGrant = () => (state.billing?.grants || []).find(g => ["author_monthly", "author_annual"].includes(g.planId) && ["past_due", "unpaid"].includes(g.status));
+      state.profilePastSubscription = () => !state.profileAuthorGrant() && !state.profileOverdueGrant() && (state.billing?.grants || []).some(g => ["author_monthly", "author_annual"].includes(g.planId));
       state.showAuthorPlans = new URLSearchParams(window.location.search).get("upgrade") === "1";
       state.showRepositoryPass = false;
       // Yearly is the better deal, so it is shown first.

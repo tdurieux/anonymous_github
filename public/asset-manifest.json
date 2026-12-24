@@ -1,16 +1,16 @@
 {
   "core.min.js": "core.62552faa30.min.js",
-  "vendor.min.js": "vendor.ac2346655d.min.js",
+  "vendor.min.js": "vendor.c9dfcb136f.min.js",
   "mermaid.min.js": "mermaid.a7356d5ed1.min.js",
-  "base.min.css": "base.ced6ac89ae.min.css",
-  "all.min.css": "all.f3f139ce70.min.css",
+  "base.min.css": "base.68b388fccf.min.css",
+  "all.min.css": "all.53a496ad76.min.css",
   "highlight.min.js": "highlight.f55e2b0ad4.min.js",
-  "markdown.min.js": "markdown.6c8dfb7b1d.min.js",
+  "markdown.min.js": "markdown.8c245ea562.min.js",
   "pdf.min.js": "pdf.4d9cc6ff49.min.js",
   "notebook.min.js": "notebook.27ee1271c9.min.js",
   "org.min.js": "org.f61f262915.min.js",
   "editor.min.js": "editor.4f142d3adc.min.js",
-  "faq.min.js": "faq.6121b6f9f3.min.js",
-  "pages.min.js": "pages.a69948b4b2.min.js",
-  "admin.min.js": "admin.a77fb2125b.min.js"
+  "faq.min.js": "faq.de66aa191e.min.js",
+  "pages.min.js": "pages.fd667249ea.min.js",
+  "admin.min.js": "admin.e37258921d.min.js"
 }

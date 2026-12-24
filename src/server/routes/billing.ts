@@ -9,6 +9,7 @@ import { billingOrigin, billingPlans, requireBilling, PACK_PLANS, REPO_NEVER_UNT
 import { createCheckout, stripeClient, fulfillCheckout, syncSubscription } from "../../core/billing/stripe";
 import { saveBillingDraft, getBillingDraft } from "../../core/billing/drafts";
 import { allowance, usableGrant } from "../../core/billing/quotas";
+import { OVERDUE_STATUSES } from "../../core/billing/overdue-email";
 import RepositoryModel from "../../core/model/anonymizedRepositories/anonymizedRepositories.model";
 
 import { receiveBillingEvent, billingFailure } from "../../core/billing/events";
@@ -42,7 +43,7 @@ type GrantRow = { _id?: unknown; planId?: string | null; scope?: string | null; 
 // year-9999 "no end" sentinel hidden, statuses reduced to a few states.
 export async function purchaseHistory(grants: GrantRow[], now = new Date()) {
   const state = (g: GrantRow) => g.revoked ? (g.revocationReason === "dispute" ? "disputed" : "refunded")
-    : g.status === "past_due" ? "overdue" : usableGrant(g, now) ? "active" : "ended";
+    : OVERDUE_STATUSES.includes(g.status || "") ? "overdue" : usableGrant(g, now) ? "active" : "ended";
   const until = (g: GrantRow) => g.until && g.until.getTime() < REPO_NEVER_UNTIL.getTime() ? g.until : null;
   const groups = new Map<string, GrantRow[]>();
   for (const grant of grants) {
@@ -137,6 +138,28 @@ router.post("/portal", async (req, res) => {
     if (!account?.customerId) { res.status(404).json({ error: "billing_customer_not_found" }); return; }
     const portal = await stripeClient().billingPortal.sessions.create({ customer: account.customerId, return_url: `${billingOrigin()}/profile?billing=portal` });
     res.json({ url: portal.url });
+  } catch (error) { handleError(error, res, req); }
+});
+// Stripe's hosted page for the open invoice of an overdue subscription. The
+// address is fetched on demand: it is not stored, and it changes per invoice.
+router.post("/overdue", async (req, res) => {
+  try {
+    requireBilling();
+    const user = await getUser(req);
+    const account = await BillingAccount.findById(user.id).lean();
+    if (!account?.customerId) { res.status(409).json({ error: "billing_nothing_due" }); return; }
+    const grants = await BillingGrant.find({ owner: user.id, customerId: account.customerId, subscriptionId: { $exists: true },
+      status: { $in: OVERDUE_STATUSES }, revoked: false }).lean();
+    for (const grant of grants) {
+      const subscription = await stripeClient().subscriptions.retrieve(grant.subscriptionId!, { expand: ["latest_invoice"] });
+      const invoice = subscription.latest_invoice as { status?: string | null; hosted_invoice_url?: string | null } | null;
+      if (subscription.customer === account.customerId && OVERDUE_STATUSES.includes(subscription.status) && invoice?.status === "open" && invoice.hosted_invoice_url) {
+        res.json({ url: invoice.hosted_invoice_url }); return;
+      }
+      // The invoice was paid or voided since the last event: record the new state.
+      await syncSubscription(grant.subscriptionId!);
+    }
+    res.status(409).json({ error: "billing_nothing_due" });
   } catch (error) { handleError(error, res, req); }
 });
 router.post("/refresh", async (req, res) => {
