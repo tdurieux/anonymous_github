@@ -7,7 +7,7 @@ const config = require("../src/config").default;
 const { BillingPrice, BillingAccount, BillingGrant, BillingQuota, BillingLock, BillingEvent, BillingRevocation, BillingDraft } = require("../src/core/billing/models");
 const Repo = require("../src/core/model/anonymizedRepositories/anonymizedRepositories.model").default;
 const Conference = require("../src/core/model/conference/conferences.model").default;
-const { reserveRepository, allowance, assertConferenceAdmission } = require("../src/core/billing/quotas");
+const { reserveRepository, allowance, assertConferenceAdmission, releaseTerminalAllocations } = require("../src/core/billing/quotas");
 const { fulfillCheckout, syncSubscription, createCheckout, processBillingEvent } = require("../src/core/billing/stripe");
 const uri = process.env.BILLING_TEST_MONGODB_URI;
 const owner = "507f1f77bcf86cd799439011";
@@ -225,6 +225,20 @@ async function rejects(promise, message) {
     await Repo.updateOne({ repoId: "one" }, { $set: { status: "removed" } });
     await reserveRepository(owner, "four", 1);
     expect((await BillingQuota.findById(`user:${owner}`)).allocations.map(a => a.repoId)).not.to.include("one");
+  });
+  it("releases expired repositories, and charges them again when reactivated", async () => {
+    await Repo.create(["one", "two", "three"].map(repoId => ({ repoId, owner, status: "ready", size: { storage: 10 } })));
+    await rejects(reserveRepository(owner, "four", 1), "quota_repository_limit");
+    await Repo.updateOne({ repoId: "one" }, { $set: { status: "expired" } });
+    // The quota page reconciles without waiting for the next reservation.
+    expect((await releaseTerminalAllocations(`user:${owner}`)).allocations.map(a => a.repoId)).to.have.members(["two", "three"]);
+    await Repo.create({ repoId: "four", owner, status: "ready", size: { storage: 1 } });
+    await reserveRepository(owner, "four", 1);
+    await Repo.updateOne({ repoId: "one" }, { $set: { status: "preparing" } });
+    await rejects(reserveRepository(owner, "one", 10), "quota_repository_limit");
+    await Repo.updateOne({ repoId: "four" }, { $set: { status: "removed" } });
+    await reserveRepository(owner, "one", 10);
+    expect((await BillingQuota.findById(`user:${owner}`)).allocations.map(a => a.repoId)).to.have.members(["one", "two", "three"]);
   });
   it("charges shared repositories only to their owner, regardless of coauthor subscriptions", async () => {
     const collaborator = "507f1f77bcf86cd799439012";

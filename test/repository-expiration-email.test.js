@@ -73,7 +73,7 @@ const uri = process.env.BILLING_TEST_MONGODB_URI;
     await repo("first", {});
     await sendRepositoryDigest(ownerId, now);
     const second = await repo("second", { status: "expired", options: { expirationMode: "remove", expirationDate: new Date(now.getTime() + DAY) } });
-    await notifyRepositoryExpired(second._id);
+    await notifyRepositoryExpired(second._id, new Date(now.getTime() + DAY));
     await sendRepositoryDigest(ownerId, new Date(now.getTime() + 2 * DAY));
     expect(sent).to.have.length(1);
     const nextWeek = new Date(now.getTime() + DIGEST_INTERVAL_MS + 2 * DAY);
@@ -119,7 +119,7 @@ const uri = process.env.BILLING_TEST_MONGODB_URI;
       expect(sent.map(s => s.body.to[0])).to.deep.equal(["soonest@example.com", "middle@example.com"]);
       // The owner left out is not marked, so a later run reaches them.
       expect((await Users.findOne({ username: "digest-late" }).select("+repositoryDigestSentAt").lean()).repositoryDigestSentAt).to.equal(undefined);
-      await notifyRepositoryExpired((await Repo.findOne({ repoId: "late" }))._id);
+      await notifyRepositoryExpired((await Repo.findOne({ repoId: "late" }))._id, now);
       expect(sent).to.have.length(2);
       config.REPOSITORY_DIGEST_DAILY_LIMIT = 3;
       await runRepositoryDigests(now);
