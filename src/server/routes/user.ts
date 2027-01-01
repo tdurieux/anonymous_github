@@ -1,9 +1,9 @@
 import { RepositoryStatus } from "../../core/types";
 import { pickerConnection, repositoryListPage } from "../../core/user-repository-list";
 import AnonymousError from "../../core/AnonymousError";
-import { BillingQuota, BillingDraft } from "../../core/billing/models";
+import { BillingDraft } from "../../core/billing/models";
 import { cancelAccountBilling } from "../../core/billing/stripe";
-import { allowance } from "../../core/billing/quotas";
+import { allowance, releaseTerminalAllocations } from "../../core/billing/quotas";
 import { notificationEmail } from "../../core/owner-notifications";
 import DashboardName from "../../core/model/dashboard-name";
 import { dashboardSummary } from "./dashboard-summary";
@@ -138,7 +138,7 @@ router.get("/quota", async (req, res) => {
       }
     }
 
-    const reserved = limits ? await BillingQuota.findById(limits.scope).lean() : null;
+    const reserved = limits ? await releaseTerminalAllocations(limits.scope) : null;
     res.json({
       storage: {
         unit: limits ? "bytes" : "legacy",

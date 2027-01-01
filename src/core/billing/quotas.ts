@@ -33,6 +33,22 @@ export async function allowance(owner: string, repoId?: string, conference?: str
 export function allocationExpression(repoId: string) {
   return { $filter: { input: "$allocations", as: "allocation", cond: { $ne: ["$$allocation.repoId", { $literal: repoId }] } } };
 }
+// Only confirmed terminal repositories release capacity: removed ones, and
+// expired ones, which reserve again when reactivated. Unknown reservations
+// remain until reconciled by an operator, so a crash cannot oversell capacity.
+export async function releaseTerminalAllocations(scope: string) {
+  const ledger = await BillingQuota.findById(scope).lean();
+  if (!ledger?.allocations.length) return ledger;
+  const terminal = await RepositoryModel.find({ repoId: { $in: ledger.allocations.flatMap(a => a.repoId ? [a.repoId] : []) },
+    status: { $in: [RepositoryStatus.REMOVED, RepositoryStatus.EXPIRED] } }, null, { collation: REPOSITORY_ID_COLLATION }).select("repoId").lean();
+  if (!terminal.length) return ledger;
+  // Match the reservation that was read, so a repository reactivated meanwhile
+  // keeps its fresh reservation.
+  await BillingQuota.updateOne({ _id: scope }, { $pull: { allocations: { $or: terminal.map(r => ({
+    repoId: r.repoId, reservationId: ledger.allocations.find(a => a.repoId === r.repoId)?.reservationId || { $exists: false },
+  })) } } });
+  return BillingQuota.findById(scope).lean();
+}
 export async function reserveRepository(owner: string, repoId: string, bytes: number, conference?: string, expansion?: { key: string; bytes: number }) {
   if (!config.BILLING_ENABLED) return;
   if (!Number.isSafeInteger(bytes) || bytes < 0) throw billingError("billing_invalid_repository_size");
@@ -51,13 +67,7 @@ export async function reserveRepository(owner: string, repoId: string, bytes: nu
     try { await BillingQuota.create({ _id: limits.scope, allocations: funded.map(r => ({ repoId: r.repoId, reservationId: randomUUID(), bytes: r.size?.storage || 0, createdAt: new Date() })) }); }
     catch (error) { if ((error as { code?: number }).code !== 11000) throw error; }
   }
-  // Only confirmed terminal repositories release capacity. Unknown reservations
-  // remain until reconciled by an operator, so a crash cannot oversell capacity.
-  const ledger = await BillingQuota.findById(limits.scope).lean();
-  const terminal = await RepositoryModel.find({ repoId: { $in: ledger?.allocations.flatMap(a => a.repoId ? [a.repoId] : []) || [] }, status: RepositoryStatus.REMOVED }, null, { collation: REPOSITORY_ID_COLLATION }).select("repoId").lean();
-  if (terminal.length) await BillingQuota.updateOne({ _id: limits.scope }, { $pull: { allocations: { $or: terminal.map(r => ({
-    repoId: r.repoId, reservationId: ledger?.allocations.find(a => a.repoId === r.repoId)?.reservationId || { $exists: false },
-  })) } } });
+  await releaseTerminalAllocations(limits.scope);
   const others = allocationExpression(repoId);
   // Never shrink a reservation during refresh. Concurrent generations and
   // failed builds cannot free bytes still needed by the published generation.
