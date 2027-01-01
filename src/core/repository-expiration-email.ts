@@ -129,11 +129,11 @@ export async function sendRepositoryDigest(ownerId: string | Types.ObjectId, now
 }
 
 /** Called when a repository expires: report it now unless this week's email was already sent. */
-export async function notifyRepositoryExpired(id: Types.ObjectId): Promise<void> {
+export async function notifyRepositoryExpired(id: Types.ObjectId, now = new Date()): Promise<void> {
   if (!emailEnabled()) return;
   try {
     const repo = await RepositoryModel.findOne({ _id: id, status: RepositoryStatus.EXPIRED }).select("owner").lean();
-    if (repo) await sendRepositoryDigest(repo.owner as Types.ObjectId);
+    if (repo) await sendRepositoryDigest(repo.owner as Types.ObjectId, now);
   } catch { logger.warn("repository expiration email unavailable"); }
 }
 
